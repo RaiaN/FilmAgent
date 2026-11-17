@@ -17,7 +17,7 @@ applyDeployModels(Object.fromEntries(Object.keys(MODEL_ENV_VARS).map((k) => [k, 
 
 const SCRIPT = 'Morwen opens the door. The sea is gone. She steps out.';
 const QUOTES = ['Morwen opens the door.', 'The sea is gone.', 'She steps out.'];
-const moment = (quote, i) => ({ title: `Beat ${i + 1}`, turn: 'the turn', figures: [], intExt: 'EXT', place: 'Harbour', seconds: 6, quote });
+const moment = (quote, i) => ({ title: `Beat ${i + 1}`, turn: 'the turn', figures: [], intExt: 'EXT', place: 'Harbour', seconds: 6, quote, body: `A still of beat ${i + 1}`, motion: quote, audio: '', expression: '' });
 const PLAN = { scene: 'A dock', set: [{ name: 'Dock', where: 'north' }], actors: [{ name: 'Morwen', start: 'south' }], shots: [{ camera: { from: 'east', framing: 'wide', move: 'static' }, action: 'Morwen walks north', seconds: 6 }] };
 
 const setup = ({ moments = [QUOTES], plan = PLAN, studio = emptyStudio() } = {}) => {
@@ -88,6 +88,12 @@ describe('storyboard', () => {
     expect(out.status).toBe('failed');
     expect(out.error).toMatch(/3 key moments, not the 2/);
     expect(s.seen.images).toHaveLength(0);
+  });
+
+  test('the whole board is one planner call', async () => {
+    const s = setup();
+    await s.tools.call('storyboard', { project: 'film', script: SCRIPT, panels: 3 });
+    expect(s.client.reason).toHaveBeenCalledTimes(1);
   });
 
   test('a place with a plate in the film sits on the sheet', async () => {

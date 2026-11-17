@@ -105,6 +105,26 @@ describe('the tools', () => {
     const sent = s.calls.filter((c) => c[1] === '/api/film/imagine').map((c) => c[2].model);
     expect(sent).toEqual(['test-seedream55', 'test-seedream']);
   });
+  test('a running render can be cancelled, and a result arriving later does not land', async () => {
+    let finish;
+    const s = studio({ generateImage: () => new Promise((r) => { finish = r; }) });
+    const project = await withPicture(s);
+    const drawing = s.tools.call('edit_image', { project, source: 'R1', instruction: 'make it night' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await s.tools.call('cancel', { project, names: ['R2'] })).toEqual({ cancelled: { R2: 'stopped' } });
+    finish({ url: 'x', cacheUrl: 'late.png' });
+    await drawing;
+    expect(await s.tools.call('read_result', { project, name: 'R2' })).toMatchObject({ status: 'failed', error: 'Cancelled.' });
+    await expect(s.tools.call('cancel', { project, names: ['R2'] })).rejects.toThrow(/only running renders stop/);
+  });
+  test('work left running by a server that restarted is marked stopped', async () => {
+    const s = studio();
+    const project = await withPicture(s);
+    const film = s.cloud.get(project).project.studio;
+    film.unplaced.versions.push({ id: 'v-old', name: 'R9', kind: 'plate', status: 'running', by: 'filmcode', at: 1 });
+    await s.tools.call('settle_renders', { project });
+    expect(await s.tools.call('read_result', { project, name: 'R9' })).toMatchObject({ status: 'failed', error: expect.stringMatching(/server restarted/) });
+  });
   test('an existing film is left as it was', async () => {
     const s = studio();
     await s.tools.call('ensure_project', { project: PROJECT, name: 'First' });

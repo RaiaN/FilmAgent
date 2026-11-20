@@ -129,9 +129,9 @@ export default async function handler(req, res) {
     }
     // The director's answer to a workbench: a marks picture comes in first, under its short name.
     if (action === 'answer') {
-      const { id, words, marked, name: picture, mention, cancelled } = req.body;
+      const { id, words, marked, name: picture, mention, cancelled, reason } = req.body;
       if (!s.child) return res.status(400).json({ error: 'The agent that asked has stopped. Open it again.' });
-      if (cancelled) { s.child.stdin.write(`${JSON.stringify({ type: 'answer', id, value: { cancelled: true } })}\n`); return res.status(200).json({ ok: true }); }
+      if (cancelled) { s.child.stdin.write(`${JSON.stringify({ type: 'answer', id, value: { cancelled: true, ...(reason ? { reason: String(reason) } : {}) } })}\n`); return res.status(200).json({ ok: true }); }
       const added = marked ? await tools('add_media', { project, data_url: marked, label: `${picture} with marks` }) : null;
       add(s, { type: 'you', text: `Edit @${mention}: ${words}`, attached: added ? [{ name: added.name, file: `${picture} with marks` }] : [] });
       s.child.stdin.write(`${JSON.stringify({ type: 'answer', id, value: { words, marked: added?.name || null } })}\n`);

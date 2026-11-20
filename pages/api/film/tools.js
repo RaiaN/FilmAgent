@@ -1,9 +1,8 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
-import fs from 'fs';
-import path from 'path';
 import { createBrowserClient } from '../../../utils/film/core/client';
 import { setSkillsBase } from '../../../utils/film/skills';
+import { readSkillsFromDisk } from '../../../utils/film/server/skillsDisk';
 import { FILM_TOOLS, createFilmTools } from '../../../utils/film/tools';
 import { setFilmScope } from '../../../utils/film/suiteConfig';
 import { probeMedia } from '../../../utils/server/videoInfo';
@@ -21,13 +20,7 @@ const filmPicks = globalThis.filmPicks || new AsyncLocalStorage();
 globalThis.filmPicks = filmPicks;
 setFilmScope(() => filmPicks.getStore() || null);
 
-const SKILLS_DIR = path.join(process.cwd(), 'skills');
-const readSkills = async () => fs.readdirSync(SKILLS_DIR, { withFileTypes: true })
-  .filter((d) => d.isDirectory() && fs.existsSync(path.join(SKILLS_DIR, d.name, 'SKILL.md')))
-  .map((d) => {
-    const text = fs.readFileSync(path.join(SKILLS_DIR, d.name, 'SKILL.md'), 'utf8');
-    return { id: d.name, text, description: (/^description:\s*(.+)$/m.exec(text) || [])[1] || '' };
-  });
+const readSkills = async () => readSkillsFromDisk().map(({ id, text, description }) => ({ id, text, description }));
 
 const toolsFor = (req) => {
   const base = `http://${req.headers.host}`;

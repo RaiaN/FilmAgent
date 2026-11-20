@@ -34,10 +34,6 @@ if (typeof global !== 'undefined') {
 // The prompt files, read from disk as the app's own route serves them: the tools take every
 // planner call's text from them.
 {
-  const fs = require('fs');
-  const path = require('path');
-  const dir = path.join(process.cwd(), 'skills');
   const { primeSkills } = jest.requireActual('./utils/film/skills');
-  primeSkills(fs.readdirSync(dir).filter((id) => fs.existsSync(path.join(dir, id, 'SKILL.md')))
-    .map((id) => ({ id, name: id, description: '', models: [], tasks: [], text: fs.readFileSync(path.join(dir, id, 'SKILL.md'), 'utf8') })));
+  primeSkills(jest.requireActual('./utils/film/server/skillsDisk').readSkillsFromDisk());
 }

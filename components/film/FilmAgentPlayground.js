@@ -78,6 +78,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     const out = await tool('results', { project: id });
     setResults(out.results);
     setStudio(out.studio);
+    return out.results;
   }, [id]);
 
   // What the tab has read of this film. Another film starts over; leaving the tab only pauses it,
@@ -165,6 +166,19 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     setView('preview');
     nudge.current();
   };
+  // The picture a workbench was asked for can be gone from the film by the time it opens. The film
+  // is read once more; still missing, the request ends with the reason, so nothing waits unseen.
+  const checked = useRef(null);
+  useEffect(() => {
+    if (!open || workbench || !loaded || checked.current === open.id) return;
+    checked.current = open.id;
+    refresh().then((now) => {
+      if (now.some((r) => r.name === open.name)) return;
+      const reason = `${open.name} is not in the film any more.`;
+      Message.error({ content: `Edit Image: ${reason}`, duration: 6000 });
+      return postJson('/api/film/session', { action: 'answer', project: id, id: open.id, cancelled: true, reason }).then(() => { setAnswered(open.id); nudge.current(); });
+    }).catch((e) => Message.error(e.message));
+  }, [open, workbench, loaded, refresh, id]);
   const useEdit = ({ words, marked }) => answer({ words, marked, name: workbench.name, mention: workbench.mention || workbench.name });
   const cancelEdit = () => answer({ cancelled: true }).catch((e) => Message.error(e.message));
   const [library, setLibrary] = useState([]);

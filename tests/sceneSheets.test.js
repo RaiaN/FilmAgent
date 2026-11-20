@@ -14,9 +14,7 @@ const { applyDeployModels, MODEL_ENV_VARS } = require('../utils/film/suiteConfig
 applyDeployModels(Object.fromEntries(Object.keys(MODEL_ENV_VARS).map((k) => [k, `test-${k}`])));
 
 beforeAll(() => {
-  const dir = path.join(__dirname, '..', 'skills');
-  const skills = fs.readdirSync(dir).filter((d) => fs.existsSync(path.join(dir, d, 'SKILL.md')))
-    .map((d) => ({ id: d, name: d, text: fs.readFileSync(path.join(dir, d, 'SKILL.md'), 'utf8'), models: [], tasks: [] }));
+  const skills = require('../utils/film/server/skillsDisk').readSkillsFromDisk(path.join(__dirname, '..'));
   global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ skills }) }));
 });
 

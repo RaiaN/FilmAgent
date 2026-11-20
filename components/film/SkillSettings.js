@@ -16,10 +16,17 @@ import { VIDEO_MODEL_OPTIONS, IMAGE_MODEL_OPTIONS } from '../../utils/film/suite
 const { Text, Paragraph } = Typography;
 const CollapseItem = Collapse.Item;
 
-// The SKILLS LIBRARY: vendor prompt specs the agents send VERBATIM, bound to model slots.
-// Disk skills come from skills/<id>/SKILL.md; edits and user skills live in
-// localStorage. The whole document rides on every call the binding covers, so each entry
-// shows its token weight.
+// The SKILLS LIBRARY, in the groups its folders have: skills/<group>/<id>/SKILL.md. Only a model
+// spec binds to model slots; a tool's prompts are read by that tool by name. Edits and the
+// user's own skills live in localStorage. Each entry shows its token weight.
+const GROUPS = [
+  ['models', 'Model Skills', 'Best practice prompt writing for Models'],
+  ['agent', 'FilmAgent', "FilmAgent System Prompt"],
+  ['tools', 'Tool prompts', 'shared by FilmAgent, Studio and Canvas'],
+  ['canvas', 'Canvas only', 'tools only the Canvas has'],
+  ['yours', 'Custom skills', 'added here, kept in this browser'],
+];
+const groupOf = (s) => (s.source === 'custom' ? 'yours' : (GROUPS.some(([g]) => g === s.group) ? s.group : 'models'));
 const SkillSettings = ({ visible, onClose }) => {
   const [bump, setBump] = useState(0);
   const [ready, setReady] = useState(false);
@@ -47,13 +54,13 @@ const SkillSettings = ({ visible, onClose }) => {
   };
 
   return (
-    <Drawer width={620} title="Skills" visible={visible} onCancel={onClose} onOk={onClose} footer={null}>
+    <Drawer width={620} title="Skills and prompts" visible={visible} onCancel={onClose} onOk={onClose} footer={null}>
       <div className="skill-settings">
         <style>{'.skill-settings .arco-typography { word-break: normal; overflow-wrap: break-word; }'}</style>
         <Paragraph type="secondary" style={{ fontSize: 12 }}>
-          A skill is a model vendor&apos;s prompt spec. Bind it to a model slot and the whole document rides
-          VERBATIM in every prompt call that model makes — no summary, no paraphrase. Skills in{' '}
-          <Text code>skills/</Text> load automatically; drop a folder in and it appears here.
+          Everything a planner call is told. A model spec rides whole in every prompt written for the
+          models it is bound to. A tool prompt is the text of one tool&apos;s own calls. Files in{' '}
+          <Text code>skills/</Text> load automatically; drop a folder into a group and it appears here.
         </Paragraph>
 
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
@@ -83,8 +90,18 @@ const SkillSettings = ({ visible, onClose }) => {
 
         {!ready && <Text type="secondary" style={{ fontSize: 12 }}>Loading skills…</Text>}
 
-        <Collapse activeKey={activeKeys} onChange={(_k, keys) => setActiveKeys(keys)}>
-          {skills.map((s) => (
+        {GROUPS.map(([group, title, note]) => {
+          const list = skills.filter((x) => groupOf(x) === group);
+          if (!list.length) return null;
+          const bound = group === 'models' || group === 'yours';
+          return (
+            <div key={group} style={{ marginBottom: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, margin: '4px 0 6px' }}>
+                <Text bold style={{ fontSize: 13 }}>{title}</Text>
+                <Text type="secondary" style={{ fontSize: 12 }}>{note}</Text>
+              </div>
+              <Collapse activeKey={activeKeys} onChange={(_k, keys) => setActiveKeys(keys)}>
+                {list.map((s) => (
             <CollapseItem
               key={s.id}
               name={s.id}
@@ -94,8 +111,8 @@ const SkillSettings = ({ visible, onClose }) => {
                   <Text bold style={{ fontSize: 13, whiteSpace: 'nowrap' }}>{s.name}</Text>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                     <Tag size="small">{skillTokens(s.text).toLocaleString()} tok</Tag>
-                    {(s.models || []).length === 0 && <Tag size="small" color="gray">unbound</Tag>}
-                    {(s.models || []).map((m) => <Tag key={m} size="small" color="orange">{m}</Tag>)}
+                    {bound && (s.models || []).length === 0 && <Tag size="small" color="gray">unbound</Tag>}
+                    {bound && (s.models || []).map((m) => <Tag key={m} size="small" color="orange">{m}</Tag>)}
                     {s.edited && <Tag size="small" color="orange">edited</Tag>}
                   </div>
                 </div>
@@ -104,12 +121,14 @@ const SkillSettings = ({ visible, onClose }) => {
               <div style={{ padding: 12, background: '#f7f8fa', borderRadius: 8 }}>
                 {s.description && <Paragraph type="secondary" style={{ fontSize: 11, marginBottom: 8 }}>{s.description}</Paragraph>}
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                  <Select
-                    size="small" mode="multiple" allowClear placeholder="Bind to model slots — unbound skills never ride"
-                    value={s.models || []}
-                    onChange={(v) => { setSkillModels(s.id, v); refresh(); }}
-                    options={slotOptions} style={{ flex: 1 }}
-                  />
+                  {bound ? (
+                    <Select
+                      size="small" mode="multiple" allowClear placeholder="Bind to model slots — unbound skills never ride"
+                      value={s.models || []}
+                      onChange={(v) => { setSkillModels(s.id, v); refresh(); }}
+                      options={slotOptions} style={{ flex: 1 }}
+                    />
+                  ) : <span style={{ flex: 1 }} />}
                   {s.source === 'disk' ? (
                     <Button size="mini" type="text" icon={<IconRefresh />} disabled={!s.edited} onClick={() => { resetSkill(s.id); refresh(); Message.success('Reset to the file on disk'); }}>Reset</Button>
                   ) : (
@@ -126,8 +145,11 @@ const SkillSettings = ({ visible, onClose }) => {
                 />
               </div>
             </CollapseItem>
-          ))}
-        </Collapse>
+                ))}
+              </Collapse>
+            </div>
+          );
+        })}
         {ready && !skills.length && (
           <Text type="secondary" style={{ fontSize: 12 }}>No skills yet — add one, or drop a folder into skills/.</Text>
         )}

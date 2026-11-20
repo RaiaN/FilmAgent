@@ -139,7 +139,7 @@ fs.writeFileSync(path.join(agentDir, 'models.json'), JSON.stringify({ providers:
 const modelRuntime = await ModelRuntime.create({ authPath: path.join(agentDir, 'auth.json'), modelsPath: path.join(agentDir, 'models.json') });
 const model = modelRuntime.getModel('ark', modelId) || die(`Pi did not take the model ${modelId}.`);
 
-const method = fs.readFileSync(path.join('skills', 'film-agent', 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
+const method = fs.readFileSync(path.join('skills', 'agent', 'film-agent', 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
 // What the agent can offer: the director's commands. The models' prompt specs are write_prompt's.
 const offer = [
   '## What the director can type',

@@ -60,6 +60,17 @@ describe('the extension', () => {
 });
 
 describe('a workbench', () => {
+  test('a new request ends the one before it, and its asker hears why', async () => {
+    const events = [];
+    const wb = createWorkbenches({ emit: (e) => events.push(e) });
+    const first = wb.ask({ kind: 'edit_image', name: 'R1', words: '' });
+    const second = wb.ask({ kind: 'edit_image', name: 'R2', words: '' });
+    expect(await first).toEqual({ cancelled: true, reason: 'A newer Edit Image request took its place.' });
+    expect(events.map((e) => `${e.type} ${e.id}`)).toEqual(['workbench wb1', 'workbench_done wb1', 'workbench wb2']);
+    wb.answer('wb1', { words: 'late' });
+    wb.answer('wb2', { words: 'redder' });
+    expect(await second).toEqual({ words: 'redder' });
+  });
   test('is a request that waits for its answer', async () => {
     const events = [];
     const wb = createWorkbenches({ emit: (e) => events.push(e) });

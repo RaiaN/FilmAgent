@@ -8,30 +8,28 @@ export const FILM_COMMANDS = [
 const describe = (name) => FILM_COMMANDS.find((c) => c.name === name).description;
 
 // Pi's custom UI is for its terminal. A workbench in a browser works like Pi's dialogs instead: a
-// request goes out, and whoever asked waits until the answer comes back.
+// request goes out, and whoever asked waits until the answer comes back. One is open at a time:
+// the right side shows one, so a new request ends the one before it, and its asker is told.
+export const REPLACED = 'A newer Edit Image request took its place.';
 export const createWorkbenches = ({ emit }) => {
   const waiting = new Map();
   let count = 0;
+  const end = (id, value) => {
+    const resolve = waiting.get(id);
+    waiting.delete(id);
+    emit({ type: 'workbench_done', id });
+    resolve(value);
+  };
   return {
     ask: (request) => new Promise((resolve) => {
+      [...waiting.keys()].forEach((id) => end(id, { cancelled: true, reason: REPLACED }));
       count += 1;
       const id = `wb${count}`;
       waiting.set(id, resolve);
       emit({ type: 'workbench', id, ...request });
     }),
-    answer: (id, value) => {
-      const resolve = waiting.get(id);
-      if (!resolve) return;
-      waiting.delete(id);
-      emit({ type: 'workbench_done', id });
-      resolve(value);
-    },
-    cancelAll: () => [...waiting.keys()].forEach((id) => {
-      const resolve = waiting.get(id);
-      waiting.delete(id);
-      emit({ type: 'workbench_done', id });
-      resolve({ cancelled: true });
-    }),
+    answer: (id, value) => { if (waiting.has(id)) end(id, value); },
+    cancelAll: () => [...waiting.keys()].forEach((id) => end(id, { cancelled: true })),
   };
 };
 

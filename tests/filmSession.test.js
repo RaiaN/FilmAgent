@@ -34,15 +34,17 @@ describe('the preview', () => {
   test('sorts and filters', () => {
     expect(arrange(R).map((r) => r.name)[0]).toBe('T11');
     expect(arrange(R, { sort: 'old' }).map((r) => r.name)[0]).toBe('R1');
-    expect(arrange(R, { sort: 'name' }).map((r) => r.name)).toEqual(['R1', 'T1', 'T2', 'T10', 'T11']);
+    expect(arrange(R, { sort: 'name' }).map((r) => r.name)).toEqual(['R1', 'T1', 'T2', 'T11']);
     expect(arrange(R, { kind: 'image' }).map((r) => r.name)).toEqual(['R1']);
     expect(arrange(R, { kind: 'you' }).map((r) => r.name)).toEqual(['R1']);
     expect(arrange(R, { tag: 'scene 2', sort: 'old' }).map((r) => r.name)).toEqual(['R1', 'T2']);
   });
-  test('shows every state and names every result', async () => {
+  test('names every result that was made, and leaves a failed one to Generations', async () => {
     const { box } = await mount(<Preview results={R} onLabel={() => {}} />);
-    ['R1', 'T1', 'T2', 'T10', 'T11'].forEach((n) => expect(box.textContent).toContain(n));
-    expect(box.textContent).toContain('5 of 5');
+    ['R1', 'T1', 'T2', 'T11'].forEach((n) => expect(box.textContent).toContain(n));
+    expect(box.textContent).not.toContain('T10');
+    expect(box.textContent).not.toContain('Failed');
+    expect(box.textContent).toContain('4 of 4');
     expect(box.querySelector('video')).toBeTruthy();
   });
   test('a render in progress never takes the player: the latest finished result stays, with a line about the render', async () => {

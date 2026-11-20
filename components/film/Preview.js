@@ -12,8 +12,9 @@ const SORTS = [{ label: 'Newest first', value: 'new' }, { label: 'Oldest first',
 const KINDS = [{ label: 'Everything', value: '' }, { label: 'Videos', value: 'video' }, { label: 'Pictures', value: 'image' }, { label: 'Yours', value: 'you' }];
 const BY = { you: 'yours', generated: 'generated', edit: 'edit', final: 'final' };
 
+// A failed result is not in the strip: Generations lists what failed, with why.
 export const arrange = (results, { sort = 'new', kind = '', tag = '' } = {}) => {
-  const kept = results.filter((r) => (!tag || (r.tags || []).includes(tag)) && (!kind || (kind === 'you' ? r.by === 'you' : r.type === kind)));
+  const kept = results.filter((r) => r.status !== 'failed' && (!tag || (r.tags || []).includes(tag)) && (!kind || (kind === 'you' ? r.by === 'you' : r.type === kind)));
   if (sort === 'name') return [...kept].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   return [...kept].sort((a, b) => (sort === 'old' ? a.at - b.at : b.at - a.at));
 };
@@ -158,7 +159,7 @@ export const Preview = ({ results, onLabel, focus = null, loading = false }) => 
           <span style={{ width: 150 }}><Select aria-label="Sort" value={sort} onChange={setSort} options={SORTS} /></span>
           <span style={{ width: 140 }}><Select aria-label="Kind" value={kind} onChange={setKind} options={KINDS} /></span>
           {allTags.length > 0 && <span style={{ width: 160 }}><Select aria-label="Tag" value={tag} onChange={setTag} options={[{ label: 'Every tag', value: '' }, ...allTags.map((t) => ({ label: t, value: t }))]} /></span>}
-          <span style={{ fontSize: 13, color: C.muted }}>{list.length} of {results.length}</span>
+          <span style={{ fontSize: 13, color: C.muted }}>{list.length} of {results.filter((r) => r.status !== 'failed').length}</span>
         </div>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 10, flex: '0 0 auto' }}>

@@ -12,7 +12,7 @@ import os from 'os';
 import path from 'path';
 import readline from 'readline';
 import { createAgentSessionFromServices, createAgentSessionRuntime, createAgentSessionServices, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
-import { FILM_COMMANDS, createWorkbenches, filmAgentExtension, pictureNamed } from './film-agent-extension.mjs';
+import { FILM_COMMANDS, createWorkbenches, filmAgentExtension, resultToEdit } from './film-agent-extension.mjs';
 import { RENDERS, createRunRules } from '../utils/film/agentRules.mjs';
 
 const BASE = process.env.FILM_TOOLS_URL || 'http://localhost:3000';
@@ -128,10 +128,14 @@ const runTool = async (t, params) => {
 const emit = (e) => { if (serve) process.stdout.write(`${JSON.stringify(e)}\n`); };
 const workbenches = createWorkbenches({ emit });
 const openEdit = async (word, words) => {
-  if (!serve) throw new Error('The Edit Image workbench needs the FilmAgent tab.');
-  const r = pictureNamed((await call('results', { project })).results, word);
-  const out = await workbenches.ask({ kind: 'edit_image', name: r.name, words });
-  return out.cancelled ? out : { name: r.name, mention: r.mention || r.name, words: out.words, marked: out.marked || null };
+  if (!serve) throw new Error('The Edit workbench needs the FilmAgent tab.');
+  const r = resultToEdit((await call('results', { project })).results, word);
+  const video = r.type === 'video';
+  const out = await workbenches.ask({ kind: video ? 'edit_video' : 'edit_image', name: r.name, words });
+  if (out.cancelled) return out;
+  return video
+    ? { kind: 'video', name: r.name, mention: r.mention || r.name, marks: out.marks, map: out.map }
+    : { name: r.name, mention: r.mention || r.name, words: out.words, marked: out.marked || null };
 };
 
 const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'film-agent-'));

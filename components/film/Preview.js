@@ -104,7 +104,10 @@ const Organise = ({ r, onLabel, allTags }) => {
   );
 };
 
-export const Preview = ({ results, onLabel, focus = null, loading = false }) => {
+// A result ready to edit: finished, not failed and not still rendering.
+const DONE = { done: 1, review: 1, picked: 1, kept: 1 };
+
+export const Preview = ({ results, onLabel, onEdit, focus = null, loading = false }) => {
   const [chosen, setChosen] = useState(null);
   useEffect(() => { if (focus) setChosen(focus.name); }, [focus]);
   const [compare, setCompare] = useState(false);
@@ -153,6 +156,7 @@ export const Preview = ({ results, onLabel, focus = null, loading = false }) => 
             {DECIDED[shown.status] && <span style={{ fontSize: 13, fontWeight: 700, color: DECIDED[shown.status][1] }}>{DECIDED[shown.status][0]}</span>}
             <span>{[BY[shown.by], shown.res, shown.seconds ? `${shown.seconds} s` : '', parent ? `from ${parent.name}` : '', shown.place].filter(Boolean).join(' · ')}</span>
             <span style={{ flex: 1 }} />
+            {onEdit && DONE[shown.status] && <span role="button" className="st-ghost" title={shown.type === 'video' ? 'Paint over what changes and say what it becomes' : 'Draw where the change goes and say what changes'} onClick={() => onEdit(shown.name)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Edit</span>}
             {parent && <span role="button" className="st-ghost" onClick={() => setCompare((c) => !c)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>{compare ? 'Show alone' : `Compare with ${parent.name}`}</span>}
             {chosen && shown.name !== newest?.name && <span role="button" className="st-ghost" onClick={() => setChosen(null)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Back to latest</span>}
           </div>

@@ -2,7 +2,7 @@
 // Pi expects, so the session can list them and any Pi harness can load them.
 
 export const FILM_COMMANDS = [
-  { name: 'edit', description: 'Draw on a picture and say what changes' },
+  { name: 'edit', description: 'Mark a picture or a video and say what changes' },
   { name: 'reset', description: 'Start the session over. The film stays as it is' },
 ];
 const describe = (name) => FILM_COMMANDS.find((c) => c.name === name).description;
@@ -10,7 +10,7 @@ const describe = (name) => FILM_COMMANDS.find((c) => c.name === name).descriptio
 // Pi's custom UI is for its terminal. A workbench in a browser works like Pi's dialogs instead: a
 // request goes out, and whoever asked waits until the answer comes back. One is open at a time:
 // the right side shows one, so a new request ends the one before it, and its asker is told.
-export const REPLACED = 'A newer Edit Image request took its place.';
+export const REPLACED = 'A newer Edit request took its place.';
 export const createWorkbenches = ({ emit }) => {
   const waiting = new Map();
   let count = 0;
@@ -33,20 +33,20 @@ export const createWorkbenches = ({ emit }) => {
   };
 };
 
-// The picture a word means, or why it can't be edited.
-export const pictureNamed = (results, word) => {
+// The picture or video a word means, or why it can't be edited.
+export const resultToEdit = (results, word) => {
   const key = String(word || '').replace(/^@/, '').toLowerCase();
-  if (!key) throw new Error('Say which picture: /edit @R1');
+  if (!key) throw new Error('Say which picture or video: /edit @R1 or /edit @T3');
   const r = results.find((x) => x.name.toLowerCase() === key || String(x.mention || '').toLowerCase() === key);
   if (!r) throw new Error(`Nothing in this film is called @${word.replace(/^@/, '')}.`);
-  if (r.type !== 'image') throw new Error(`${r.name} is a video. Editing works on pictures.`);
   if (r.status === 'running' || r.status === 'failed') throw new Error(`${r.name} is ${r.status === 'running' ? 'still rendering' : 'a failed render'}.`);
   return r;
 };
 
 // `tools` are the agent's film tools, each { name, description, parameters }. `execute(tool, params)`
-// runs one and answers with Pi's tool result content. `openEdit(word, words)` opens the Edit Image
-// workbench and resolves with { name, mention, words, marked } or { cancelled: true }. `cancelWork`
+// runs one and answers with Pi's tool result content. `openEdit(word, words)` opens the Edit workbench:
+// for a picture it resolves with { name, mention, words, marked }, for a video with { kind: 'video',
+// name, mention, marks, map }, or with { cancelled: true }. `cancelWork`
 // lets go of whatever waits on the director, and `onReset` hears that a new session has begun.
 export const filmAgentExtension = ({ tools, execute, openEdit, onError, cancelWork = () => {}, onReset = () => {} }) => (pi) => {
   tools.forEach((t) => pi.registerTool({
@@ -57,10 +57,10 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, cancelWo
     execute: async (id, params) => ({ content: await execute(t, params), details: undefined }),
   }));
   pi.registerTool({
-    name: 'open_edit_image',
-    label: 'open_edit_image',
-    description: "Open the Edit Image workbench on a picture, so the director can draw where the change goes and say what changes. Waits for them, then answers with their words and any marks picture. Use it when words can't show where. Then call edit_image.",
-    parameters: { type: 'object', properties: { source: { type: 'string', description: 'The picture, e.g. R1 or @Morwen.' }, words: { type: 'string', description: 'What they have said so far, unchanged.' } }, required: ['source'] },
+    name: 'open_edit',
+    label: 'open_edit',
+    description: "Open the Edit workbench on a picture or a video, so the director can mark what changes and say what it becomes. Waits for them. A picture answers with their words and any marks picture: then call edit_image. A video answers with a region map and a note per colour: then write_prompt for video_edit and edit_video. Use it when words can't show where.",
+    parameters: { type: 'object', properties: { source: { type: 'string', description: 'The picture or video, e.g. R1, T3 or @Morwen.' }, words: { type: 'string', description: 'What they have said so far, unchanged.' } }, required: ['source'] },
     execute: async (id, params) => ({ content: [{ type: 'text', text: JSON.stringify(await openEdit(params.source, params.words || '')) }], details: undefined }),
   });
   pi.registerCommand('edit', {
@@ -70,6 +70,13 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, cancelWo
       try {
         const out = await openEdit(m[1], m[2]);
         if (out.cancelled) return;
+        if (out.kind === 'video') {
+          await pi.sendUserMessage([
+            `Edit @${out.mention} in the areas marked on @${out.map}, a region map: each colour marks one change, black stays as it is.`,
+            ...out.marks.map((k) => `- ${k.color}: ${k.note}${k.ref ? ` (it looks like @${k.ref})` : ''}`),
+          ].join('\n'));
+          return;
+        }
         await pi.sendUserMessage([`Edit @${out.mention}: ${out.words}`, out.marked ? `Attached: ${out.marked} (the picture with their marks).` : ''].filter(Boolean).join('\n\n'));
       } catch (e) { onError(e.message); }
     },

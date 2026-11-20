@@ -3,7 +3,7 @@
  */
 // FILMAGENT AS A PI EXTENSION: tools and commands reach Pi through its own registration calls, and a
 // workbench is a request that waits for its answer.
-import { FILM_COMMANDS, createWorkbenches, filmAgentExtension, pictureNamed } from '../scripts/film-agent-extension.mjs';
+import { FILM_COMMANDS, createWorkbenches, filmAgentExtension, resultToEdit } from '../scripts/film-agent-extension.mjs';
 
 const fakePi = () => {
   const tools = [];
@@ -21,7 +21,7 @@ describe('the extension', () => {
   test('registers the film tools and runs them through the harness', async () => {
     const execute = jest.fn(async () => [{ type: 'text', text: 'ok' }]);
     const { pi } = setup(undefined, execute);
-    expect(pi.tools.map((t) => t.name)).toEqual(['look', 'open_edit_image']);
+    expect(pi.tools.map((t) => t.name)).toEqual(['look', 'open_edit']);
     expect(await pi.tools[0].execute('id', { name: 'T1' })).toEqual({ content: [{ type: 'text', text: 'ok' }], details: undefined });
   });
   test('registers every listed command', () => {
@@ -65,7 +65,7 @@ describe('a workbench', () => {
     const wb = createWorkbenches({ emit: (e) => events.push(e) });
     const first = wb.ask({ kind: 'edit_image', name: 'R1', words: '' });
     const second = wb.ask({ kind: 'edit_image', name: 'R2', words: '' });
-    expect(await first).toEqual({ cancelled: true, reason: 'A newer Edit Image request took its place.' });
+    expect(await first).toEqual({ cancelled: true, reason: 'A newer Edit request took its place.' });
     expect(events.map((e) => `${e.type} ${e.id}`)).toEqual(['workbench wb1', 'workbench_done wb1', 'workbench wb2']);
     wb.answer('wb1', { words: 'late' });
     wb.answer('wb2', { words: 'redder' });
@@ -93,12 +93,12 @@ describe('a workbench', () => {
 describe('the picture a word means', () => {
   const rs = [{ name: 'R1', type: 'image', status: 'review', mention: 'Morwen' }, { name: 'T1', type: 'video', status: 'review' }];
   test('by short name or @name', () => {
-    expect(pictureNamed(rs, '@morwen').name).toBe('R1');
-    expect(pictureNamed(rs, 'r1').name).toBe('R1');
+    expect(resultToEdit(rs, '@morwen').name).toBe('R1');
+    expect(resultToEdit(rs, 'r1').name).toBe('R1');
   });
   test('or why not', () => {
-    expect(() => pictureNamed(rs, '')).toThrow('Say which picture');
-    expect(() => pictureNamed(rs, '@T1')).toThrow('T1 is a video');
-    expect(() => pictureNamed(rs, '@R9')).toThrow('@R9');
+    expect(() => resultToEdit(rs, '')).toThrow('Say which picture or video');
+    expect(resultToEdit(rs, '@T1').name).toBe('T1');
+    expect(() => resultToEdit(rs, '@R9')).toThrow('@R9');
   });
 });

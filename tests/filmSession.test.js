@@ -9,6 +9,7 @@ import { belongsTo, filmAssets, usesOf } from '../utils/film/libraryMatch';
 import { Preview, arrange } from '../components/film/Preview';
 import { Library, searchLibrary } from '../components/film/Library';
 import { EditImage } from '../components/film/EditImage';
+import { EditVideo } from '../components/film/EditVideo';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 Element.prototype.scrollIntoView = () => {};
@@ -140,8 +141,8 @@ describe('/ commands', () => {
     expect(parseCommand('make it red', pics, registered)).toBeNull();
   });
   test('what can not be edited says why', () => {
-    expect(parseCommand('/edit', pics, registered).error).toContain('Say which picture');
-    expect(parseCommand('/edit @T1', pics, registered).error).toContain('T1 is a video');
+    expect(parseCommand('/edit', pics, registered).error).toContain('Say which picture or video');
+    expect(parseCommand('/edit @T1', pics, registered)).toMatchObject({ command: 'edit', result: { name: 'T1' } });
     expect(parseCommand('/edit @R2', pics, registered).error).toContain('still rendering');
     expect(parseCommand('/edit @R9', pics, registered).error).toContain('@R9');
     expect(parseCommand('/zoom @R1', pics, registered).error).toContain('No command /zoom');
@@ -160,10 +161,10 @@ describe('/ commands', () => {
     const say = jest.fn(async () => {});
     const { box } = await mount(<Session events={[]} busy={false} say={say} stop={() => {}} results={pics} commands={registered} />);
     const type = async (t) => { const area = box.querySelector('textarea'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; await act(async () => { set.call(area, t); area.dispatchEvent(new Event('input', { bubbles: true })); }); };
-    await type('/edit @T1');
+    await type('/edit @R9');
     await act(async () => { box.querySelector('[aria-label="Send"]').click(); });
     expect(say).not.toHaveBeenCalled();
-    expect(box.textContent).toContain('T1 is a video');
+    expect(box.textContent).toContain('@R9');
     await type('/edit @R1');
     await act(async () => { box.querySelector('[aria-label="Send"]').click(); });
     expect(say).toHaveBeenCalledWith('/edit @R1', []);
@@ -188,6 +189,21 @@ describe('the Edit Image workbench', () => {
   test('its source reaches no film tool', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'EditImage.js'), 'utf8');
     ['api/film', 'fetch('].forEach((word) => expect(src).not.toContain(word));
+  });
+});
+
+describe('the Edit Video workbench', () => {
+  const r = { name: 'T1', title: 'The chase', url: 'b.mp4', type: 'video', format: 'mp4', seconds: 8 };
+  test('it asks for a painted mark before anything is handed on', async () => {
+    const onUse = jest.fn(async () => {});
+    const { box } = await mount(<EditVideo result={r} pictures={[]} onCancel={() => {}} onUse={onUse} />);
+    await act(async () => { [...box.querySelectorAll('button')].find((b) => b.textContent === 'Use this').click(); });
+    expect(onUse).not.toHaveBeenCalled();
+    expect(box.textContent).toContain('Paint a mark over what changes.');
+  });
+  test('its source reaches no film tool', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'EditVideo.js'), 'utf8');
+    ['api/film/session', 'api/film/tools'].forEach((word) => expect(src).not.toContain(word));
   });
 });
 

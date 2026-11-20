@@ -9,6 +9,7 @@ import { Session } from './Session';
 import { Preview } from './Preview';
 import { Library } from './Library';
 import { EditImage } from './EditImage';
+import { EditVideo } from './EditVideo';
 
 // FILMAGENT: the session on the left drives everything; the right only shows the film and organises
 // it. The film is the project open in the app, the same one Studio shows, and a new project starts
@@ -180,6 +181,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     }).catch((e) => Message.error(e.message));
   }, [open, workbench, loaded, refresh, id]);
   const useEdit = ({ words, marked }) => answer({ words, marked, name: workbench.name, mention: workbench.mention || workbench.name });
+  const useVideoEdit = ({ marks, map }) => answer({ kind: 'video', marks, map, name: workbench.name, mention: workbench.mention || workbench.name });
   const cancelEdit = () => answer({ cancelled: true }).catch((e) => Message.error(e.message));
   const [library, setLibrary] = useState([]);
   const loadLibrary = () => { if (id) listLibrary(id).then(setLibrary); };
@@ -207,8 +209,9 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
             ))}
           </div>
           <div style={{ minHeight: 0, minWidth: 0, overflow: 'hidden', display: 'grid' }}>
-            {workbench && <EditImage key={open.id} result={workbench} words={open.words} onCancel={cancelEdit} onUse={useEdit} />}
-            {!workbench && view === 'preview' && <Preview results={results} onLabel={onLabel} focus={focus} loading={!!id && !loaded} />}
+            {workbench && workbench.type === 'video' && <EditVideo key={open.id} result={workbench} words={open.words} pictures={results.filter((r) => r.type === 'image' && r.url && r.status !== 'running' && r.status !== 'failed')} onCancel={cancelEdit} onUse={useVideoEdit} />}
+            {workbench && workbench.type !== 'video' && <EditImage key={open.id} result={workbench} words={open.words} onCancel={cancelEdit} onUse={useEdit} />}
+            {!workbench && view === 'preview' && <Preview results={results} onLabel={onLabel} onEdit={(name) => say(`/edit @${name}`)} focus={focus} loading={!!id && !loaded} />}
             {!workbench && view === 'generations' && <GenerationsView s={studio} archive={archive} cancel={cancel} open={(ref, vid) => { const r = results.find((x) => x.id === vid); if (r) show(r.name); }} />}
             {!workbench && view === 'library' && <Library project={id} version={results.length} onDelete={deleteAsset} />}
           </div>

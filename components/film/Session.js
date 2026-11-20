@@ -16,6 +16,7 @@ const STEP = {
   generate_image: () => 'Makes a picture',
   grab_frame: (a) => `Takes a frame of ${a.name}`,
   edit_image: (a) => `Edits ${a.source}${a.marked ? ' using your marks' : ''}`,
+  open_edit: (a) => `Opens ${a.source} for you to mark`,
   add_scene: (a) => `Adds the scene ${a.title}`,
   add_shot: (a) => `Adds the shot ${a.title}`,
   assemble: () => 'Assembles the cut',
@@ -113,11 +114,10 @@ export const parseCommand = (text, results, commands = []) => {
   if (!commands.some((c) => c.name === m[1].toLowerCase())) return { error: `No command /${m[1]}. Commands: ${commands.map((c) => `/${c.name}`).join(', ') || 'none yet'}.` };
   if (m[1].toLowerCase() !== 'edit') return { command: m[1].toLowerCase() };
   const target = /^@?([\p{L}\p{N}_-]+)\s*([\s\S]*)$/u.exec(m[2]);
-  if (!target) return { error: 'Say which picture: /edit @R1' };
+  if (!target) return { error: 'Say which picture or video: /edit @R1 or /edit @T3' };
   const key = target[1].toLowerCase();
   const r = results.find((x) => x.name.toLowerCase() === key || String(x.mention || '').toLowerCase() === key);
   if (!r) return { error: `Nothing in this film is called @${target[1]}.` };
-  if (r.type !== 'image') return { error: `${r.name} is a video. Editing works on pictures.` };
   if (r.status === 'running' || r.status === 'failed') return { error: `${r.name} is ${r.status === 'running' ? 'still rendering' : 'a failed render'}.` };
   return { command: 'edit', result: r, words: target[2].trim() };
 };
@@ -217,9 +217,9 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
   const [active, setActive] = useState(0);
   const [closed, setClosed] = useState(false);
   const mention = closed ? null : mentionAt(text, caret);
-  // /edit only takes pictures.
+  // /edit takes pictures and videos.
   const editing = /^\/edit\b/i.test(text);
-  const options = mention ? matchMentions(editing ? results.filter((r) => r.type === 'image') : results, mention.query) : [];
+  const options = mention ? matchMentions(editing ? results.filter((r) => r.type === 'image' || r.type === 'video') : results, mention.query) : [];
   const commands = closed ? [] : matchCommands(text, registered);
   const useCommand = (c) => {
     const next = c.name === 'edit' ? '/edit @' : `/${c.name} `;

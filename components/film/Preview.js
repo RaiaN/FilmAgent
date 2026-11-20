@@ -11,6 +11,10 @@ import { usePlayable } from './usePlayable';
 const SORTS = [{ label: 'Newest first', value: 'new' }, { label: 'Oldest first', value: 'old' }, { label: 'By name', value: 'name' }];
 const KINDS = [{ label: 'Everything', value: '' }, { label: 'Videos', value: 'video' }, { label: 'Pictures', value: 'image' }, { label: 'Yours', value: 'you' }];
 const BY = { you: 'yours', generated: 'generated', edit: 'edit', final: 'final' };
+// The director's decision on a result, shown wherever the result is.
+const DECIDED = { picked: ['★ Picked', C.gold], rejected: ['Rejected', C.muted] };
+// What a result is called when it has no label of its own: where it belongs, as Generations says it.
+const nameOf = (r) => r.label || r.place || BY[r.by] || '';
 
 // A failed result is not in the strip: Generations lists what failed, with why.
 export const arrange = (results, { sort = 'new', kind = '', tag = '' } = {}) => {
@@ -54,10 +58,11 @@ const Thumb = ({ r, on, select, parent }) => {
           </>
         )}
         {r.status === 'failed' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: C.bad }}><IconExclamationCircle />Failed</span>}
-        {r.status !== 'running' && r.status !== 'failed' && (under ? <img src={under} alt="" style={THUMB_FILL} /> : <ThumbVideo r={r} />)}
+        {r.status !== 'running' && r.status !== 'failed' && (under ? <img src={under} alt="" style={{ ...THUMB_FILL, opacity: r.status === 'rejected' ? 0.45 : 1 }} /> : <ThumbVideo r={r} />)}
+        {DECIDED[r.status] && <span style={{ position: 'absolute', right: 6, top: 6, fontSize: 11, fontWeight: 700, color: DECIDED[r.status][1], background: 'rgba(0,0,0,0.65)', borderRadius: 5, padding: '1px 6px' }}>{DECIDED[r.status][0]}</span>}
         <span style={{ position: 'absolute', left: 6, top: 6, fontFamily: MONO, fontSize: 13, fontWeight: 700, color: '#fff', background: 'rgba(0,0,0,0.65)', borderRadius: 5, padding: '1px 6px' }}>{r.name}</span>
       </div>
-      <div style={{ padding: '6px 8px', fontSize: 12, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minHeight: 18 }}>{r.label || BY[r.by] || ''}</div>
+      <div style={{ padding: '6px 8px', fontSize: 12, color: C.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minHeight: 18 }}>{nameOf(r)}</div>
     </div>
   );
 };
@@ -145,6 +150,7 @@ export const Preview = ({ results, onLabel, focus = null, loading = false }) => 
         <div style={{ display: 'grid', gap: 10, flex: '0 0 auto' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 14, color: C.text }}>
             <span style={{ fontFamily: MONO, fontWeight: 700, fontSize: 20, color: C.accent }}>{shown.name}</span>
+            {DECIDED[shown.status] && <span style={{ fontSize: 13, fontWeight: 700, color: DECIDED[shown.status][1] }}>{DECIDED[shown.status][0]}</span>}
             <span>{[BY[shown.by], shown.res, shown.seconds ? `${shown.seconds} s` : '', parent ? `from ${parent.name}` : '', shown.place].filter(Boolean).join(' · ')}</span>
             <span style={{ flex: 1 }} />
             {parent && <span role="button" className="st-ghost" onClick={() => setCompare((c) => !c)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>{compare ? 'Show alone' : `Compare with ${parent.name}`}</span>}

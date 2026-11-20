@@ -47,6 +47,17 @@ describe('the preview', () => {
     expect(box.textContent).toContain('4 of 4');
     expect(box.querySelector('video')).toBeTruthy();
   });
+  test('a picked and a rejected take say so, and a result with no label is named by its place', async () => {
+    const made = [
+      { name: 'T1', type: 'video', by: 'generated', status: 'picked', url: 'b.mp4', format: 'mp4', at: 2, tags: [], place: '01 The ridge' },
+      { name: 'T2', type: 'video', by: 'generated', status: 'rejected', url: 'c.mp4', format: 'mp4', at: 1, tags: [], place: '01 The ridge' },
+    ];
+    const { box } = await mount(<Preview results={made} onLabel={() => {}} />);
+    expect(box.textContent).toContain('★ Picked');
+    expect(box.textContent).toContain('Rejected');
+    expect(box.textContent).toContain('T101 The ridge');
+    expect(box.textContent).toContain('T201 The ridge');
+  });
   test('a render in progress never takes the player: the latest finished result stays, with a line about the render', async () => {
     const { box } = await mount(<Preview results={R} onLabel={() => {}} />);
     expect(box.textContent).toContain('Rendering');

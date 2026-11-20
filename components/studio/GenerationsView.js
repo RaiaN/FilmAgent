@@ -37,7 +37,8 @@ const iconBtn = { cursor: 'pointer', color: C.muted, width: 26, height: 26, bord
 const copy = (text) => navigator.clipboard.writeText(text).then(() => Message.success({ content: 'Prompt copied', duration: 1500 }), () => Message.error('Could not copy'));
 
 const Card = ({ s, ref_, v, label, now, open, archive, cancel }) => {
-  const [word, color] = TYPE_OF[v.kind] === 'video' && v.status !== 'running' && v.status !== 'failed' ? ['', C.muted] : STATUS[v.status] || ['', C.muted];
+  // A take says only what the director needs to see on it: rendering, failed, picked or rejected.
+  const [word, color] = TYPE_OF[v.kind] === 'video' && !['running', 'failed', 'picked', 'rejected'].includes(v.status) ? ['', C.muted] : STATUS[v.status] || ['', C.muted];
   const textual = TYPE_OF[v.kind] === 'text';
   const [prompt, setPrompt] = useState(false);
   const stop = (fn) => (e) => { e.stopPropagation(); fn(); };

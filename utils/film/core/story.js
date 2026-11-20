@@ -1,9 +1,9 @@
 // STORY — the Writers' one job: the director's idea → a screenplay.
 //
-// One planner call; its instructions live in the crew skill (crew-writers). Code owns the
+// One planner call; its instructions live in the screenplay prompt file. Code owns the
 // promise the prompt makes: scenes that start with sluglines.
 import { getModel } from '../suiteConfig';
-import { crewStep } from '../skills';
+import { promptStep } from '../skills';
 import { fitText } from './limits';
 
 // A call that dies after minutes is the route's time ceiling or a dropped connection —
@@ -34,7 +34,7 @@ const screenplayProblems = (text) => ((String(text).match(SLUGLINE_RE) || []).le
 export const writeScreenplay = async ({ idea = '', note = '', config } = {}, ctx) => {
   const words = String(idea || '').trim();
   if (!words) throw new Error('Tell the Writers the idea: @Writers <your idea>.');
-  const system = await crewStep('crew-writers', 'screenplay', {});
+  const system = await promptStep('screenplay', 'screenplay', {});
   const base = `THE IDEA:\n"""\n${fitText(words, 12000, 'The idea')}\n"""${String(note || '').trim() ? `\n\nDIRECTOR'S NOTE — apply it:\n${fitText(String(note).trim(), 1500, "The director's note")}` : ''}\n\nWrite the screenplay.`;
   const clean = (x) => String(x || '').replace(/^```\w*\s*|\s*```$/g, '').trim();
   let text = clean(await ask(ctx, { system, prompt: base, effort: 'medium', config }));

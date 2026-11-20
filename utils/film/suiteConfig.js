@@ -1,17 +1,6 @@
 // Root settings for the agentic film suite — the single source of truth for how
 // every agent behaves: which models they call, their default parameters, runtime
-// timings, and (via promptTemplates) their prompts.
-
-import {
-  renderTemplate,
-  getTemplateText,
-  setTemplateText,
-  resetTemplate,
-  resetAllTemplates,
-  isOverridden,
-  DEFAULT_TEMPLATES,
-  templatesByAgent,
-} from './promptTemplates';
+// timings. Their prompts live in the skills folder, one file per tool.
 
 export const ROOT_CONFIG = {
   // NO BUILT-IN MODEL IDS. Every slot is configured via .env (MODELARK_MODEL_*, see
@@ -396,17 +385,3 @@ export const clampResolution = (model, res) => {
 export const getRuntime = (perCall) => resolveConfig(perCall).runtime;
 
 export const getAgentDefaults = (agentId, perCall) => (resolveConfig(perCall).defaults || {})[agentId] || {};
-
-// Prompts are part of the root settings; re-export the prompt API so suiteConfig
-// is the single import surface for everything configurable.
-export const renderPrompt = renderTemplate;
-export {
-  renderTemplate,
-  getTemplateText,
-  setTemplateText,
-  resetTemplate,
-  resetAllTemplates,
-  isOverridden,
-  DEFAULT_TEMPLATES,
-  templatesByAgent,
-};

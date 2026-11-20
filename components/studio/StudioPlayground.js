@@ -77,7 +77,6 @@ const ProjectMenu = ({ project, title, container }) => {
     if (key === 'new') project.newProject();
     else if (key === 'cloud') project.openCloud();
     else if (key === 'settings') project.openSettings();
-    else if (key === 'prompts') project.openPrompts();
     else if (key === 'skills') project.openSkills();
     else if (key === 'save') project.saveNow();
   };
@@ -87,8 +86,7 @@ const ProjectMenu = ({ project, title, container }) => {
       <Menu.Item key="save">Save now</Menu.Item>
       <Menu.Item key="new">New project</Menu.Item>
       <Menu.Item key="settings">Project settings…</Menu.Item>
-      <Menu.Item key="skills">Model skills…</Menu.Item>
-      <Menu.Item key="prompts">Prompt templates…</Menu.Item>
+      <Menu.Item key="skills">Skills and prompts…</Menu.Item>
     </Menu>
   );
   return (

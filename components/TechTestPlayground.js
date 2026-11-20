@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Input, InputNumber, Message, Popconfirm, Select, Switch, Tag, Typography } from '@arco-design/web-react';
 import { IconDelete, IconDownload, IconLoading, IconRefresh } from '@arco-design/web-react/icon';
 import { getModel, resolveConfig, resolveModelId } from '../utils/film/suiteConfig';
-import { renderTemplate } from '../utils/film/promptTemplates';
+import { toolPrompt } from '../utils/toolPrompts';
 import { requireSkillLine } from '../utils/film/skills';
 import { RATIOS, SCORE_KEYS, SHOT_TYPES, buildReport, buildReportHtml, critiqueProblems, measuredLine, parseJson, shotListProblems } from '../utils/techTest';
 import styles from '../styles/Playground.module.css';
@@ -136,11 +136,11 @@ const TechTestPlayground = () => {
     if (!target.shotType.trim() || !target.country.trim()) { Message.warning('Pick a shot type and a country or region first.'); return; }
     setWriting(true);
     try {
-      const system = renderTemplate('techTest.shots.system', {
+      const system = toolPrompt('techTest.shots', {
         count: target.count, shotType: target.shotType, country: target.country, topic: open(target.topic), style: open(target.style),
         seconds: target.seconds, ratio: target.ratio, skill: await requireSkillLine(VIDEO_SLOT),
       });
-      const list = await plannerJson({ system, prompt: renderTemplate('techTest.shots.user', { count: target.count }), problemsOf: (d) => shotListProblems(d, target.count) });
+      const list = await plannerJson({ system, prompt: toolPrompt('techTest.shots-user', { count: target.count }), problemsOf: (d) => shotListProblems(d, target.count) });
       setShots(list.map((s) => ({ key: newKey(), title: String(s.title).trim(), prompt: String(s.prompt).trim(), checks: s.checks.map((c) => String(c).trim()).filter(Boolean), stage: 'draft' })));
       setRun(null);
     } catch (e) {
@@ -157,11 +157,11 @@ const TechTestPlayground = () => {
     const q = s.qc;
     const images = [...q.stills.map((x) => x.url), q.cropUrl];
     const roster = [...q.stills.map((x, i) => `Image ${i + 1}: the frame at ${x.t} s (scaled to 1280 px wide)`), `Image ${q.stills.length + 1}: a 100% crop from the centre of the frame at ${q.cropT} s`].join('\n');
-    const system = renderTemplate('techTest.critique.system', {
+    const system = toolPrompt('techTest.critique', {
       shotType: target.shotType, country: target.country, topic: open(target.topic), style: open(target.style),
       prompt: s.prompt, checks: s.checks.filter((c) => c.trim()).map((c) => `- ${c.trim()}`).join('\n'), measured: measuredLine(q), imageRoster: roster,
     });
-    const critique = await plannerJson({ system, prompt: renderTemplate('techTest.critique.user', {}), images, problemsOf: critiqueProblems });
+    const critique = await plannerJson({ system, prompt: toolPrompt('techTest.critique-user', {}), images, problemsOf: critiqueProblems });
     patch(key, { stage: 'done', critique: { ...critique, issues: critique.issues, post_fixes: critique.post_fixes.map(String) } });
   };
 

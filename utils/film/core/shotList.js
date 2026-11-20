@@ -14,7 +14,7 @@
 // Pure core — the caller injects ctx { client, config }.
 import { getModel } from '../suiteConfig';
 import { parseJson } from './director';
-import { crewStep } from '../skills';
+import { promptStep } from '../skills';
 import { parseScript } from './scriptForm';
 import { blockScene } from './storyboard';
 
@@ -45,7 +45,7 @@ const peopleProblems = (people, script) => {
 };
 
 export const peopleOfScript = async ({ script = '', config } = {}, ctx) => {
-  const system = await crewStep('crew-ad', 'people', {});
+  const system = await promptStep('shot-list', 'people', {});
   const fence = '"""';
   const ask = async (retry) => {
     const { content } = await ctx.client.reason({ prompt: `THE SCRIPT:\n${fence}\n${script}\n${fence}\n${retry}\nReturn the JSON.`, systemPrompt: system, modelId: getModel('reasoner', config), reasoningEffort: PEOPLE_EFFORT });

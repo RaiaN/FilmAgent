@@ -52,8 +52,7 @@ const Head = ({ project }) => {
       <Dropdown trigger="click" position="br" getPopupContainer={(node) => node.closest(".studio") || document.body} droplist={(
         <Menu onClickMenuItem={(key) => project?.[key]()} style={{ minWidth: 200 }}>
           <Menu.Item key="openSettings">Project settings…</Menu.Item>
-          <Menu.Item key="openSkills">Model skills…</Menu.Item>
-          <Menu.Item key="openPrompts">Prompt templates…</Menu.Item>
+          <Menu.Item key="openSkills">Skills and prompts…</Menu.Item>
         </Menu>
       )}>
         <span role="button" aria-label="Settings" title="Settings" className="st-ghost" style={{ display: 'inline-flex', fontSize: 16, color: C.text, cursor: 'pointer', flex: '0 0 auto' }}><IconSettings /></span>

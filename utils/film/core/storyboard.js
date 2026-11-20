@@ -5,13 +5,13 @@
 //
 // Pure core — canvas/SDK inject ctx { client, config }.
 
-import { renderTemplate, getModel, getRuntime, imageRefCap, keyframeImageSize, editImageArea, clampSizeForModel, defaultImageModelKey, imageTraits } from '../suiteConfig';
+import { getModel, getRuntime, imageRefCap, keyframeImageSize, editImageArea, clampSizeForModel, defaultImageModelKey, imageTraits } from '../suiteConfig';
 import { resolveImageSize } from '../imageSizes';
 import { composeKeyframePrompt, composeStoryboardSheetPrompt, shotTemplateCatalog, SHOT_TEMPLATE_BY_ID } from '../recipes';
 import { parseJson } from './director';
 import { fitList, fitText } from './limits';
 import { runWithConcurrency } from './parallel';
-import { requireSkillLine, crewStep } from '../skills';
+import { requireSkillLine, promptStep } from '../skills';
 
 // ---- Split: a brief (or an oversized shot prompt) → sequential SHOT segments capped ------
 // at the default video model's max shot length.
@@ -24,12 +24,12 @@ import { requireSkillLine, crewStep } from '../skills';
 export const maskFrame = async ({ url, instruction = '', config } = {}, ctx) => {
   const src = String(url || '').trim();
   if (!src) throw new Error('Mask needs a rendered image first.');
-  // WHAT to mask: the user's words VERBATIM (sentinel slot — renderTemplate never
+  // WHAT to mask: the user's words VERBATIM (sentinel slot — the fill never
   // touches them), or the classic every-person scrub when left empty.
   const SLOT = '@@MASK@@';
   const targets = fitText(String(instruction || '').trim(), 1000, 'The mask instruction') || 'EVERY person in the frame';
   const { url: out, cacheUrl } = await ctx.client.generateImage({
-    prompt: renderTemplate('previz.mask', { targets: SLOT }).split(SLOT).join(targets),
+    prompt: (await promptStep('people-mask', 'mask', { targets: SLOT })).split(SLOT).join(targets),
     referenceImages: [src],
     size: keyframeImageSize(defaultImageModelKey()),
     model: getModel(defaultImageModelKey(), config),
@@ -74,10 +74,10 @@ export const storyboardMoments = async ({ script = '', style = '', references = 
   if (labels.length && labels.length !== refs.length) throw new Error(`${refs.length} plates but ${labels.length} names for them.`);
   fitText(text, 12000, 'The script');
   fitText(String(note || ''), 1500, "The director's note");
-  const system = await crewStep('crew-ad', 'moments', { templates: shotTemplateCatalog(), refCount: String(refs.length), skill: await requireSkillLine('seedance25') });
+  const system = await promptStep('storyboard', 'moments', { templates: shotTemplateCatalog(), refCount: String(refs.length), skill: await requireSkillLine('seedance25') });
   const ask = async (retry) => {
     const { content } = await ctx.client.reason({
-      prompt: renderTemplate('storyboard.moments.user', { script: SPAN_SLOT, style: style || 'auto', world: worldNote(labels, places), note: String(note || '').trim() ? "\nDIRECTOR'S NOTE — apply it to the selection:\n@@NOTE@@\n" : '', retry }).split(SPAN_SLOT).join(text).split('@@NOTE@@').join(String(note)),
+      prompt: (await promptStep('storyboard', 'moments-user', { script: SPAN_SLOT, style: style || 'auto', world: worldNote(labels, places), note: String(note || '').trim() ? "\nDIRECTOR'S NOTE — apply it to the selection:\n@@NOTE@@\n" : '', retry })).split(SPAN_SLOT).join(text).split('@@NOTE@@').join(String(note)),
       systemPrompt: system,
       images: refs,
       modelId: getModel('reasoner', config),
@@ -191,7 +191,7 @@ export const blockScene = async ({ scene, landmarks = '', before = '', people = 
   fitText(words, 12000, 'The scene');
   fitText(String(note || ''), 1500, "The director's note");
   const roster = labels.map((l, i) => `[Image ${i + 1}] ${l}`).join('\n') || '(no plates)';
-  const system = await crewStep('crew-ad', 'sheet', { refCount: String(refs.length), roster });
+  const system = await promptStep('shot-list', 'sheet', { refCount: String(refs.length), roster });
   const fence = '"""';
   const brief = [
     `THE SCENE TO BLOCK — ${scene.slug || scene.title || 'the scene'}`,
@@ -268,7 +268,7 @@ export const storyboardAuthor = async ({ script = '', span = '', beat = '', job 
   const wanted = spanDialogueLines(span);
   const run = async (retryNote) => {
     const { content } = await ctx.client.reason({
-      prompt: renderTemplate('storyboard.author.user', {
+      prompt: (await promptStep('storyboard', 'author-user', {
         script: SPAN_SLOT, span: '@@SPAN@@', beat, job: String(job || '').trim() || 'unstated — infer the single job from the span and serve it', framing: [tpl.framing, tpl.angle, tpl.move].filter(Boolean).join(', ') || 'director\'s choice',
         prevBeat: prevBeat || '(none — the first moment)', nextBeat: nextBeat || '(none — the last moment)',
         seconds: Number(seconds) > 0 ? `${Math.round(Number(seconds))} seconds` : 'as long as the situation needs',
@@ -277,8 +277,8 @@ export const storyboardAuthor = async ({ script = '', span = '', beat = '', job 
           : '',
         note: String(note || '').trim() ? "DIRECTOR'S NOTE — apply it to THIS shot (where it conflicts with the span, the note wins):\n@@NOTE@@\n" : '',
         retry: retryNote || '',
-      }).split(SPAN_SLOT).join(String(script)).split('@@SPAN@@').join(String(span)).split('@@NOTE@@').join(String(note)),
-      systemPrompt: await crewStep('crew-ad', 'author', { refCount: String(refs.length), skill }),
+      })).split(SPAN_SLOT).join(String(script)).split('@@SPAN@@').join(String(span)).split('@@NOTE@@').join(String(note)),
+      systemPrompt: await promptStep('storyboard', 'author', { refCount: String(refs.length), skill }),
       images: refs,
       modelId: getModel('reasoner', config),
       reasoningEffort: getRuntime(config).reasoningEffort,
@@ -328,10 +328,10 @@ export const composeFrameEdit = async ({ instruction = '', camera = null, annota
   const I = '@@INSTRUCTION@@';
   const text = fitText(String(instruction || '').trim(), 2000, 'The edit instruction');
   const wanted = [...new Set([...text.matchAll(/\[Image \d+\]/g)].map((m) => m[0]))];
-  const systemPrompt = renderTemplate('storyboard.frameEditCompose.system', { refCount: String(refs.length), cameraLine: cameraEditLine(camera), marksLine: annotated ? MARKS_LINE : '', skill: await requireSkillLine(imageModel) });
+  const systemPrompt = await promptStep('storyboard', 'edit-compose', { refCount: String(refs.length), cameraLine: cameraEditLine(camera), marksLine: annotated ? MARKS_LINE : '', skill: await requireSkillLine(imageModel) });
   const run = async (retry) => {
     const { content } = await ctx.client.reason({
-      prompt: renderTemplate('storyboard.frameEditCompose.user', { instruction: I }).split(I).join(text) + retry,
+      prompt: (await promptStep('storyboard', 'edit-compose-user', { instruction: I })).split(I).join(text) + retry,
       systemPrompt,
       images: refs,
       modelId: getModel('reasoner', config),
@@ -362,7 +362,7 @@ export const storyboardKeyframe = async ({ body = '', shotTemplate = '', style =
     ({ prompt, missing: editMissing } = await composeFrameEdit({ instruction: body, camera, annotated: frameEditAnnotated, refs: images, imageModel, config }, ctx));
   } else if (frameEdit) {
     const change = [camera ? `Reframe as ${cameraWords(camera)}: the same scene, subjects and moment.` : '', String(body || '').trim()].filter(Boolean).join(' ');
-    prompt = renderTemplate(frameEditAnnotated ? 'storyboard.frameEditDraw' : 'storyboard.frameEdit', { instruction: SLOT }).split(SLOT).join(fitText(change, 2000, 'The edit'));
+    prompt = (await promptStep('storyboard', frameEditAnnotated ? 'frame-edit-drawn' : 'frame-edit', { instruction: SLOT })).split(SLOT).join(fitText(change, 2000, 'The edit'));
   } else {
     prompt = composeKeyframePrompt({ body, shotTemplate, style, expression, ethnicity });
   }
@@ -412,12 +412,12 @@ export const storyboardPanels = async ({ script = '', style = '', references = [
   fitText(text, 12000, 'The script');
   fitText(String(note || ''), 1500, "The director's note");
   const settings = [...settingOf].map(([place, n]) => `[Image ${n}] is the place ${places.find((x) => x.toLowerCase() === place)}`).join('; ');
-  const system = await crewStep('crew-ad', 'board', { templates: shotTemplateCatalog(), refCount: String(refs.length), settings: settings ? `THE SETTINGS: ${settings}. A moment set in one of these places lists its plate in figures and is written IN that exact place.` : '', skill: await requireSkillLine('seedance25') });
+  const system = await promptStep('storyboard', 'board', { templates: shotTemplateCatalog(), refCount: String(refs.length), settings: settings ? `THE SETTINGS: ${settings}. A moment set in one of these places lists its plate in figures and is written IN that exact place.` : '', skill: await requireSkillLine('seedance25') });
   const wantCount = count ? `Select exactly ${count} moments.` : '';
   const ask = async (retry) => {
     const userNote = [note, wantCount].filter(Boolean).join('\n');
     const { content } = await ctx.client.reason({
-      prompt: renderTemplate('storyboard.moments.user', { script: SPAN_SLOT, style: style || 'auto', world: worldNote(names, places), note: userNote.trim() ? "\nDIRECTOR'S NOTE — apply it to the selection:\n@@NOTE@@\n" : '', retry }).split(SPAN_SLOT).join(text).split('@@NOTE@@').join(userNote),
+      prompt: (await promptStep('storyboard', 'moments-user', { script: SPAN_SLOT, style: style || 'auto', world: worldNote(names, places), note: userNote.trim() ? "\nDIRECTOR'S NOTE — apply it to the selection:\n@@NOTE@@\n" : '', retry })).split(SPAN_SLOT).join(text).split('@@NOTE@@').join(userNote),
       systemPrompt: system,
       images: refs,
       modelId: getModel('reasoner', config),
@@ -493,13 +493,13 @@ export const storyboardSheet = async ({ shots = [], style = '', title = '', refe
 export const storyboardShotBody = async ({ script = '', beat = '', figures = [], style = '', references = [], config } = {}, ctx) => {
   const refs = fitList(references, 8, 'reference images');
   const { content } = await ctx.client.reason({
-    prompt: renderTemplate('storyboard.shot.user', {
+    prompt: await promptStep('storyboard', 'frame-user', {
       script: String(script || '').trim() || '(none given)',
       beat: beat || 'this shot',
       style: String(style || '').trim() || 'auto',
       figures: JSON.stringify((figures || []).filter((x) => x >= 1 && x <= refs.length)),
     }),
-    systemPrompt: await crewStep('crew-stills', 'frame', { refCount: String(refs.length) }),
+    systemPrompt: await promptStep('storyboard', 'frame', { refCount: String(refs.length) }),
     images: refs,
     modelId: getModel('reasoner', config),
     reasoningEffort: getRuntime(config).reasoningEffort,
@@ -522,7 +522,7 @@ export const enhanceStill = async ({ imageUrl, context = '', imageModel = defaul
   const SLOT = '@@CTX@@';
   const { content } = await ctx.client.reason({
     prompt: 'The attached image is the frame. Return the JSON.',
-    systemPrompt: renderTemplate('storyboard.enhance', { context: String(context || '').trim() ? `\nThe shot's text, for grounding only (never re-stage it):\n${SLOT}\n` : '' }).split(SLOT).join(fitText(String(context || ''), 1200, "The shot's text")),
+    systemPrompt: (await promptStep('storyboard', 'enhance', { context: String(context || '').trim() ? `\nThe shot's text, for grounding only (never re-stage it):\n${SLOT}\n` : '' })).split(SLOT).join(fitText(String(context || ''), 1200, "The shot's text")),
     images: [imageUrl],
     modelId: getModel('reasoner', config),
     reasoningEffort: getRuntime(config).reasoningEffort,
@@ -540,7 +540,7 @@ export const enhanceStill = async ({ imageUrl, context = '', imageModel = defaul
 export const describeFrame = async ({ imageUrl, config } = {}, ctx) => {
   if (!imageUrl) throw new Error('Describe needs the extracted frame.');
   const { content } = await ctx.client.reason({
-    prompt: renderTemplate('deconstruct.describeFrame', {}),
+    prompt: await promptStep('take-viewer', 'describe-frame', {}),
     images: [imageUrl],
     modelId: getModel('reasoner', config),
     reasoningEffort: getRuntime(config).reasoningEffort,
@@ -683,14 +683,14 @@ export const castPlanFromIdea = async ({ idea, ethnicity = '', references = [], 
   const { content } = await ctx.client.reason({
     // Ethnicity steers the PLANNER (which writes every character description), so all
     // plates inherit it consistently — same race-drift lever as the storyboard's.
-    prompt: renderTemplate('storyboard.cast.user', {
+    prompt: await promptStep('cast', 'cast-user', {
       idea: t || '(none given — derive the film, its subjects and its style ENTIRELY from the attached reference art)',
       ethnicity: String(ethnicity || '').trim() || 'unspecified — pick what fits the story',
       refNote: references.length ? `The ${references.length} attached image${references.length > 1 ? 's are' : ' is'} this film's reference art (storyboards / sketches / photos) — derive the cast, places, props and look FROM them, and cite each asset's source via "fromImage".` : '',
       existing: existingNote(existing),
       note: String(note || '').trim() ? `The director's note — it overrides anything above: ${fitText(String(note).trim(), 2000, 'The note to Casting')}` : '',
     }),
-    systemPrompt: await crewStep('crew-casting', 'cast'),
+    systemPrompt: await promptStep('cast', 'cast'),
     images: references,
     modelId: getModel('reasoner', config),
     reasoningEffort: getRuntime(config).reasoningEffort,

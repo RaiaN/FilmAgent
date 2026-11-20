@@ -3,9 +3,9 @@
 // The canvas and the headless SDK both call these; only the injected `client`
 // differs. Prompts/models resolve through suiteConfig (root ← client ← per-call).
 
-import { renderTemplate, getModel, getRuntime, clampSizeForModel, clampShotSeconds, videoModelKeyOf, videoTraits, defaultImageModelKey } from '../suiteConfig';
+import { getModel, getRuntime, clampSizeForModel, clampShotSeconds, videoModelKeyOf, videoTraits, defaultImageModelKey } from '../suiteConfig';
 import { fitList, fitText } from './limits';
-import { requireSkillLine } from '../skills';
+import { promptStep, requireSkillLine } from '../skills';
 
 // Variation "axes" and styles are no longer hardcoded pools — the agentic
 // planner (planPrompts, below) generates distinct, content-aware descriptors.
@@ -60,25 +60,26 @@ const parsePromptSet = (text) => {
 // `imageModel` is what the planned prompts will be RENDERED by, so its skill rides in
 // the planner's system prompt: this call is where the prompts are actually written, and
 // a spec that does not reach the writer is a spec that does nothing.
+const PLANNED = ['inspiration', 'characterVariations', 'locationVariations'];
 export const planPrompts = async ({ task, count = 4, idea = '', direction = '', references = [], imageModel = '', config } = {}, ctx) => {
   const n = clamp(count, 1, 12, 4);
   let items = [];
-  // Each task selects its planner persona via creativePlanner.{task}.user/.system
-  // (inspiration / characterVariations / locationVariations); an unknown task falls back to
-  // the shared exploratory instruction (creativePlanner.user) + an empty system.
+  // Each task has its own system text in the variations file; any other task is asked with
+  // the shared instruction alone.
   const userVars = {
     idea: idea || '(none given)',
     direction: direction || '(your call — choose the most interesting dimensions)',
     count: n,
   };
-  const userPrompt = renderTemplate(`creativePlanner.${task}.user`, userVars) || renderTemplate('creativePlanner.user', userVars);
+  const userPrompt = await promptStep('variations', 'user', userVars);
   const skill = imageModel ? await requireSkillLine(imageModel) : '';
+  const systemPrompt = PLANNED.includes(task) ? await promptStep('variations', task, { count: n, skill }) : '';
   // A reply that parses to too few prompts (OUR check) gets one more ask; an API failure is
   // never re-asked — it is the error.
   for (let attempt = 0; attempt < 2 && items.length < n; attempt += 1) {
     const { content } = await ctx.client.reason({ // eslint-disable-line no-await-in-loop
       prompt: userPrompt,
-      systemPrompt: renderTemplate(`creativePlanner.${task}.system`, { count: n, skill }),
+      systemPrompt,
       images: references,
       modelId: getModel('reasoner', config),
       reasoningEffort: getRuntime(config).reasoningEffort,
@@ -115,7 +116,7 @@ export const characterVariations = async ({ imageUrl, direction = '', count = 4,
     const brief = String(direction || '').trim();
     if (!brief) throw new Error('Pick a source image, or describe the character in Direction — with neither there is no identity to vary.');
     const plate = await ctx.client.generateImage({
-      prompt: renderTemplate('character.anchor', { brief }),
+      prompt: await promptStep('variations', 'character-anchor', { brief }),
       size: clampSizeForModel(imageModel, size),
       model: getModel(imageModel, config),
       optimizePrompt: false,
@@ -129,8 +130,9 @@ export const characterVariations = async ({ imageUrl, direction = '', count = 4,
   // planned item is an INSTRUCTION — the edit grammar keeps identity/geometry pinned and
   // changes only what the instruction names (drift died with the re-compose approach).
   const SLOT = '@@EDIT@@';
+  const wrapper = await promptStep('storyboard', 'frame-edit', { instruction: SLOT });
   const specs = items.map((it, i) => ({
-    prompt: renderTemplate('storyboard.frameEdit', { instruction: SLOT }).split(SLOT).join(fitText(it.prompt, 2000, `Planned edit "${it.label || i + 1}"`)),
+    prompt: wrapper.split(SLOT).join(fitText(it.prompt, 2000, `Planned edit "${it.label || i + 1}"`)),
     referenceImages: [source], label: it.label || `Variation ${i + 1}`, meta: { planLabel: it.label, instruction: it.prompt },
   }));
   return runImagineBatch({ specs, size: clampSizeForModel(imageModel, size), model: getModel(imageModel, config) }, ctx, hooks);
@@ -147,7 +149,7 @@ export const locationVariations = async ({ imageUrl, direction = '', count = 4, 
     const brief = String(direction || '').trim();
     if (!brief) throw new Error('Pick a source image, or describe the location in Direction — with neither there is nothing to cover.');
     const plate = await ctx.client.generateImage({
-      prompt: renderTemplate('location.anchor', { brief }),
+      prompt: await promptStep('variations', 'location-anchor', { brief }),
       size: clampSizeForModel(imageModel, size),
       model: getModel(imageModel, config),
       optimizePrompt: false,
@@ -159,8 +161,9 @@ export const locationVariations = async ({ imageUrl, direction = '', count = 4, 
   const items = await planPrompts({ task: 'locationVariations', count: n, direction, references: [source], imageModel, config }, ctx);
   // Same edit-locked foundation: coverage = reframe instructions, states = change-only.
   const SLOT = '@@EDIT@@';
+  const wrapper = await promptStep('storyboard', 'frame-edit', { instruction: SLOT });
   const specs = items.map((it, i) => ({
-    prompt: renderTemplate('storyboard.frameEdit', { instruction: SLOT }).split(SLOT).join(fitText(it.prompt, 2000, `Planned edit "${it.label || i + 1}"`)),
+    prompt: wrapper.split(SLOT).join(fitText(it.prompt, 2000, `Planned edit "${it.label || i + 1}"`)),
     referenceImages: [source], label: it.label || `Coverage ${i + 1}`, meta: { planLabel: it.label, instruction: it.prompt },
   }));
   return runImagineBatch({ specs, size: clampSizeForModel(imageModel, size), model: getModel(imageModel, config) }, ctx, hooks);

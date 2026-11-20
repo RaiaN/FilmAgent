@@ -3,10 +3,10 @@
 // editing prompt for a card that has a master. All three send the model's bound SKILL
 // verbatim and return text that ships to the endpoint unchanged — nothing wraps it
 // afterwards, which is why each one carries its own gate.
-import { renderTemplate, getModel, getRuntime, defaultVideoModelKey, videoTraits } from '../suiteConfig';
+import { getModel, getRuntime, defaultVideoModelKey, videoTraits } from '../suiteConfig';
 import { parseJson } from './director';
 import { fitText } from './limits';
-import { requireSkillLine, crewStep } from '../skills';
+import { requireSkillLine, promptStep } from '../skills';
 import { withDialogueGate } from './storyboard';
 
 // The card's LOCKED camera preset as a hard contract for the prompt verbs: prose
@@ -58,9 +58,9 @@ export const directShotAction = async ({ text = '', note = '', references = [], 
   const N = '@@NOTE@@';
   const run = async (retry) => {
     const { content } = await ctx.client.reason({
-      prompt: renderTemplate('cut.direct.user', { refRoster: roster.join('\n') || '(no images attached)', text: T, note: N })
+      prompt: await promptStep('shot-prompt', 'direct-user', { refRoster: roster.join('\n') || '(no images attached)', text: T, note: N })
         .split(T).join(fitText(material, 6000, "The take's prompt")).split(N).join(fitText(theNote, 1500, 'The note')) + retry,
-      systemPrompt: await crewStep('crew-camera', 'direct', { refCount: String(references.length), kfLine: kfLineOf(kfIndices, modelKey), jobLine: jobLineOf(job), cameraLine: camera ? cameraLineOf(camera) : KEEP_CAMERA_LINE, skill: await requireSkillLine(modelKey) }),
+      systemPrompt: await promptStep('shot-prompt', 'direct', { refCount: String(references.length), kfLine: kfLineOf(kfIndices, modelKey), jobLine: jobLineOf(job), cameraLine: camera ? cameraLineOf(camera) : KEEP_CAMERA_LINE, skill: await requireSkillLine(modelKey) }),
       images: references,
       modelId: getModel('reasoner', config),
       reasoningEffort: getRuntime(config).reasoningEffort,
@@ -96,8 +96,8 @@ export const composeShotAction = async ({ text = '', references = [], roster = [
   if (kfIndices.length && deriveEvents) {
     const kfUrls = kfIndices.map((k) => references[k - 1]).filter(Boolean);
     const { content } = await ctx.client.reason({
-      prompt: renderTemplate('cut.derive.user', { kfCount: String(kfUrls.length) }),
-      systemPrompt: await crewStep('crew-camera', 'derive', { kfCount: String(kfUrls.length) }),
+      prompt: await promptStep('shot-prompt', 'derive-user', { kfCount: String(kfUrls.length) }),
+      systemPrompt: await promptStep('shot-prompt', 'derive', { kfCount: String(kfUrls.length) }),
       images: kfUrls,
       modelId: getModel('reasoner', config),
       reasoningEffort: getRuntime(config).reasoningEffort,
@@ -113,8 +113,8 @@ export const composeShotAction = async ({ text = '', references = [], roster = [
   const SLOT = '@@PROMPT@@';
   const run = async (retry) => {
     const { content } = await ctx.client.reason({
-      prompt: renderTemplate('cut.compose.user', { refRoster: roster.join('\n') || '(no images attached)', text: SLOT }).split(SLOT).join(fitText(material, 6000, "The shot's text") || '(none — write from the images)') + retry,
-      systemPrompt: await crewStep('crew-camera', 'compose', { refCount: String(references.length), kfLine, authorityLine, jobLine: jobLineOf(job), cameraLine: KEEP_CAMERA_LINE, gazeLine: GAZE_LINE, lookLine: lookLineOf({ style, audio }), skill: await requireSkillLine(modelKey) }),
+      prompt: (await promptStep('shot-prompt', 'compose-user', { refRoster: roster.join('\n') || '(no images attached)', text: SLOT })).split(SLOT).join(fitText(material, 6000, "The shot's text") || '(none — write from the images)') + retry,
+      systemPrompt: await promptStep('shot-prompt', 'compose', { refCount: String(references.length), kfLine, authorityLine, jobLine: jobLineOf(job), cameraLine: KEEP_CAMERA_LINE, gazeLine: GAZE_LINE, lookLine: lookLineOf({ style, audio }), skill: await requireSkillLine(modelKey) }),
       images: references,
       modelId: getModel('reasoner', config),
       reasoningEffort: getRuntime(config).reasoningEffort,
@@ -161,10 +161,10 @@ export const SCOPE_CLOSURE = 'Except for the objects explicitly modified above, 
 export const analyzeEditMaster = async ({ videoUrl = '', seconds = 0, config } = {}, ctx) => {
   if (!videoUrl) throw new Error('Analyze needs the master video.');
   const { content } = await ctx.client.reason({
-    prompt: renderTemplate('edit.analyze.user', {
+    prompt: await promptStep('edit-prompt', 'analyze-user', {
       length: Number(seconds) > 0 ? `${Number(seconds).toFixed(1)} seconds` : 'unknown',
     }),
-    systemPrompt: await crewStep('crew-vfx', 'analyze', {}),
+    systemPrompt: await promptStep('edit-prompt', 'analyze', {}),
     video: videoUrl,
     modelId: getModel('reasoner', config),
     reasoningEffort: getRuntime(config).reasoningEffort,
@@ -194,10 +194,10 @@ export const editShotAction = async ({ text = '', master = null, analysis = '', 
   const SLOT = '@@EDIT@@';
   const ASLOT = '@@ANALYSIS@@';
   const { content } = await ctx.client.reason({
-    prompt: renderTemplate('cut.edit.user', { analysis: ASLOT, refRoster: roster.join('\n') || '(no target images attached)', text: SLOT })
+    prompt: await promptStep('edit-prompt', 'edit-user', { analysis: ASLOT, refRoster: roster.join('\n') || '(no target images attached)', text: SLOT })
       .split(SLOT).join(fitText(material, 6000, 'The change'))
       .split(ASLOT).join(fitText(String(analysis || '').trim(), 6000, 'The clip analysis') || '(not analyzed — nothing is known about the shot beyond the note below)'),
-    systemPrompt: await crewStep('crew-vfx', 'edit', { refCount: String(references.length), masterLine, skill: await requireSkillLine(modelKey, 'edit') }),
+    systemPrompt: await promptStep('edit-prompt', 'edit', { refCount: String(references.length), masterLine, skill: await requireSkillLine(modelKey, 'edit') }),
     images: references,
     modelId: getModel('reasoner', config),
     reasoningEffort: getRuntime(config).reasoningEffort,

@@ -4,8 +4,8 @@
 // more model slots. When a verb runs, the card's OWN model picks its skill and the whole
 // document rides in the system prompt — no distillation, no paraphrase.
 //
-// Storage mirrors promptTemplates: DISK holds the defaults (skills/<id>/SKILL.md,
-// served by /api/film/skills), localStorage holds the user's edits and their own skills.
+// DISK holds the defaults (skills/<id>/SKILL.md, served by /api/film/skills), localStorage
+// holds the user's edits and their own skills.
 // A disk skill can be overridden and reset; a user skill can be removed outright.
 
 const STORAGE_KEY = 'film-agent-skills';
@@ -17,7 +17,7 @@ const DEFAULT_BINDING = {
   'sd25-pe': ['seedance25', 'seedance25Premium'],
 };
 
-// Disk skills, fetched once per session (and again when a crew step asks for a section the
+// Disk skills, fetched once per session (and again when a call asks for a step the
 // session copy lacks — the files change while the app is open). Empty until hydrate() lands
 // — a verb that runs before then simply sends no skill line, exactly like a model with no
 // skill bound.
@@ -145,11 +145,10 @@ export const removeSkill = (id) => {
 // visible before it rides on every call.
 export const skillTokens = (text) => Math.round(String(text || '').length / 4);
 
-// CREW SKILLS — each crew member's job as a document: skills/crew-<agent>/SKILL.md. Every
-// `## step: <id>` section is the system prompt for one planner call; {placeholders} are
-// filled from the call's facts, the same way templates fill. The user's edits in the Skills
-// drawer ride like any skill override. A missing skill or step stops the job — there is no
-// built-in copy to fall back on.
+// PROMPT FILES — every planner call's text lives in the file of the tool that makes the call:
+// skills/<tool>/SKILL.md. Each `## step: <id>` section is the text of one call; {placeholders}
+// are filled from the call's facts. The user's edits in the Skills drawer ride like any skill
+// override. A missing file or step stops the job — there is no built-in copy to fall back on.
 const stepOf = (text, step) => {
   const body = String(text || '').replace(/^---\n[\s\S]*?\n---\n?/, '');
   const head = new RegExp(`^## step: ${step}[ \\t]*$`, 'm').exec(body);
@@ -158,18 +157,30 @@ const stepOf = (text, step) => {
   const end = rest.search(/^## step: /m);
   return (end < 0 ? rest : rest.slice(0, end)).trim();
 };
-export const crewStep = async (skillId, step, vars = {}) => {
-  await hydrateSkills();
-  let skill = skillById(skillId);
-  // The file may have gained the step since this page read it: read the files again first.
-  if (!stepOf(skill?.text, step)) {
-    await hydrateSkills({ fresh: true });
-    skill = skillById(skillId);
-  }
-  if (!skill || !String(skill.text || '').trim()) throw new Error(`The ${skillId} skill is missing — add skills/${skillId}/SKILL.md.`);
-  let text = stepOf(skill.text, step);
-  if (!text && skill.edited) throw new Error(`Your edited copy of the ${skillId} skill has no "## step: ${step}" section — reset it in Skills to get the file's version.`);
-  if (!text) throw new Error(`The ${skillId} skill has no "## step: ${step}" section.`);
-  Object.keys(vars).forEach((key) => { text = text.split(`{${key}}`).join(vars[key] == null ? '' : String(vars[key])); });
-  return text.replace(/[ \t]{2,}/g, ' ').trim();
+const filled = (text, vars) => {
+  let out = text;
+  Object.keys(vars).forEach((key) => { out = out.split(`{${key}}`).join(vars[key] == null ? '' : String(vars[key])); });
+  return out.replace(/[ \t]{2,}/g, ' ').trim();
 };
+const stepText = (skillId, step) => {
+  const skill = skillById(skillId);
+  if (!skill || !String(skill.text || '').trim()) throw new Error(`The ${skillId} prompt file is missing — add skills/${skillId}/SKILL.md.`);
+  const text = stepOf(skill.text, step);
+  if (!text && skill.edited) throw new Error(`Your edited copy of ${skillId} has no "## step: ${step}" section — reset it in Skills to get the file's version.`);
+  if (!text) throw new Error(`${skillId} has no "## step: ${step}" section.`);
+  return text;
+};
+export const promptStep = async (skillId, step, vars = {}) => {
+  await hydrateSkills();
+  // The file may have gained the step since this page read it: read the files again first.
+  if (!stepOf(skillById(skillId)?.text, step)) await hydrateSkills({ fresh: true });
+  return filled(stepText(skillId, step), vars);
+};
+// The same text where the caller cannot wait: the files must have been read already.
+export const promptsReady = () => hydrated;
+export const promptStepNow = (skillId, step, vars = {}) => {
+  if (!hydrated) throw new Error('The prompt files have not been read yet.');
+  return filled(stepText(skillId, step), vars);
+};
+// The files handed over directly, by code that already holds them (tests).
+export const primeSkills = (list) => { diskSkills = [...list]; hydrated = true; };

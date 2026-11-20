@@ -9,7 +9,6 @@ const { emptyStudio } = require('../utils/film/studio/model');
 
 jest.mock('../utils/film/skills', () => ({
   ...jest.requireActual('../utils/film/skills'),
-  crewStep: async () => 'system',
   requireSkillLine: async () => 'spec',
 }));
 

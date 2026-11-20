@@ -3,7 +3,8 @@
 // differs per caller. These reason with the Seed 2.0 Pro VLM (ctx.client.reason)
 // and parse tolerant JSON. No canvas, no browser, no network here.
 
-import { renderTemplate, getModel, getRuntime } from '../suiteConfig';
+import { getModel, getRuntime } from '../suiteConfig';
+import { promptStep } from '../skills';
 
 // Seed 2.0 Pro thinking depth for these (heavy) reasoning calls.
 const effort = (config) => getRuntime(config).reasoningEffort;
@@ -28,8 +29,8 @@ export const parseJson = (text) => {
 export const classifyAssets = async ({ images = [], idea = '', roles = [], requiredRoles = [], config } = {}, ctx) => {
   if (!images.length) return { assets: [], gaps: (requiredRoles || []).slice() };
   const { content } = await ctx.client.reason({
-    prompt: renderTemplate('concierge.classify.user', { idea: idea || '(none given)', roles: roles.join(', '), count: images.length }),
-    systemPrompt: renderTemplate('concierge.classify.system', { roles: roles.join(', ') }),
+    prompt: await promptStep('reference-roles', 'classify-user', { idea: idea || '(none given)', roles: roles.join(', '), count: images.length }),
+    systemPrompt: await promptStep('reference-roles', 'classify', { roles: roles.join(', ') }),
     images,
     modelId: getModel('reasoner', config), reasoningEffort: effort(config),
   });

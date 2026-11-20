@@ -1,4 +1,5 @@
-import { renderTemplate, getModel, getRuntime, keyframeImageSize, defaultImageModelKey, imageModelKeyOf, maxShotSeconds } from '../suiteConfig';
+import { getModel, getRuntime, keyframeImageSize, defaultImageModelKey, imageModelKeyOf, maxShotSeconds } from '../suiteConfig';
+import { promptStep } from '../skills';
 import { parseJson } from './director';
 
 // PREVIZ — block the scene, then see it move:
@@ -34,8 +35,8 @@ export const previzPlan = async ({ brief = '', camera = '', config } = {}, ctx) 
   const maxSeconds = maxShotSeconds(ANIMATIC_MODEL);
   const B = '@@BRIEF@@';
   const { content } = await ctx.client.reason({
-    prompt: renderTemplate('previz.plan.user', { brief: B, camera: String(camera || '').trim() || 'the planner chooses' }).split(B).join(text.slice(0, 6000)),
-    systemPrompt: renderTemplate('previz.plan.system', { maxSeconds }),
+    prompt: (await promptStep('previz', 'plan-user', { brief: B, camera: String(camera || '').trim() || 'the planner chooses' })).split(B).join(text.slice(0, 6000)),
+    systemPrompt: await promptStep('previz', 'plan', { maxSeconds }),
     modelId: getModel('reasoner', config),
     reasoningEffort: getRuntime(config).reasoningEffort,
   });
@@ -78,7 +79,7 @@ export const previzSchematic = async ({ plan, imageModel = defaultImageModelKey(
   if (!(plan?.set || []).length && !(plan?.actors || []).length) throw new Error('Plan the scene first.');
   const shots = plan.shots || [];
   const model = imageModelKeyOf(imageModel);
-  const prompt = renderTemplate('previz.schematic', {
+  const prompt = await promptStep('previz', 'schematic', {
     set: (plan.set || []).length ? `The set: ${plan.set.map((s) => `${s.name.toUpperCase()}${s.where ? ` (${s.where})` : ''}`).join('; ')}.` : (plan.scene ? `The set: ${plan.scene}` : ''),
     actors: (plan.actors || []).length ? `The actors: ${plan.actors.map((a) => `${a.name} — a solid ${colorWord(a)} circle${a.start ? `, starting ${a.start}` : ''}`).join('; ')}.` : '',
     moves: shots.length ? `The movements, numbered in order: ${shots.map((s, i) => `${i + 1}. ${s.action}`).join(' ')}` : 'Nobody moves: no arrows are drawn.',
@@ -97,12 +98,12 @@ export const previzSchematic = async ({ plan, imageModel = defaultImageModelKey(
 
 // THE ANIMATIC PROMPT — built by code from the plan: the schematic's role (Seedance 2.5
 // reference grammar), the colour key, the style, and one line per shot.
-export const previzAnimaticPrompt = ({ plan } = {}) => {
-  return renderTemplate('previz.animatic', {
-    style: renderTemplate(`previz.animatic.style.${ANIMATIC_STYLE}`),
+export const previzAnimaticPrompt = async ({ plan } = {}) => {
+  return (await promptStep('previz', 'animatic', {
+    style: await promptStep('previz', `animatic-style-${ANIMATIC_STYLE}`),
     key: (plan?.actors || []).length ? `The colour key: ${plan.actors.map((a) => `the ${colorWord(a)} block is ${a.name}`).join('; ')}.` : '',
     shots: (plan?.shots || []).map((s, i) => `Shot ${i + 1} (${cameraLine(s, i)}): ${s.action}`).join('\n'),
-  }).trim();
+  })).trim();
 };
 
 // THE CUT PROMPT — a vision call watches the animatic and writes what happens as the
@@ -112,18 +113,18 @@ export const previzCutPrompt = async ({ videoUrl = '', plan, config } = {}, ctx)
   if (!videoUrl) throw new Error('Make an animatic first.');
   const cast = (plan?.actors || []).map((a) => `- the ${colorWord(a)} block = ${a.name}${a.description ? `: ${a.description}` : ''}`).join('\n');
   const { content } = await ctx.client.reason({
-    prompt: renderTemplate('previz.describe.user', {
+    prompt: await promptStep('previz', 'describe-user', {
       scene: plan?.scene || '(not stated)',
       set: (plan?.set || []).map((s) => `${s.name}${s.where ? ` (${s.where})` : ''}`).join('; ') || '(not stated)',
       cast: cast || '(no named figures)',
       seconds: String(totalSecondsOf(plan) || 'unknown'),
     }),
-    systemPrompt: renderTemplate('previz.describe.system'),
+    systemPrompt: await promptStep('previz', 'describe'),
     video: videoUrl,
     modelId: getModel('reasoner', config),
     reasoningEffort: getRuntime(config).reasoningEffort,
   });
   const text = String((parseJson(content) || {}).prompt || '').trim();
   if (!text) throw new Error('The animatic description came back empty — try again.');
-  return [renderTemplate('previz.cut.ref'), text].join('\n');
+  return [await promptStep('previz', 'cut-ref'), text].join('\n');
 };

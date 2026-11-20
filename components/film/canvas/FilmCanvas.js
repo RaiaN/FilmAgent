@@ -55,7 +55,8 @@ import { startTake } from '../../../utils/film/core/shoot';
 import { previzPlan, previzSchematic, previzAnimaticPrompt, previzCutPrompt, totalSecondsOf, ANIMATIC_MODEL, ANIMATIC_RATIO, SCHEMATIC_STYLE_LOCK } from '../../../utils/film/core/previz';
 import { describeFrame, localToPoolTags, storyboardMoments, storyboardAuthor, storyboardKeyframe, storyboardSheet, storyboardShotBody, enhanceStill, maskFrame } from '../../../utils/film/core/storyboard';
 import { runWithConcurrency } from '../../../utils/film/core/parallel';
-import { renderTemplate, clampResolution, maxShotSeconds, clampShotSeconds, AUTO_SECONDS, videoModelKeyOf, defaultVideoModelKey, defaultImageModelKey, imageModelKeyOf, videoTraits, DRAFT_MODE, draftFinalsOf, VIDEO_MODEL_OPTIONS, resolveModelId } from '../../../utils/film/suiteConfig';
+import { promptStepNow, promptsReady } from '../../../utils/film/skills';
+import { clampResolution, maxShotSeconds, clampShotSeconds, AUTO_SECONDS, videoModelKeyOf, defaultVideoModelKey, defaultImageModelKey, imageModelKeyOf, videoTraits, DRAFT_MODE, draftFinalsOf, VIDEO_MODEL_OPTIONS, resolveModelId } from '../../../utils/film/suiteConfig';
 import { createBrowserClient } from '../../../utils/film/core/client';
 import { createTrace } from '../../../utils/film/core/trace';
 import { emptyTimeline, emptyBible } from '../../../utils/film/projectShape';
@@ -2954,7 +2955,9 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
       const n = shotReferences({ ...card.data, assetRefs }, bibleRef.current).findIndex((r) => r.url === frame) + 1;
       if (!n) { if (!capReportedRef.current.has(card.id)) { capReportedRef.current.add(card.id); Message.error(`"${card.data.beat}" is over the model's reference cap — its continuity frame cannot ride. Remove a reference.`); } return; }
       // The filmmaker's wording when given ({frame} = this frame's @ImageN), else the mode's line.
-      const line = text ? text.split('{frame}').join(`@Image${n}`) : renderTemplate(`story.ref.${mode}`, { n });
+      // The mode's line comes from the shot-prompt file; until the files are read it waits for the next pass.
+      if (!text && !promptsReady()) return;
+      const line = text ? text.split('{frame}').join(`@Image${n}`) : promptStepNow('shot-prompt', `continuity-${mode}`, { n });
       // Settled when the key, the line and its presence in the prompt all still hold.
       const inPrompt = !!card.data.continuityLine && String(card.data.promptOverride || '').includes(card.data.continuityLine);
       if (key === card.data.continuityKey && inPrompt && line === card.data.continuityLine) return;
@@ -3198,7 +3201,7 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
     (async () => {
       try {
         const shot = {
-          motion: previzAnimaticPrompt({ plan }),
+          motion: await previzAnimaticPrompt({ plan }),
           refUrls: [src], refAssetIds: [null], refRoles: [],
           durationSec: clampShotSeconds(ANIMATIC_MODEL, totalSecondsOf(plan)),
           resolution: DRAFT_MODE.resolution, ratio: ANIMATIC_RATIO,

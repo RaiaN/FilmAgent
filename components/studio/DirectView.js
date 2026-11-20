@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Dropdown, Input, InputNumber, Menu } from '@arco-design/web-react';
 import { IconClose, IconPlus, IconUpload, IconFile, IconDownload, IconLeft, IconRight, IconLoading, IconMore, IconPlayArrowFill } from '@arco-design/web-react/icon';
-import { C, MONO, SCRIPT_FONT, Tile, Empty, Pill, PageHead, DropArea, CanvasButton, crewColor, mediaOf, thumbOf, storeFile, readFile, readText } from './ui';
+import { C, MONO, SCRIPT_FONT, Tile, Empty, Pill, PageHead, DropArea, CanvasButton, mediaOf, thumbOf, storeFile, readFile, readText } from './ui';
 import { stageLocalAsset } from '../../utils/film/canvasModel';
 import { ELEMENT_KINDS, KIND_LABEL, findElement, findScene, latestOf, pickedOf, takeOf, withParentPoster, plateOf, pad2, shotNumber, newElement, newScene, newShot, uid, staleOf, shotListFresh, visible, addVersion, pickVersion } from '../../utils/film/studio/model';
 import { elementsOfShot, needsOfScene } from '../../utils/film/studio/bar';
@@ -35,7 +35,7 @@ export const UploadButton = ({ onFile, onFiles, accept = 'image/*', children, ..
 const isImage = (f) => f.type.startsWith('image/');
 const isMedia = (f) => f.type.startsWith('image/') || f.type.startsWith('video/');
 const isClip = (f) => f.type.startsWith('video/');
-const KIND_COLOR = { character: crewColor('casting'), location: crewColor('designer'), prop: '#ffd166' };
+const KIND_COLOR = { character: '#ff8fc7', location: '#4fd8c4', prop: '#ffd166' };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 // A page fills the stage and scrolls in itself.
 const PAGE = { height: '100%', overflowY: 'auto', padding: 'clamp(16px, 2.4vw, 32px) clamp(16px, 3vw, 40px) 48px', boxSizing: 'border-box' };

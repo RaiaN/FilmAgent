@@ -3,8 +3,7 @@ import { IconLoading, IconExclamationCircle, IconPlayArrowFill, IconMindMapping 
 import { STUDIO_ARCO_DARK } from './theme';
 
 // Studio's look: a dark screening room. Tungsten for the director's hand (actions, the
-// selection), gold for what's picked, cyan for the crew at work, coral for what waits on you.
-// Every crew member has a colour of their own.
+// selection), gold for what's picked, cyan for work in progress, coral for what waits on you.
 export const C = {
   bg: '#0e0f12', panel: '#14161a', raised: '#1b1e23', hover: '#22262d', line: '#262a31', lineHi: '#363b44',
   ink: '#eceae6', text: '#b4b7be', muted: '#737882',
@@ -16,24 +15,6 @@ export const C = {
 export const MONO = 'ui-monospace, "SF Mono", Menlo, monospace';
 export const SCRIPT_FONT = '"Courier Prime", "Courier New", Courier, monospace';
 
-export const CREW_LOOK = {
-  writers: { color: '#c4a1ff', short: 'Wr' },
-  ad: { color: '#b5e35a', short: 'AD' },
-  casting: { color: '#ff8fc7', short: 'Ca' },
-  designer: { color: '#4fd8c4', short: 'De' },
-  camera: { color: '#ff6b6b', short: 'Cm' },
-  vfx: { color: '#9aa5ff', short: 'FX' },
-  editor: { color: '#56e0a0', short: 'Ed' },
-  you: { color: C.accent, short: 'You' },
-  board: { color: '#9aa3b2', short: 'Bd' },
-  shot: { color: '#f0abfc', short: 'Sh' },
-  script: { color: '#fcd34d', short: 'Sc' },
-  cast: { color: '#fda4af', short: 'CW' },
-  filmcode: { color: '#f9cc44', short: 'FA' },
-};
-export const crewColor = (id) => CREW_LOOK[id]?.color || C.muted;
-const CREW_NAMES = { filmcode: 'FilmAgent', writers: 'Writers', ad: '1st AD', casting: 'Casting', designer: 'Designer', camera: 'Camera', vfx: 'VFX', editor: 'Editor', you: 'You', board: 'Canvas', shot: 'Shot', script: 'Script', cast: 'Cast & World' };
-export const crewWho = (id) => CREW_NAMES[id] || 'Studio';
 
 // Everything Arco can't take inline: hover states, the script page, scrollbars.
 export const STUDIO_CSS = `${STUDIO_ARCO_DARK}
@@ -80,13 +61,6 @@ export const mediaOf = (v) => v?.cacheUrl || v?.url || '';
 export const thumbOf = (url, width = 640) => (/^\/api\/film\/media\?key=[^&]+\.(jpe?g|png|webp)$/i.test(url || '') ? `${url}&w=${width}` : url);
 export const isVideo = (v) => v?.kind === 'take' || v?.kind === 'cut';
 
-// A crew member's mark: their initials on their colour.
-export const Avatar = ({ id, size = 24 }) => {
-  const look = CREW_LOOK[id] || { color: C.muted, short: '·' };
-  return (
-    <span style={{ width: size, height: size, flex: '0 0 auto', borderRadius: size * 0.3, display: 'inline-grid', placeItems: 'center', fontSize: size * 0.42, fontWeight: 700, letterSpacing: -0.2, color: look.color, background: `${look.color}22`, border: `1px solid ${look.color}44` }}>{look.short}</span>
-  );
-};
 
 // One version as a tile: its picture (a take shows its poster), or its state.
 export const Tile = ({ v, w = 96, ratio = '16 / 9', picked, onClick, title, badge, big, fit = 'cover', position = 'center' }) => {

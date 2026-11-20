@@ -14,7 +14,6 @@ import {
   IconDelete,
 } from '@arco-design/web-react/icon';
 import FilmCanvas from './canvas/FilmCanvas';
-import PromptSettings from './PromptSettings';
 import SkillSettings from './SkillSettings';
 import { hydrateSkills } from '../../utils/film/skills';
 import { emptyProject } from '../../utils/film/projectShape';
@@ -61,7 +60,6 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
     if (onBoard && project?.id) onBoard({ projectId: project.id, nodes: project.canvas?.nodes || [], bible: project.bible?.entries || [] });
   }, [project?.id, project?.canvas?.nodes, project?.bible]); // eslint-disable-line react-hooks/exhaustive-deps
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [promptsOpen, setPromptsOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
   // WHICH LLM PLANS. App-level, not per-project (it lives in the client config beside
   // the model table); the state here exists only so the Select re-renders on change.
@@ -275,7 +273,7 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
   const controlsRef = useRef({});
   controlsRef.current = {
     newProject: handleNewScratch, openCloud: handleCloudOpenClick, rename: (title) => patchProject({ title }),
-    openSettings: () => setSettingsOpen(true), openPrompts: () => setPromptsOpen(true), openSkills: () => setSkillsOpen(true),
+    openSettings: () => setSettingsOpen(true), openSkills: () => setSkillsOpen(true),
     saveNow: () => {
       const p = projectStateRef.current;
       if (!p) return;
@@ -290,7 +288,7 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
     onControls({
       id: project?.id || null, title: project?.title || '', status: statusText, saveFailed: !!cloudError, cloudBusy,
       newProject: call('newProject'), openCloud: call('openCloud'), rename: call('rename'),
-      openSettings: call('openSettings'), openPrompts: call('openPrompts'), openSkills: call('openSkills'), saveNow: call('saveNow'),
+      openSettings: call('openSettings'), openSkills: call('openSkills'), saveNow: call('saveNow'),
     });
   }, [project?.id, project?.title, statusText, cloudError, cloudBusy]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -315,7 +313,6 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
           </Space>
         )}
       </Modal>
-      <PromptSettings visible={promptsOpen} onClose={() => setPromptsOpen(false)} />
       <SkillSettings visible={skillsOpen} onClose={() => setSkillsOpen(false)} />
 
       <Modal

@@ -10,14 +10,14 @@ import { composeShotAction, editShotAction } from './core/shot';
 import { CAST_ROLE, castDraftFromParsed, castPlanFromIdea, plateEdit, storyboardKeyframe, storyboardPanels, storyboardSheet } from './core/storyboard';
 import { ANIMATIC_MODEL, ANIMATIC_RATIO, SCHEMATIC_STYLE_LOCK, previzAnimaticPrompt, previzCutPrompt, previzPlan, previzSchematic, totalSecondsOf } from './core/previz';
 import { characterVariations, finishDraft, locationVariations } from './core/operations';
-import { DRAFT_MODE, clampShotSeconds, clampSizeForModel, defaultImageModelKey, defaultVideoModelKey, draftFinalsOf, getModel, getRuntime, renderTemplate, videoTraits } from './suiteConfig';
+import { DRAFT_MODE, clampShotSeconds, clampSizeForModel, defaultImageModelKey, defaultVideoModelKey, draftFinalsOf, getModel, getRuntime, videoTraits } from './suiteConfig';
 import { ELEMENT_KINDS, addVersion, allVersions, containersOf, emptyStudio, findShot, loadStudio, namedText, newElement, newScene, newShot, patchVersion, pickVersion, plateOf, rejectVersion, scriptHash, shotNumber, takeOf, uid, updateContainer, usedOf, withFilmStyle } from './studio/model';
 import { mergeStudio, nameVersions, withRemovals } from './studio/sync';
 import { applyShotList } from './studio/layout';
 import { shotList } from './core/shotList';
 import { parseScript } from './core/scriptForm';
 import { writeScreenplay } from './core/story';
-import { crewStep, requireSkillLine } from './skills';
+import { promptStep, requireSkillLine } from './skills';
 import { describeAsset, mentionSlug, resolveMention } from './studio/assets';
 import { isNetworkError } from './agentRules.mjs';
 import { isLocalMediaUrl } from './mediaUrl';
@@ -558,7 +558,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const plate = plateOf(base);
         const row = { kind: 'plate', label: el.name, parent: plate.id, refs: [plate.name], tags: ['view'] };
         return drawn(project, row, async () => {
-          const instruction = await crewStep('crew-designer', 'view', { place: base.name, landmarks: shot.sheet.landmarks, from: el.desc });
+          const instruction = await promptStep('scene-views', 'view', { place: base.name, landmarks: shot.sheet.landmarks, from: el.desc });
           const out = await plateEdit({ instruction, refs: [mediaOf(plate)], imageModel }, ctx);
           return { url: out.cacheUrl || out.url, prompt: out.prompt };
         }, () => ({}), { at: 'element', id: el.id });
@@ -712,7 +712,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const { studio: s } = await load(project);
       const [src] = pictures(s, [schematic]);
       if (!src.plan) fail(`${src.name} is not a schematic: it has no plan to move. Use previz.`);
-      const prompt = previzAnimaticPrompt({ plan: src.plan });
+      const prompt = await previzAnimaticPrompt({ plan: src.plan });
       const seconds = clampShotSeconds(ANIMATIC_MODEL, totalSecondsOf(src.plan));
       const fingerprint = fingerprintOf({ animatic: src.name, prompt, seconds });
       refuseFailed(s, fingerprint, director_asked_retry);
@@ -742,9 +742,9 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const key = imageModelFor(model);
         const numbered = citeNumbers(brief, resolver(s), { images: list });
         const SLOT = '@@BRIEF@@';
-        const systemPrompt = renderTemplate('write.image.system', { refCount: String(list.length), skill: await requireSkillLine(key) });
+        const systemPrompt = await promptStep('image-prompt', 'write', { refCount: String(list.length), skill: await requireSkillLine(key) });
         const prompt = await writtenPrompt(numbered, brief, async (extra) => {
-          const { content } = await ctx.client.reason({ prompt: renderTemplate('write.image.user', { refRoster: roster.join('\n') || '(no pictures attached)', text: SLOT }).split(SLOT).join(numbered + extra), systemPrompt, images: list.map(mediaOf), modelId: getModel('reasoner'), reasoningEffort: getRuntime().reasoningEffort });
+          const { content } = await ctx.client.reason({ prompt: (await promptStep('image-prompt', 'write-user', { refRoster: roster.join('\n') || '(no pictures attached)', text: SLOT })).split(SLOT).join(numbered + extra), systemPrompt, images: list.map(mediaOf), modelId: getModel('reasoner'), reasoningEffort: getRuntime().reasoningEffort });
           return toNumber(String(content || '').replace(/^```\w*\s*|\s*```$/g, '').trim());
         }, (t) => withNames(t, list, []));
         return { prompt: withNames(prompt, list, []), model: key };

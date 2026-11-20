@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Input, InputNumber, Message, Slider, Switch, Tag, Tooltip, Typography } from '@arco-design/web-react';
 import { IconDelete, IconLoading, IconUpload } from '@arco-design/web-react/icon';
 import { resolveModelId } from '../utils/film/suiteConfig';
-import { renderTemplate } from '../utils/film/promptTemplates';
+import { toolPrompt } from '../utils/toolPrompts';
 import { DEFAULT_EV, DEFAULT_KEYFRAMES, EV_RANGE, MAX_KEYFRAMES } from '../utils/headroom';
 import styles from '../styles/Playground.module.css';
 
@@ -161,7 +161,7 @@ const HeadroomPlayground = () => {
     if (!keyframesCurrent) { Message.warning('Build the keyframes for these settings first.'); return; }
     if (!resolveModelId(VIDEO_SLOT)) { Message.warning('Seedance 2.5 is not configured — set MODELARK_MODEL_SEEDANCE_25 in .env.local.'); return; }
     const ks = keyframes.items;
-    const prompt = renderTemplate('headroom.carry', {
+    const prompt = toolPrompt('headroom.carry', {
       keyframes: ks.length === 1 ? `@Image1 is the frame of @Video1 at ${ks[0].t} s`
         : `${list(ks.map((_, i) => `@Image${i + 1}`))} are frames of @Video1 at ${list(ks.map((k) => `${k.t} s`))} respectively`,
     });

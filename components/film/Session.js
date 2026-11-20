@@ -12,6 +12,7 @@ const STEP = {
   list_project: () => 'Reads the project',
   read_result: (a) => `Reads ${a.name}`,
   read_skill: (a) => `Reads the ${a.id || 'skill list'} skill`,
+  write_prompt: () => 'Writes the prompt',
   generate_image: () => 'Makes a picture',
   grab_frame: (a) => `Takes a frame of ${a.name}`,
   edit_image: (a) => `Edits ${a.source}${a.marked ? ' using your marks' : ''}`,

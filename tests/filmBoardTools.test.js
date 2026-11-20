@@ -134,6 +134,15 @@ describe('enhance', () => {
     s.client.reason.mockImplementation(async () => ({ content: JSON.stringify({ action: '[Image 1] says {The sea is gone.}', audio: '' }) }));
     expect((await s.tools.call('write_prompt', { project: 'film', for: 'video', brief: '@R1 says "the sea is gone"', refs: ['R1'] })).prompt).toBe('@R1 says {The sea is gone.}');
   });
+  test('an edit prompt is written for its source and comes back in names', async () => {
+    const take = { id: 'v-t1', name: 'T1', kind: 'take', status: 'review', url: 'take.mov', seconds: 9, at: 1 };
+    const s = setup({ studio: { ...emptyStudio(), unplaced: { versions: [take], picked: null } } });
+    await withPicture(s);
+    s.client.reason.mockImplementation(async () => ({ content: JSON.stringify({ action: 'Edit @video1: in the red area of [Image 1], replace the lamp with a floodlight.', audio: '' }) }));
+    const out = await s.tools.call('write_prompt', { project: 'film', for: 'video_edit', source: 'T1', brief: 'Edit @T1 with the region map @R1: red, a floodlight', refs: ['R1'] });
+    expect(out.prompt).toMatch(/^Edit @T1: in the red area of @R1, replace the lamp with a floodlight\./);
+    expect(out.prompt).toMatch(/remain unchanged/);
+  });
   test('a picture prompt is written under the image model and comes back in names', async () => {
     const s = setup();
     await withPicture(s);

@@ -58,7 +58,7 @@ export const directShotAction = async ({ text = '', note = '', references = [], 
   const N = '@@NOTE@@';
   const run = async (retry) => {
     const { content } = await ctx.client.reason({
-      prompt: await promptStep('shot-prompt', 'direct-user', { refRoster: roster.join('\n') || '(no images attached)', text: T, note: N })
+      prompt: (await promptStep('shot-prompt', 'direct-user', { refRoster: roster.join('\n') || '(no images attached)', text: T, note: N }))
         .split(T).join(fitText(material, 6000, "The take's prompt")).split(N).join(fitText(theNote, 1500, 'The note')) + retry,
       systemPrompt: await promptStep('shot-prompt', 'direct', { refCount: String(references.length), kfLine: kfLineOf(kfIndices, modelKey), jobLine: jobLineOf(job), cameraLine: camera ? cameraLineOf(camera) : KEEP_CAMERA_LINE, skill: await requireSkillLine(modelKey) }),
       images: references,
@@ -194,7 +194,7 @@ export const editShotAction = async ({ text = '', master = null, analysis = '', 
   const SLOT = '@@EDIT@@';
   const ASLOT = '@@ANALYSIS@@';
   const { content } = await ctx.client.reason({
-    prompt: await promptStep('edit-prompt', 'edit-user', { analysis: ASLOT, refRoster: roster.join('\n') || '(no target images attached)', text: SLOT })
+    prompt: (await promptStep('edit-prompt', 'edit-user', { analysis: ASLOT, refRoster: roster.join('\n') || '(no target images attached)', text: SLOT }))
       .split(SLOT).join(fitText(material, 6000, 'The change'))
       .split(ASLOT).join(fitText(String(analysis || '').trim(), 6000, 'The clip analysis') || '(not analyzed — nothing is known about the shot beyond the note below)'),
     systemPrompt: await promptStep('edit-prompt', 'edit', { refCount: String(references.length), masterLine, skill: await requireSkillLine(modelKey, 'edit') }),

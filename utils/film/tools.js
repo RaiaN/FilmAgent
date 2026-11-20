@@ -755,7 +755,10 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         if (!source) fail('Say which video the edit changes: source.');
         const [src] = videos(s, [source]);
         const numbered = citeNumbers(brief, resolver(s), { images: list, videos: [src] });
-        const prompt = await writtenPrompt(numbered, brief, async (extra) => toNumber(await editShotAction({ text: numbered + extra, master: { url: mediaOf(src), duration: src.seconds, label: src.name }, references: list.map(mediaOf), roster, modelKey: key }, ctx)), (t) => withNames(t, list, [src]));
+        const prompt = await writtenPrompt(numbered, brief, async (extra) => {
+          const out = await editShotAction({ text: numbered + extra, master: { url: mediaOf(src), duration: src.seconds, label: src.name }, references: list.map(mediaOf), roster, modelKey: key }, ctx);
+          return toNumber([out.action, out.audio].filter(Boolean).join('\n'));
+        }, (t) => withNames(t, list, [src]));
         return { prompt: withNames(prompt, list, [src]), model: key };
       }
       const clips = videos(s, video_refs);

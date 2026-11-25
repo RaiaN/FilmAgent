@@ -73,17 +73,11 @@ export const directShotAction = async ({ text = '', note = '', references = [], 
   return out;
 };
 
-// WHERE EYES GO. A person with nothing to look at looks into the lens — the take turns
-// them toward the camera. Every prompt gives eyes a target in the scene; the gate below
-// refuses a prompt that sends anyone toward the lens the shot text never asked for.
-const GAZE_LINE = "EYES: in every beat, say what each person's eyes are on — a landmark, an object or another person in the scene. Nobody looks at, turns to, faces or walks toward the camera or the lens unless the director's text says so. Where the text names what someone looks at, keep it.";
-const LENS_GAZE = /\b(?:look|looks|looking|stare|stares|staring|gaze|gazes|gazing|glance|glances|glancing|eyes|face|faces|facing|turn|turns|turning|walk|walks|walking|step|steps|stepping|lean|leans|leaning|move|moves|moving)\b[^.]{0,40}?\b(?:toward|towards|at|into|to)\s+(?:the\s+)?(camera|lens|viewer)\b/gi;
-// "No one faces the camera" forbids it: words that rule it out in the same clause are no gaze.
-const RULED_OUT = /(?:\b(?:no one|nobody|none|neither|never|not|without|avoids?|avoiding)\b|n['’]t\b)[^.;,!?]{0,24}$/i;
-export const lensGazes = (t) => {
-  const text = String(t || '');
-  return [...text.matchAll(LENS_GAZE)].filter((m) => !RULED_OUT.test(text.slice(0, m.index))).map((m) => m[0]);
-};
+// WHERE EYES GO. A person with nothing to look at looks into the lens — the take turns them toward
+// the camera. The compose step gives every pair of eyes a target in the scene, and reports in
+// "toCamera" each sentence of its own prompt that sends someone toward the lens unasked; the gate
+// below acts on that report. Whether a sentence does so is a reading of its meaning, so the planner
+// makes it: no word list here.
 
 // derive = false: the shot's text is the authority on what happens (a scene sheet) — the
 // start frame only fixes the opening, nothing is re-read from it.
@@ -114,7 +108,7 @@ export const composeShotAction = async ({ text = '', references = [], roster = [
   const run = async (retry) => {
     const { content } = await ctx.client.reason({
       prompt: (await promptStep('shot-prompt', 'compose-user', { refRoster: roster.join('\n') || '(no images attached)', text: SLOT })).split(SLOT).join(fitText(material, 6000, "The shot's text") || '(none — write from the images)') + retry,
-      systemPrompt: await promptStep('shot-prompt', 'compose', { refCount: String(references.length), kfLine, authorityLine, jobLine: jobLineOf(job), cameraLine: KEEP_CAMERA_LINE, gazeLine: GAZE_LINE, lookLine: lookLineOf({ style, audio }), skill: await requireSkillLine(modelKey) }),
+      systemPrompt: await promptStep('shot-prompt', 'compose', { refCount: String(references.length), kfLine, authorityLine, jobLine: jobLineOf(job), cameraLine: KEEP_CAMERA_LINE, lookLine: lookLineOf({ style, audio }), skill: await requireSkillLine(modelKey) }),
       images: references,
       modelId: getModel('reasoner', config),
       reasoningEffort: getRuntime(config).reasoningEffort,
@@ -124,6 +118,7 @@ export const composeShotAction = async ({ text = '', references = [], roster = [
       action: String(raw.action || '').trim(),
       audio: String(raw.audio || '').trim(),
       dropped: (Array.isArray(raw.dropped) ? raw.dropped : []).map((c) => String(c || '').trim()).filter(Boolean),
+      toCamera: (Array.isArray(raw.toCamera) ? raw.toCamera : []).map((c) => String(c || '').trim()).filter(Boolean),
     };
   };
   // The director's own text is the dialogue source — keyframes cannot speak, so a line
@@ -139,13 +134,12 @@ export const composeShotAction = async ({ text = '', references = [], roster = [
   if (bad.length) out = { ...out, ...(await run(`\nRETRY — your last prompt cited image ${bad.join(', image ')}, which ${bad.length === 1 ? 'does' : 'do'} not exist. ONLY images 1–${references.length} are attached. Rewrite it citing nothing outside that range.`)) };
   const strayRefs = strays(out.action);
   if (strayRefs.length) throw new Error(`Compose cited image ${strayRefs.join(', image ')}, but only ${references.length} ${references.length === 1 ? 'is' : 'are'} attached — nothing was shot. Ask again.`);
-  // THE LENS GATE: toward-the-camera wording the shot text did not ask for → one re-ask.
-  const unasked = (t) => lensGazes(t).filter((g) => !lensGazes(material).some((m) => m.toLowerCase() === g.toLowerCase()));
-  const lens = unasked(out.action);
-  if (lens.length) out = { ...out, ...(await run(`\nRETRY — your prompt sends someone toward the lens: "${lens.join('", "')}". Give their eyes and movement a target in the scene instead.`)) };
-  const lensLeft = unasked(out.action);
-  if (lensLeft.length) throw new Error(`Compose kept sending someone toward the camera ("${lensLeft.join('", "')}") — nothing was shot. Ask again.`);
-  return { ...out, derived };
+  // THE LENS GATE: the planner reports a sentence that sends someone toward the lens unasked → one
+  // re-ask naming it → still reported is an error.
+  if (out.toCamera.length) out = { ...out, ...(await run(`\nRETRY — your prompt sends someone toward the lens: "${out.toCamera.join('", "')}". Give their eyes and movement a target in the scene instead.`)) };
+  if (out.toCamera.length) throw new Error(`Compose kept sending someone toward the camera ("${out.toCamera.join('", "')}") — nothing was shot. If they should face the camera, say so in the shot's text.`);
+  const { toCamera, ...kept } = out;
+  return { ...kept, derived };
 };
 
 // EDIT — the FINAL prompt for an editing task. One master governs everything the note

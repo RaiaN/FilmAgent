@@ -160,30 +160,41 @@ describe('picking a scene\'s blocking', () => {
 });
 
 describe('Camera never sends anyone toward the lens', () => {
-  const compose = (...actions) => reasoner(...actions.map((action) => ({ action, audio: '' })));
-  test('toward-the-camera wording is re-asked once', async () => {
-    const ctx = compose('Use @Image1 as the first frame. The man walks toward the camera.', 'Use @Image1 as the first frame. The man walks toward the back-room door.');
-    const out = await composeShotAction({ text: 'The man walks down the hall.', references: ['u1'], roster: ['[Image 1] start frame'], kfIndices: [1], modelKey: 'seedance25', derive: false }, ctx);
+  const SHOT = { references: ['u1'], roster: ['[Image 1] start frame'], kfIndices: [1], modelKey: 'seedance25', derive: false };
+  const reply = (action, toCamera = []) => ({ action, audio: '', toCamera });
+  test('a sentence the planner reports is re-asked once, quoted', async () => {
+    const ctx = reasoner(reply('Use @Image1 as the first frame. The man walks toward the camera.', ['The man walks toward the camera.']), reply('Use @Image1 as the first frame. The man walks toward the back-room door.'));
+    const out = await composeShotAction({ text: 'The man walks down the hall.', ...SHOT }, ctx);
     expect(out.action).toMatch(/back-room door/);
+    expect(out).not.toHaveProperty('toCamera');
     expect(ctx.client.reason).toHaveBeenCalledTimes(2);
-    expect(ctx.client.reason.mock.calls[1][0].prompt).toMatch(/walks toward the camera/);
+    expect(ctx.client.reason.mock.calls[1][0].prompt).toMatch(/RETRY — your prompt sends someone toward the lens: "The man walks toward the camera\."/);
   });
-  test('still there after the re-ask: nothing is shot', async () => {
-    const ctx = compose('He turns to the camera.', 'He slowly turns to the camera.');
-    await expect(composeShotAction({ text: 'He waits.', references: ['u1'], roster: ['[Image 1] start frame'], kfIndices: [1], modelKey: 'seedance25', derive: false }, ctx))
-      .rejects.toThrow(/kept sending someone toward the camera/);
+  test('still reported after the re-ask: nothing is shot, and the refusal quotes the sentence', async () => {
+    const ctx = reasoner(reply('He turns to the camera.', ['He turns to the camera.']), reply('He waits. Then he slowly turns to the camera and nods.', ['Then he slowly turns to the camera and nods.']));
+    await expect(composeShotAction({ text: 'He waits.', ...SHOT }, ctx))
+      .rejects.toThrow(/kept sending someone toward the camera \("Then he slowly turns to the camera and nods\."\) — nothing was shot\. If they should face the camera, say so/);
   });
-  test('when the director asked for it, it stays', async () => {
-    const ctx = compose('Use @Image1 as the first frame. She looks into the lens and smiles.');
-    const out = await composeShotAction({ text: 'She looks into the lens and smiles.', references: ['u1'], roster: ['[Image 1] start frame'], kfIndices: [1], modelKey: 'seedance25', derive: false }, ctx);
-    expect(out.action).toMatch(/into the lens/);
+  test.each([
+    ['She looks into the lens and smiles.', 'Use @Image1 as the first frame. She looks into the lens and smiles.'],
+    ['He waits.', 'He waits by the door. His eyes never turn toward the camera.'],
+    ['Three people watch a cinema screen, seen from the front.', 'None of the three looks at, faces, or walks toward the camera: their eyes stay on the screen.'],
+  ])('nothing reported, nothing re-asked, whatever the words are: %s', async (text, action) => {
+    const ctx = reasoner(reply(action));
+    const out = await composeShotAction({ text, ...SHOT }, ctx);
+    expect(out.action).toBe(action);
     expect(ctx.client.reason).toHaveBeenCalledTimes(1);
   });
-  test('a scene sheet is the authority: no keyframe re-read', async () => {
-    const ctx = compose('Use @Image1 as the first frame. He walks down the hall, eyes on the door.');
-    await composeShotAction({ text: 'He walks down the hall.', references: ['u1'], roster: ['[Image 1] start frame'], kfIndices: [1], modelKey: 'seedance25', derive: false }, ctx);
+  test('a reply with no report at all passes', async () => {
+    const ctx = reasoner({ action: 'He walks down the hall, eyes on the door.', audio: '' });
+    expect((await composeShotAction({ text: 'He walks down the hall.', ...SHOT }, ctx)).action).toMatch(/eyes on the door/);
+  });
+  test('the planner is told where eyes go and what to report', async () => {
+    const ctx = reasoner(reply('Use @Image1 as the first frame. He walks down the hall, eyes on the door.'));
+    await composeShotAction({ text: 'He walks down the hall.', ...SHOT }, ctx);
     expect(ctx.client.reason).toHaveBeenCalledTimes(1);
     expect(ctx.client.reason.mock.calls[0][0].systemPrompt).toMatch(/EYES: in every beat/);
+    expect(ctx.client.reason.mock.calls[0][0].systemPrompt).toMatch(/"toCamera": after writing the prompt, read it back/);
   });
 });
 
@@ -194,20 +205,4 @@ describe('names from capitals', () => {
     expect(display('HEMLOCK VILLAGE-SQUARE')).toBe('Hemlock Village-Square');
     expect(display('Already Written')).toBe('Already Written');
   });
-});
-
-describe('the lens gate reads what the prompt says', () => {
-  const { lensGazes } = require('../utils/film/core/shot');
-  test.each([
-    'No one faces or looks toward the camera.',
-    'Nobody looks at the lens.',
-    'She never turns to the camera.',
-    "She doesn't look at the camera.",
-    'The cat is not facing the camera.',
-  ])('forbidding it is not doing it: %s', (t) => expect(lensGazes(t)).toEqual([]));
-  test.each([
-    'She turns and looks at the camera.',
-    'No one speaks. She looks at the camera.',
-    'Not a word, she walks toward the camera.',
-  ])('doing it is still caught: %s', (t) => expect(lensGazes(t).length).toBe(1));
 });

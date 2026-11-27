@@ -20,6 +20,7 @@ export const ROOT_CONFIG = {
     reasonerSC: null,    // Seed-SC reasoner                  (MODELARK_MODEL_REASONER_SC)
     reasoner21Turbo: null, // Seed 2.1 Turbo reasoner          (MODELARK_MODEL_REASONER_21_TURBO)
     reasonerEvolving: null, // Seed-Evolving reasoner           (MODELARK_MODEL_REASONER_EVOLVING)
+    reasonerDeepseek: null, // DeepSeek V4.1 Flash reasoner     (MODELARK_MODEL_REASONER_DEEPSEEK)
   },
   runtime: {
     defaultImageSize: '2K',
@@ -100,6 +101,7 @@ export const MODEL_ENV_VARS = {
   reasonerSC: 'MODELARK_MODEL_REASONER_SC',
   reasoner21Turbo: 'MODELARK_MODEL_REASONER_21_TURBO',
   reasonerEvolving: 'MODELARK_MODEL_REASONER_EVOLVING',
+  reasonerDeepseek: 'MODELARK_MODEL_REASONER_DEEPSEEK',
 };
 
 let hydratedDeployModels = null; // client-side: set once from /api/film/config
@@ -151,9 +153,12 @@ export const REASONER_OPTIONS = [
   { key: 'reasoner', label: 'Seed 2.0 Pro', effort: true },
   { key: 'reasonerSC', label: 'Seed-SC', effort: false },
   { key: 'reasonerEvolving', label: 'Seed-Evolving', effort: true },
+  { key: 'reasonerDeepseek', label: 'DeepSeek V4.1 Flash', effort: true },
 ];
 // The deep-reasoning effort levels offered for planner calls (the API also takes
 // none/minimal/xhigh). 'minimal' turns reasoning OFF; only the AI Analysis tab offers it.
+// FilmAgent's session runs on this planner when the film has picked none in Project settings.
+export const AGENT_PLANNER = 'reasonerDeepseek';
 export const REASONING_EFFORTS = ['low', 'medium', 'high', 'max'];
 export const REASONING_EFFORTS_ALL = ['minimal', ...REASONING_EFFORTS];
 // The reasoner slot an id belongs to (null for a non-planner model) — server-safe.

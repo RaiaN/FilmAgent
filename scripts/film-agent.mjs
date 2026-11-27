@@ -150,9 +150,9 @@ const offer = [
   ...FILM_COMMANDS.map((c) => `- /${c.name}: ${c.description}`),
   'When they ask what you can do, or whether you can do something one of these does, tell them the command.',
 ].join('\n');
-// A model call that goes silent ends after a minute; a working model streams long before that. It
-// gets one retry, said out loud in the session: nothing has been rendered or spent at that point.
-const settingsManager = SettingsManager.inMemory({ retry: { enabled: true, maxRetries: 1, baseDelayMs: 500 }, httpIdleTimeoutMs: 60000 });
+// A model call that goes silent ends after three minutes: a planner thinking hard at high effort can
+// stay quiet for over a minute before it writes. It gets one retry, said out loud in the session: nothing has been rendered or spent at that point.
+const settingsManager = SettingsManager.inMemory({ retry: { enabled: true, maxRetries: 1, baseDelayMs: 500 }, httpIdleTimeoutMs: 180000 });
 // Pi replaces the session through its runtime, building each one here.
 const createRuntime = async ({ cwd, sessionManager, sessionStartEvent }) => {
   const services = await createAgentSessionServices({

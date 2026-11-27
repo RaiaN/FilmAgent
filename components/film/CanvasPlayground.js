@@ -20,7 +20,7 @@ import { emptyProject } from '../../utils/film/projectShape';
 import { hasStudioWork, VIDEO_MODELS } from '../../utils/film/studio/model';
 import { sameFilm } from '../../utils/film/studio/sync';
 import { saveProjectToCloud, listCloudProjects, loadCloudProject, deleteCloudProject, prefetchCloudMedia, setLastProjectPointer, getLastProjectPointer, clearLastProjectPointer } from '../../utils/film/cloudStore';
-import { applyDeployModels, applyFilmModels, defaultImageModelKey, defaultVideoModelKey, IMAGE_MODEL_OPTIONS, REASONER_OPTIONS, REASONING_EFFORTS, reasonerSlotOf, resolveModelId, getRuntime } from '../../utils/film/suiteConfig';
+import { AGENT_PLANNER, applyDeployModels, applyFilmModels, defaultImageModelKey, defaultVideoModelKey, IMAGE_MODEL_OPTIONS, REASONER_OPTIONS, REASONING_EFFORTS, reasonerSlotOf, resolveModelId, getRuntime } from '../../utils/film/suiteConfig';
 
 const { Title, Text } = Typography;
 
@@ -416,7 +416,9 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
                 }))}
               />
               <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
-                Reasoning model
+                {project.planner
+                  ? 'Reasoning model'
+                  : `None picked: FilmAgent's session runs on ${REASONER_OPTIONS.find((o) => o.key === AGENT_PLANNER)?.label}, the rest on ${REASONER_OPTIONS.find((o) => o.key === plannerSlot)?.label}`}
               </Text>
             </div>
             <div>

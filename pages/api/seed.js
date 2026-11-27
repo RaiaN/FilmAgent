@@ -3,6 +3,7 @@ import { getModel, resolveModelId, REASONER_OPTIONS, REASONING_EFFORTS_ALL, MODE
 import { supportsReasoningEffort } from '../../utils/modelCapabilities';
 import { storeKeyFromUrl, readStoreBytes } from '../../utils/server/mediaStore';
 import { presignStoreUrl } from '../../utils/server/presignStore';
+import '../../utils/server/longCalls';
 
 export const config = {
   api: {

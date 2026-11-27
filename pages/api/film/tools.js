@@ -6,6 +6,7 @@ import { readSkillsFromDisk } from '../../../utils/film/server/skillsDisk';
 import { FILM_TOOLS, createFilmTools } from '../../../utils/film/tools';
 import { setFilmScope } from '../../../utils/film/suiteConfig';
 import { probeMedia } from '../../../utils/server/videoInfo';
+import '../../../utils/server/longCalls';
 
 // THE FILM TOOLS over HTTP: GET lists them, POST { tool, args } calls one. Every harness reaches the
 // tools through here, so they behave the same whichever one is driving.

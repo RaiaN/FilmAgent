@@ -2,6 +2,7 @@ import fs from 'fs';
 import { getEndpointUrl, arkKey, ARK_KEY_MISSING } from '../../utils/config';
 import { uploadLocalMediaToTos, getServerTosConfig, presignTosObject, headTosObject } from '../../utils/server/tosUpload';
 import { CLOUD_MEDIA_PREFIX, mediaFilePath, mediaFileExists, mirrorKeyToTos } from '../../utils/server/mediaStore';
+import '../../utils/server/longCalls';
 
 export const config = {
   api: {

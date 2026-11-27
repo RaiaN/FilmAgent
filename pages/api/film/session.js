@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import path from 'path';
-import { REASONER_OPTIONS, getModel, getRuntime, reasonerSlotOf } from '../../../utils/film/suiteConfig';
+import { AGENT_PLANNER, REASONER_OPTIONS, getModel, getRuntime } from '../../../utils/film/suiteConfig';
+import '../../../utils/server/longCalls';
 
 // THE SESSION, over HTTP: one agent process per project, kept on the server, so the work goes on
 // when the tab closes. POST says something or stops it; GET reads the session from an event onward.
@@ -53,14 +54,14 @@ const open = async (project, tools) => {
 };
 
 // The session runs on the film's planner and its effort from Project settings, as they are when
-// the agent starts. A film not saved yet has picked nothing, so it runs on the suite's planner.
+// the agent starts. A film that has picked no planner runs on FilmAgent's own, AGENT_PLANNER.
 const plannerOf = async (host, project) => {
   const res = await fetch(`http://${host}/api/film/cloud?action=load&id=${encodeURIComponent(project)}`);
   const out = await res.json().catch(() => ({}));
   if (!res.ok && !/No cloud save/.test(out.error || '')) throw new Error(out.error || `Could not read the film's settings (HTTP ${res.status}).`);
   const p = out.project || {};
   const perCall = { runtime: { ...(p.planner ? { reasonerSlot: p.planner } : {}), ...(p.reasoningEffort ? { reasoningEffort: p.reasoningEffort } : {}) } };
-  const slot = reasonerSlotOf(perCall);
+  const slot = p.planner || AGENT_PLANNER;
   return { model: getModel(slot, perCall), thinking: REASONER_OPTIONS.find((o) => o.key === slot).effort ? getRuntime(perCall).reasoningEffort : 'off' };
 };
 

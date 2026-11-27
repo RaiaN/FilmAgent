@@ -2,6 +2,7 @@ import { CONFIG, arkKey, ARK_KEY_MISSING } from '../../../utils/config';
 import { getModel, sizeForAspect, imageSlotOfId, imageTraits } from '../../../utils/film/suiteConfig';
 import { imageDims } from '../../../utils/server/imageDims';
 import { checkInBytes, storeKeyFromUrl, readStoreBytes } from '../../../utils/server/mediaStore';
+import '../../../utils/server/longCalls';
 
 // Single-image generation for the canvas. Clients fire N of these in parallel
 // so each finished image can drop onto the board incrementally.

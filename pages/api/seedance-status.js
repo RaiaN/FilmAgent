@@ -1,5 +1,6 @@
 import { CONFIG, getEndpointUrl, arkKey, ARK_KEY_MISSING } from '../../utils/config';
 import { checkInUrl as storeCheckInUrl } from '../../utils/server/mediaStore';
+import '../../utils/server/longCalls';
 
 // Check a finished output into the two-tier store (local + TOS mirror) SERVER-SIDE, the
 // moment we first see it — byte durability must never depend on the browser tab staying

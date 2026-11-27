@@ -32,6 +32,7 @@ npm start          # or: npm run dev
 | Reasoner Turbo | `MODELARK_MODEL_REASONER_21_TURBO` | Seed 2.1 Turbo, the default planner | `dola-seed-2-1-turbo-260628` |
 | Reasoner SC | `MODELARK_MODEL_REASONER_SC` | Seed-SC planner (optional) | none — endpoint only (`ep-…`) |
 | Reasoner Evolving | `MODELARK_MODEL_REASONER_EVOLVING` | Seed-Evolving planner | `dola-seed-evolving` |
+| Reasoner DeepSeek | `MODELARK_MODEL_REASONER_DEEPSEEK` | DeepSeek V4.1 Flash, FilmAgent's planner unless the film picks one | `deepseek-v4-1-flash-261017` |
 | Image Lite | `MODELARK_MODEL_SEEDREAM` | Seedream 5.0 Lite | `seedream-5-0-260128` |
 | Image Pro | `MODELARK_MODEL_SEEDREAM_PRO` | Seedream 5.0 Pro | `dola-seedream-5-0-pro-260628` |
 | Image 5.5 | `MODELARK_MODEL_SEEDREAM_55` | Seedream 5.5 | `dola-seedream-5-5-261028` |

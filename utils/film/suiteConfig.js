@@ -157,8 +157,10 @@ export const REASONER_OPTIONS = [
 ];
 // The deep-reasoning effort levels offered for planner calls (the API also takes
 // none/minimal/xhigh). 'minimal' turns reasoning OFF; only the AI Analysis tab offers it.
-// FilmAgent's session runs on this planner when the film has picked none in Project settings.
+// FilmAgent's session runs on this planner, at this effort, when the film has picked none in Project
+// settings. Its steps are routine (choose a tool, read a result, report); the tools think harder.
 export const AGENT_PLANNER = 'reasonerDeepseek';
+export const AGENT_EFFORT = 'medium';
 export const REASONING_EFFORTS = ['low', 'medium', 'high', 'max'];
 export const REASONING_EFFORTS_ALL = ['minimal', ...REASONING_EFFORTS];
 // The reasoner slot an id belongs to (null for a non-planner model) — server-safe.

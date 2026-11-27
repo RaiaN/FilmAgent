@@ -20,7 +20,7 @@ import { emptyProject } from '../../utils/film/projectShape';
 import { hasStudioWork, VIDEO_MODELS } from '../../utils/film/studio/model';
 import { sameFilm } from '../../utils/film/studio/sync';
 import { saveProjectToCloud, listCloudProjects, loadCloudProject, deleteCloudProject, prefetchCloudMedia, setLastProjectPointer, getLastProjectPointer, clearLastProjectPointer } from '../../utils/film/cloudStore';
-import { AGENT_PLANNER, applyDeployModels, applyFilmModels, defaultImageModelKey, defaultVideoModelKey, IMAGE_MODEL_OPTIONS, REASONER_OPTIONS, REASONING_EFFORTS, reasonerSlotOf, resolveModelId, getRuntime } from '../../utils/film/suiteConfig';
+import { AGENT_EFFORT, AGENT_PLANNER, applyDeployModels, applyFilmModels, defaultImageModelKey, defaultVideoModelKey, IMAGE_MODEL_OPTIONS, REASONER_OPTIONS, REASONING_EFFORTS, reasonerSlotOf, resolveModelId, getRuntime } from '../../utils/film/suiteConfig';
 
 const { Title, Text } = Typography;
 
@@ -431,9 +431,11 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
                 options={REASONING_EFFORTS.map((v) => ({ label: v, value: v }))}
               />
               <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
-                {REASONER_OPTIONS.find((o) => o.key === plannerSlot)?.effort
-                  ? 'How deeply the planner thinks before answering — higher is slower and costs more'
-                  : 'This planner runs without deep reasoning — effort does not apply'}
+                {!REASONER_OPTIONS.find((o) => o.key === plannerSlot)?.effort
+                  ? 'This planner runs without deep reasoning — effort does not apply'
+                  : project.reasoningEffort
+                    ? 'How deeply the planner thinks before answering — higher is slower and costs more'
+                    : `None picked: FilmAgent's session thinks at ${AGENT_EFFORT}, the rest at ${effort}`}
               </Text>
             </div>
             <div>

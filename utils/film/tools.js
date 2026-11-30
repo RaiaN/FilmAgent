@@ -8,7 +8,7 @@
 import { startTake } from './core/shoot';
 import { composeShotAction, editShotAction } from './core/shot';
 import { CAST_ROLE, castDraftFromParsed, castPlanFromIdea, plateEdit, storyboardKeyframe, storyboardPanels, storyboardSheet } from './core/storyboard';
-import { ANIMATIC_MODEL, ANIMATIC_RATIO, SCHEMATIC_STYLE_LOCK, previzAnimaticPrompt, previzCutPrompt, previzPlan, previzSchematic, totalSecondsOf } from './core/previz';
+import { ANIMATIC_MODEL, ANIMATIC_RATIO, SCHEMATIC_STYLE_LOCK, planText, previzAnimaticPrompt, previzCutPrompt, previzPlan, previzSchematic, totalSecondsOf } from './core/previz';
 import { characterVariations, finishDraft, locationVariations } from './core/operations';
 import { DRAFT_MODE, clampShotSeconds, clampSizeForModel, defaultImageModelKey, defaultVideoModelKey, draftFinalsOf, getModel, getRuntime, videoTraits } from './suiteConfig';
 import { ELEMENT_KINDS, addVersion, allVersions, containersOf, emptyStudio, findShot, loadStudio, namedText, newElement, newScene, newShot, patchVersion, pickVersion, plateOf, rejectVersion, scriptHash, shotNumber, takeOf, uid, updateContainer, usedOf, withFilmStyle } from './studio/model';
@@ -42,6 +42,9 @@ const BY = 'filmcode';
 // running version names the server it runs in, so one left over from before a restart is known dead.
 const SERVER = globalThis.filmToolsServer || (globalThis.filmToolsServer = `s-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`);
 const RUNNING = () => ({ status: 'running', server: SERVER });
+// A finished result whose save to the film failed (the store was unreachable): its fields wait here,
+// by version id, and the next settle pass writes them. Without this it would show as running for ever.
+const unsaved = globalThis.filmUnsaved || (globalThis.filmUnsaved = new Map());
 
 const str = (description) => ({ type: 'string', description });
 const names = (description) => ({ type: 'array', items: { type: 'string' }, description });
@@ -68,7 +71,8 @@ export const FILM_TOOLS = [
   tool('cast', "Cast the film: plan the characters, places and props from the script or the director's words, and draw a plate for each in Cast & World under their names. A character gets a frontal face plate and a full-body sheet. Anyone already plated is left alone. Returns when it is done.", { ...PROJECT, brief: str("Who or what to cast, the director's words unchanged. Leave out to cast from the film's script."), note: str("The director's note, if any."), names: names('Exactly who and what to draw, under exactly these names. Nothing else is drawn.') , image_model: IMAGE_MODEL }, ['project']),
   tool('variations', "More pictures of one element, each an edit of its plate so identity and place hold: background plates of a location (other angles, times, weather), looks of a character (costume, age). With no plate yet, one is drawn from the description first and becomes the plate. New ones sit beside the plate. Returns when it is done.", { ...PROJECT, element: str('Who or where, e.g. Morwen or The Harbour.'), kind: { type: 'string', enum: ELEMENT_KINDS, description: 'Only if the element is new.' }, description: str('What it looks like, for an element with no plate.'), direction: str("What should differ, the director's words unchanged."), count: { type: 'integer', minimum: 1, maximum: 8, description: 'How many. Defaults to 4.' } , image_model: IMAGE_MODEL }, ['project', 'element']),
   tool('storyboard', "Draw a storyboard: the script's key moments as numbered panels on ONE sheet. Uses the film's script unless given one, and each location's plate by its place. Comes back with every panel's motion prompt and length, ready for generate_video. Returns when it is done.", { ...PROJECT, script: str("The script, the director's words unchanged. Leave out to use the film's script."), panels: { type: 'integer', minimum: 1, description: 'How many panels, only if the director named a number. Left out, the story decides.' }, refs: names('Pictures of the cast and world, in order.'), style: str('The look, if they named one.'), note: str("The director's note on what to select."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project']),
-  tool('previz', "Block a scene: plan who stands where, who moves, the cameras and timing, and draw it as a top-down schematic. Change the drawing with edit_image; the animatic follows the drawing. Returns when it is done.", { ...PROJECT, brief: str("The scene, the director's words unchanged."), camera: str('Their camera wishes, if any.'), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project', 'brief']),
+  tool('previz_plan', "Block a scene: plan who stands where, who moves, the cameras and timing. The plan is kept in the film under its own name (P1) and nothing is drawn. Show it to the director; to change it, plan again with their note in the brief. Returns when it is done.", { ...PROJECT, brief: str("The scene, the director's words unchanged."), camera: str('Their camera wishes, if any.'), label: str('What it is.') }, ['project', 'brief']),
+  tool('previz_schematic', "Draw a plan as a top-down schematic. A schematic that failed or was cut off is drawn again from the same plan, which stays as it is. Change the drawing with edit_image; the animatic follows the drawing. Returns when it is done.", { ...PROJECT, plan: str('The plan, e.g. P1.'), label: str('What it is.'), image_model: IMAGE_MODEL }, ['project', 'plan']),
   tool('previz_animatic', 'Start the moving blockout of a schematic: a draft with no sound, cut by the planned cameras, each person a coloured block. Returns at once; use wait.', { ...PROJECT, schematic: str('The schematic, from previz or an edit of it.'), label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'schematic']),
   tool('previz_shot_prompt', 'Watch an animatic and write the prompt for the real scene: the named people, the place, the moves and the cuts, citing the animatic by name. Renders nothing.', { ...PROJECT, animatic: str('The animatic.') }, ['project', 'animatic']),
   tool('grab_frame', 'Take one frame of a video as a picture in the film, from the master, to use as a reference. Renders nothing.', { ...PROJECT, name: str('The video, e.g. T3.'), at: { type: 'number', description: 'Seconds into it.' }, last: { type: 'boolean', description: 'Its last frame instead.' } }, ['project', 'name']),
@@ -92,7 +96,7 @@ export const FILM_TOOLS = [
   tool('save_transcript', 'Save the session.', { ...PROJECT, transcript: { type: 'array', items: { type: 'object' } } }, ['project', 'transcript']),
 ];
 
-const typeOf = (v) => (v.kind === 'take' || v.kind === 'cut' ? 'video' : v.kind === 'plate' ? 'image' : null);
+const typeOf = (v) => (v.kind === 'take' || v.kind === 'cut' ? 'video' : v.kind === 'plate' ? 'image' : v.kind === 'plan' ? 'plan' : null);
 const mediaOf = (v) => v.cacheUrl || v.url;
 const media = (s) => containersOf(s).flatMap(({ ref, c, label, scope }) => (c?.versions || []).map((v) => ({ ref, v, c, label, scope }))).sort((a, b) => (b.v.at || 0) - (a.v.at || 0)).filter((x) => typeOf(x.v));
 const byName = (s, id) => media(s).find((x) => x.v.id === id)?.v.name || null;
@@ -208,12 +212,12 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   };
   const pictures = (s, list = []) => list.map((n) => {
     const x = find(s, n);
-    if (typeOf(x.v) !== 'image') fail(`${x.v.name} is a video, not a picture.`);
+    if (typeOf(x.v) !== 'image') fail(`${x.v.name} is ${typeOf(x.v) === 'plan' ? 'a plan' : 'a video'}, not a picture.`);
     return ready(x);
   });
   const videos = (s, list = []) => list.map((n) => {
     const x = find(s, n);
-    if (typeOf(x.v) !== 'video') fail(`${x.v.name} is a picture, not a video.`);
+    if (typeOf(x.v) !== 'video') fail(`${x.v.name} is ${typeOf(x.v) === 'plan' ? 'a plan' : 'a picture'}, not a video.`);
     return ready(x);
   });
   // A written prompt keeps every reference the brief cites and every word it quotes: one corrective
@@ -273,7 +277,16 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   const land = (film, ref, vid, patch) => (allVersions(film).find((y) => y.v.id === vid)?.v.status === 'running' ? patchVersion(film, ref, vid, patch) : film);
   const addNew = (id, base, where = UNPLACED) => {
     const vid = uid('v-');
-    return change(id, (s) => [addVersion(s, where, { id: vid, at: now(), by: BY, tags: [], ...base }), answerFor(vid)]);
+    return change(id, (s) => [addVersion(s, where, { id: vid, at: now(), by: BY, tags: [], ...base }), answerFor(vid)]).then((b) => ({ ...b, vid }));
+  };
+  // Save a finished result's fields; if the film can't be saved, keep them for the next settle pass.
+  const keep = async (project, vid, name, patch, save) => {
+    try {
+      return await save(patch);
+    } catch (e) {
+      unsaved.set(vid, { project, patch });
+      throw new Error(`${name} ended, but it could not be saved to the film (${e.message || e}). It is saved on the next check.`);
+    }
   };
   // A render shows from the moment it is asked for: getting its references ready can take minutes.
   const start = async (id, base, starter, where) => {
@@ -282,12 +295,13 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const x = find(film, made.name);
       return [land(film, x.ref, x.v.id, patch), answerFor(x.v.id)];
     });
+    let taskId;
     try {
-      const { taskId } = await starter();
-      return await settle({ taskId });
+      ({ taskId } = await starter());
     } catch (e) {
-      return { ...(await settle({ status: 'failed', error: e.message || String(e) })), refused_by_model: true };
+      return { ...(await keep(id, made.vid, made.name, { status: 'failed', error: e.message || String(e) }, settle)), refused_by_model: true };
     }
+    return keep(id, made.vid, made.name, { taskId }, settle);
   };
   // A take stays where its source is: on the shot, or unplaced.
   const onShot = (ref) => (ref.at === 'take' ? ref : UNPLACED);
@@ -310,9 +324,9 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     try {
       done = await work();
     } catch (e) {
-      return settle({ status: 'failed', error: e.message || String(e) });
+      return keep(id, started.vid, started.name, { status: 'failed', error: e.message || String(e) }, settle);
     }
-    const added = await settle({ status: 'review', ...done });
+    const added = await keep(id, started.vid, started.name, { status: 'review', ...done }, settle);
     if (added.status !== 'review') return added;
     await inLibrary({ url: done.url, kind: 'plate', label: base.label }, added.name, id);
     return { ...added, ...extra(done) };
@@ -322,6 +336,11 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   // A check that fails leaves its render running for the next pass, and the Library comes first, so
   // a render recorded in the film is always in the Library too. Answers with how many still run.
   const settle = async (id, only) => {
+    const waiting = [...unsaved].filter(([, w]) => w.project === id);
+    if (waiting.length) {
+      await change(id, (film) => [waiting.reduce((acc, [vid, w]) => { const x = allVersions(acc).find((y) => y.v.id === vid); return x ? land(acc, x.ref, vid, w.patch) : acc; }, film), null]);
+      waiting.forEach(([vid]) => unsaved.delete(vid));
+    }
     const { studio: s } = await load(id);
     const mine = (x) => x.v.status === 'running' && (only ? only.includes(x.v.name) : x.v.by !== 'board');
     const open = media(s).filter((x) => mine(x) && x.v.taskId);
@@ -696,16 +715,34 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       }));
     },
 
-    previz: async ({ project, brief: text, camera = '', label = '', image_model }) => {
+    // The plan is its own result, kept the moment it exists: a drawing that fails or is cut off is
+    // drawn again from it, never from a new plan with different blocking.
+    previz_plan: async ({ project, brief: text, camera = '', label = '' }) => {
       if (!String(text || '').trim()) fail('Say what happens in the scene.');
       await load(project);
+      const made = await addNew(project, { kind: 'plan', label: label || 'Plan', prompt: text, tags: ['previz'], ...RUNNING() });
+      const save = (patch) => change(project, (film) => { const x = find(film, made.name); return [land(film, x.ref, x.v.id, patch), answerFor(x.v.id)]; });
+      let plan;
+      try {
+        plan = await previzPlan({ brief: text, camera }, ctx);
+      } catch (e) {
+        return keep(project, made.vid, made.name, { status: 'failed', error: e.message || String(e) }, save);
+      }
+      const done = await keep(project, made.vid, made.name, { status: 'review', plan, text: planText(plan) }, save);
+      return done.status === 'review' ? { ...done, plan: planText(plan), seconds: totalSecondsOf(plan) } : done;
+    },
+
+    previz_schematic: async ({ project, plan: planName, label = '', image_model }) => {
+      const { studio: s } = await load(project);
+      const { v: p } = find(s, planName);
+      if (p.kind !== 'plan') fail(`${p.name} is not a plan. Plan the scene with previz_plan.`);
+      if (!p.plan) fail(`${p.name} has no plan: it is ${p.status}.`);
       const imageModel = imageModelFor(image_model);
-      const base = { kind: 'plate', label: label || 'Schematic', prompt: text, model: imageModel, tags: ['previz'] };
+      const base = { kind: 'plate', label: label || p.label || 'Schematic', prompt: p.prompt, model: imageModel, tags: ['previz'], parent: p.id };
       return drawn(project, base, async () => {
-        const plan = await previzPlan({ brief: text, camera }, ctx);
-        const out = await previzSchematic({ plan, imageModel }, ctx);
-        return { url: out.cacheUrl || out.url, prompt: out.prompt, plan };
-      }, (v) => (v.plan ? { plan: v.plan, seconds: totalSecondsOf(v.plan) } : {}));
+        const out = await previzSchematic({ plan: p.plan, imageModel }, ctx);
+        return { url: out.cacheUrl || out.url, prompt: out.prompt, plan: p.plan };
+      }, (v) => (v.plan ? { plan: p.name, seconds: totalSecondsOf(v.plan) } : {}));
     },
 
     previz_animatic: async ({ project, schematic, label = '', director_asked_retry = false }) => {
@@ -807,10 +844,10 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         // A schematic stays a diagram: without its style the frame editor makes it a photograph.
         out = await storyboardKeyframe({ body: src.plan ? `${instruction}\nIt stays a ${SCHEMATIC_STYLE_LOCK}.` : instruction, refs: [mediaOf(marks || src)], imageModel, frameEdit: true, frameEditAnnotated: !!marks }, ctx);
       } catch (e) {
-        return settle({ status: 'failed', error: e.message || String(e) });
+        return keep(project, vid, `The edit of ${src.name}`, { status: 'failed', error: e.message || String(e) }, settle);
       }
       const url = out.cacheUrl || out.url;
-      const added = await settle({ status: 'review', url, prompt: out.prompt });
+      const added = await keep(project, vid, `The edit of ${src.name}`, { status: 'review', url, prompt: out.prompt }, settle);
       if (added.status === 'review') await inLibrary({ url, kind: 'plate', label: base.label }, added.name, project);
       return added;
     },
@@ -979,7 +1016,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const { project: p, studio: s } = found;
       return {
         name: p.title || p.name,
-        results: media(s).filter((x) => !x.v.archived).map((x) => ({ ...brief(s, x), ...describeAsset(s, x), at: x.v.at, id: x.v.id, url: mediaOf(x.v) || '', format: x.v.format || (/\.mov(\?|$)/i.test(mediaOf(x.v) || '') ? 'mov' : ''), prompt: x.v.prompt || '', tags: x.v.tags || [], poster: x.v.posterUrl || '' })),
+        results: media(s).filter((x) => !x.v.archived).map((x) => ({ ...brief(s, x), ...describeAsset(s, x), at: x.v.at, id: x.v.id, url: mediaOf(x.v) || '', format: x.v.format || (/\.mov(\?|$)/i.test(mediaOf(x.v) || '') ? 'mov' : ''), prompt: x.v.prompt || '', tags: x.v.tags || [], poster: x.v.posterUrl || '', ...(x.v.text ? { text: x.v.text } : {}) })),
         studio: s,
       };
     },

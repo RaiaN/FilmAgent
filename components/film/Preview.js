@@ -35,6 +35,10 @@ const useTicking = (on) => {
 
 // The player holds something to watch; a tall empty frame would only push the results out of sight.
 const Screen = ({ r, big }) => {
+  if (r?.type === 'plan') return <div style={{ width: '100%', borderRadius: 12, background: '#08090b', padding: '18px 20px', boxSizing: 'border-box', whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.6, color: C.text, fontFamily: MONO }}>{r.text || (r.status === 'running' ? 'Planning…' : r.error || 'No plan.')}</div>;
+  return <PictureScreen r={r} big={big} />;
+};
+const PictureScreen = ({ r, big }) => {
   const { url, problem } = usePlayable(r?.status === 'done' || r?.status === 'review' || r?.status === 'picked' || r?.status === 'kept' ? r : null);
   const box = { width: '100%', height: big ? 'min(52vh, 56vw)' : 'min(40vh, 30vw)', minHeight: 220, borderRadius: 12, background: '#08090b', overflow: 'hidden', display: 'grid', placeItems: 'center', color: C.muted, fontSize: 14, position: 'relative', flex: '0 0 auto' };
   const fill = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', display: 'block' };
@@ -58,7 +62,8 @@ const Thumb = ({ r, on, select, parent }) => {
           </>
         )}
         {r.status === 'failed' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: C.bad }}><IconExclamationCircle />Failed</span>}
-        {r.status !== 'running' && r.status !== 'failed' && (under ? <img src={under} alt="" style={{ ...THUMB_FILL, opacity: r.status === 'rejected' ? 0.45 : 1 }} /> : <ThumbVideo r={r} />)}
+        {r.status !== 'running' && r.status !== 'failed' && r.type === 'plan' && <span style={{ position: 'absolute', inset: '30px 10px 8px', fontSize: 10.5, lineHeight: 1.45, color: C.text, fontFamily: MONO, overflow: 'hidden', whiteSpace: 'pre-wrap' }}>{r.text}</span>}
+        {r.status !== 'running' && r.status !== 'failed' && r.type !== 'plan' && (under ? <img src={under} alt="" style={{ ...THUMB_FILL, opacity: r.status === 'rejected' ? 0.45 : 1 }} /> : <ThumbVideo r={r} />)}
         {DECIDED[r.status] && <span style={{ position: 'absolute', right: 6, top: 6, fontSize: 11, fontWeight: 700, color: DECIDED[r.status][1], background: 'rgba(0,0,0,0.65)', borderRadius: 5, padding: '1px 6px' }}>{DECIDED[r.status][0]}</span>}
         <span style={{ position: 'absolute', left: 6, top: 6, fontFamily: MONO, fontSize: 13, fontWeight: 700, color: '#fff', background: 'rgba(0,0,0,0.65)', borderRadius: 5, padding: '1px 6px' }}>{r.name}</span>
       </div>
@@ -156,7 +161,7 @@ export const Preview = ({ results, onLabel, onEdit, focus = null, loading = fals
             {DECIDED[shown.status] && <span style={{ fontSize: 13, fontWeight: 700, color: DECIDED[shown.status][1] }}>{DECIDED[shown.status][0]}</span>}
             <span>{[BY[shown.by], shown.res, shown.seconds ? `${shown.seconds} s` : '', parent ? `from ${parent.name}` : '', shown.place].filter(Boolean).join(' · ')}</span>
             <span style={{ flex: 1 }} />
-            {onEdit && DONE[shown.status] && <span role="button" className="st-ghost" title={shown.type === 'video' ? 'Paint over what changes and say what it becomes' : 'Draw where the change goes and say what changes'} onClick={() => onEdit(shown.name)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Edit</span>}
+            {onEdit && DONE[shown.status] && shown.type !== 'plan' && <span role="button" className="st-ghost" title={shown.type === 'video' ? 'Paint over what changes and say what it becomes' : 'Draw where the change goes and say what changes'} onClick={() => onEdit(shown.name)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Edit</span>}
             {parent && <span role="button" className="st-ghost" onClick={() => setCompare((c) => !c)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>{compare ? 'Show alone' : `Compare with ${parent.name}`}</span>}
             {chosen && shown.name !== newest?.name && <span role="button" className="st-ghost" onClick={() => setChosen(null)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Back to latest</span>}
           </div>

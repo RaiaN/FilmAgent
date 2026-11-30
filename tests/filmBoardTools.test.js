@@ -238,14 +238,36 @@ describe('scenes and shots', () => {
 describe('previz', () => {
   const blocked = async () => {
     const s = setup();
-    const out = await s.tools.call('previz', { project: 'film', brief: 'Morwen crosses the dock' });
-    return { s, out };
+    const plan = await s.tools.call('previz_plan', { project: 'film', brief: 'Morwen crosses the dock' });
+    const out = await s.tools.call('previz_schematic', { project: 'film', plan: plan.name });
+    return { s, plan, out };
   };
 
-  test('the plan and the schematic land together', async () => {
-    const { out } = await blocked();
-    expect(out).toMatchObject({ name: 'R1', status: 'review', tags: ['previz'], seconds: 6 });
-    expect(out.plan.actors[0].color).toBe('BLUE');
+  test('the plan is its own result, then the schematic is drawn from it', async () => {
+    const { s, plan, out } = await blocked();
+    expect(plan).toMatchObject({ name: 'P1', status: 'review', seconds: 6 });
+    expect(plan.plan).toMatch(/Morwen, blue/);
+    expect(out).toMatchObject({ name: 'R1', status: 'review', tags: ['previz'], plan: 'P1', seconds: 6 });
+    expect((await s.tools.call('read_result', { project: 'film', name: 'R1' })).parent).toBe('P1');
+  });
+
+  test('a drawing that fails keeps its plan, and is drawn again from the same plan', async () => {
+    const s = setup();
+    const plan = await s.tools.call('previz_plan', { project: 'film', brief: 'Morwen crosses the dock' });
+    const planned = s.client.reason.mock.calls.length;
+    s.client.generateImage.mockImplementationOnce(async () => { throw new Error('fetch failed'); });
+    expect(await s.tools.call('previz_schematic', { project: 'film', plan: 'P1' })).toMatchObject({ name: 'R1', status: 'failed' });
+    expect(await s.tools.call('previz_schematic', { project: 'film', plan: 'P1' })).toMatchObject({ name: 'R2', status: 'review', plan: 'P1' });
+    expect(s.client.reason.mock.calls.length).toBe(planned);
+    expect((await s.tools.call('read_result', { project: 'film', name: plan.name })).status).toBe('review');
+  });
+
+  test('only a plan can be drawn as a schematic, and a plan is not a picture', async () => {
+    const s = setup();
+    await s.tools.call('generate_image', { project: 'film', prompt: 'a cat' });
+    await expect(s.tools.call('previz_schematic', { project: 'film', plan: 'R1' })).rejects.toThrow(/not a plan/);
+    await s.tools.call('previz_plan', { project: 'film', brief: 'Morwen crosses the dock' });
+    await expect(s.tools.call('edit_image', { project: 'film', source: 'P1', instruction: 'x' })).rejects.toThrow(/P1 is a plan, not a picture/);
   });
 
   test('editing a schematic keeps it a diagram with its plan', async () => {
@@ -257,11 +279,12 @@ describe('previz', () => {
 
   test('a drawing runs on the image model the director named', async () => {
     const s = setup();
-    await s.tools.call('previz', { project: 'film', brief: 'Morwen crosses the dock', image_model: 'seedream55' });
+    await s.tools.call('previz_plan', { project: 'film', brief: 'Morwen crosses the dock' });
+    await s.tools.call('previz_schematic', { project: 'film', plan: 'P1', image_model: 'seedream55' });
     await s.tools.call('edit_image', { project: 'film', source: 'R1', instruction: 'move the dock left', image_model: 'seedream55' });
     expect(s.seen.images.map((r) => r.model)).toEqual(['test-seedream55', 'test-seedream55']);
     expect((await s.tools.call('read_result', { project: 'film', name: 'R2' })).model).toBe('seedream55');
-    await expect(s.tools.call('previz', { project: 'film', brief: 'x', image_model: 'seedream9' })).rejects.toThrow(/No image model seedream9/);
+    await expect(s.tools.call('previz_schematic', { project: 'film', plan: 'P1', image_model: 'seedream9' })).rejects.toThrow(/No image model seedream9/);
   });
 
   test('the animatic is a silent draft from the schematic', async () => {

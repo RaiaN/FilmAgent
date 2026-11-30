@@ -10,9 +10,10 @@ export const ASSET_GROUPS = [
   { key: 'take', label: 'Takes' },
   { key: 'cut', label: 'Cuts' },
   { key: 'upload', label: 'Uploads' },
+  { key: 'plan', label: 'Plans' },
   { key: 'picture', label: 'Pictures' },
 ];
-const ONE = { frame: 'Frame', cast: 'Cast', place: 'Place', prop: 'Prop', take: 'Take', cut: 'Cut', upload: 'Upload', picture: 'Picture' };
+const ONE = { frame: 'Frame', cast: 'Cast', place: 'Place', prop: 'Prop', take: 'Take', cut: 'Cut', upload: 'Upload', picture: 'Picture', plan: 'Plan' };
 const ELEMENT_GROUP = { character: 'cast', location: 'place', prop: 'prop' };
 
 // A name as one word for an @: Morwen's Cottage → Morwens-Cottage.
@@ -23,6 +24,7 @@ const groupOf = (s, { ref, v }) => {
   if ((v.tags || []).includes('frame')) return 'frame';
   if (ref.at === 'cut') return 'cut';
   if (ref.at === 'take') return 'take';
+  if (v.kind === 'plan') return 'plan';
   if (v.by === 'you') return 'upload';
   return v.kind === 'plate' ? 'picture' : 'take';
 };

@@ -39,6 +39,7 @@ export const resultToEdit = (results, word) => {
   if (!key) throw new Error('Say which picture or video: /edit @R1 or /edit @T3');
   const r = results.find((x) => x.name.toLowerCase() === key || String(x.mention || '').toLowerCase() === key);
   if (!r) throw new Error(`Nothing in this film is called @${word.replace(/^@/, '')}.`);
+  if (r.type === 'plan') throw new Error(`${r.name} is a plan. Edit its schematic, or plan again.`);
   if (r.status === 'running' || r.status === 'failed') throw new Error(`${r.name} is ${r.status === 'running' ? 'still rendering' : 'a failed render'}.`);
   return r;
 };

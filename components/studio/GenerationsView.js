@@ -7,8 +7,8 @@ import { allVersions, archiveVersions, containerOf, pad2, withParentPoster } fro
 // GENERATIONS — every render in the project, from either tab, the Canvas or your imports, as a wall
 // of previews: what is rendering first (with how long), then the newest, each with the prompt it
 // was sent. Filter by where it belongs and what it is. Failed and Archived are shelves of their own.
-const KIND = { script: 'Screenplay', shotList: 'Shot list', blocking: 'Blocking', plate: 'Plate', take: 'Take', cut: 'Cut' };
-const TYPE_OF = { plate: 'image', take: 'video', cut: 'video', script: 'text', shotList: 'text', blocking: 'text' };
+const KIND = { script: 'Screenplay', shotList: 'Shot list', blocking: 'Blocking', plan: 'Plan', plate: 'Plate', take: 'Take', cut: 'Cut' };
+const TYPE_OF = { plate: 'image', take: 'video', cut: 'video', script: 'text', shotList: 'text', blocking: 'text', plan: 'text' };
 const TYPES = [['any', 'All'], ['image', 'Images'], ['video', 'Videos']];
 const STATES = [['all', 'Made'], ['failed', 'Failed'], ['archived', 'Archived']];
 const STATUS = { running: ['Rendering', C.work], review: ['New', C.warn], picked: ['★ Picked', C.gold], kept: ['Kept', C.muted], rejected: ['Rejected', C.muted], failed: ['Failed', C.bad] };

@@ -26,7 +26,8 @@ const STEP = {
   cast: (a) => (a.names?.length ? `Draws ${a.names.join(', ')}` : 'Casts and draws the plates'),
   variations: (a) => `Draws ${a.count || 4} variations of ${a.element}`,
   storyboard: (a) => (a.panels ? `Draws a ${a.panels}-panel storyboard` : 'Draws a storyboard'),
-  previz: () => 'Blocks the scene and draws the schematic',
+  previz_plan: () => 'Plans the blocking',
+  previz_schematic: (a) => `Draws ${a.plan} as a schematic`,
   previz_animatic: (a) => `Renders the animatic of ${a.schematic}`,
   previz_shot_prompt: (a) => `Watches ${a.animatic} and writes the shot`,
   generate_video: (a) => `Renders a ${a.seconds || ''} s ${a.quality || ''} take`.replace(/ {2,}/g, ' '),
@@ -118,6 +119,7 @@ export const parseCommand = (text, results, commands = []) => {
   const key = target[1].toLowerCase();
   const r = results.find((x) => x.name.toLowerCase() === key || String(x.mention || '').toLowerCase() === key);
   if (!r) return { error: `Nothing in this film is called @${target[1]}.` };
+  if (r.type === 'plan') return { error: `${r.name} is a plan. Edit its schematic, or plan again.` };
   if (r.status === 'running' || r.status === 'failed') return { error: `${r.name} is ${r.status === 'running' ? 'still rendering' : 'a failed render'}.` };
   return { command: 'edit', result: r, words: target[2].trim() };
 };

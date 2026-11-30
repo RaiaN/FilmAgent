@@ -19,6 +19,7 @@ const VID = { type: 'video', width: 1920, height: 1080, seconds: 8, has_audio: t
 
 // The cloud store, the Library and the routes, in memory.
 const studio = ({ startVideo, generateImage, status, conflicts = 0, library = [] } = {}) => {
+  const failing = { saves: 0 };
   const cloud = new Map();
   let clash = conflicts;
   let stamp = 0;
@@ -39,6 +40,7 @@ const studio = ({ startVideo, generateImage, status, conflicts = 0, library = []
     post: async (route, body) => {
       calls.push(['POST', route, body]);
       if (route === '/api/film/cloud') {
+        if (failing.saves > 0) { failing.saves -= 1; throw new Error('timeout of 120000ms exceeded'); }
         if (clash > 0) { clash -= 1; return { conflict: true }; }
         stamp += 1;
         cloud.set(body.project.id, { project: JSON.parse(JSON.stringify(body.project)), revision: `s${stamp}` });
@@ -60,7 +62,7 @@ const studio = ({ startVideo, generateImage, status, conflicts = 0, library = []
     skills: async () => [{ id: 'sd25-pe', description: 'spec', text: 'the whole spec' }],
     sleep: async () => {},
   });
-  return { tools, cloud, calls, lib };
+  return { tools, cloud, calls, lib, failing };
 };
 const PROJECT = 'film-one';
 const withPicture = async (s) => {
@@ -116,6 +118,19 @@ describe('the tools', () => {
     await drawing;
     expect(await s.tools.call('read_result', { project, name: 'R2' })).toMatchObject({ status: 'failed', error: 'Cancelled.' });
     await expect(s.tools.call('cancel', { project, names: ['R2'] })).rejects.toThrow(/only running renders stop/);
+  });
+  test('a result the film could not save is written by the next check', async () => {
+    let finish;
+    const s = studio({ generateImage: () => new Promise((r) => { finish = r; }) });
+    const project = await withPicture(s);
+    const drawing = s.tools.call('edit_image', { project, source: 'R1', instruction: 'make it night' });
+    await new Promise((r) => setTimeout(r, 20));
+    s.failing.saves = 1;
+    finish({ url: 'x', cacheUrl: 'night.png' });
+    await expect(drawing).rejects.toThrow(/could not be saved to the film .*timeout of 120000ms exceeded/);
+    expect((await s.tools.call('read_result', { project, name: 'R2' })).status).toBe('running');
+    await s.tools.call('settle_renders', { project });
+    expect(await s.tools.call('read_result', { project, name: 'R2' })).toMatchObject({ status: 'review' });
   });
   test('work left running by a server that restarted is marked stopped', async () => {
     const s = studio();

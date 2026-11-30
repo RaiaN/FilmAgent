@@ -6,7 +6,7 @@ import { allVersions } from './model';
 
 const FINISHED_STATUS = { review: 1, kept: 2, picked: 2, rejected: 2, failed: 2 };
 const rank = (v) => FINISHED_STATUS[v.status] || 0;
-const typeOf = (v) => (v.kind === 'take' || v.kind === 'cut' ? 'video' : v.kind === 'plate' ? 'image' : null);
+const typeOf = (v) => (v.kind === 'take' || v.kind === 'cut' ? 'video' : v.kind === 'plate' ? 'image' : v.kind === 'plan' ? 'plan' : null);
 
 const mergeVersion = (a, b) => {
   // The further along wins: a render the other side still sees running has finished here.
@@ -120,7 +120,7 @@ export const nameVersions = (s) => {
   if (!unnamed.length) return s;
   const names = { ...(s.names || {}) };
   const given = new Map(unnamed.map(({ v }) => {
-    const prefix = typeOf(v) === 'video' ? 'T' : 'R';
+    const prefix = { video: 'T', plan: 'P' }[typeOf(v)] || 'R';
     names[prefix] = (names[prefix] || 0) + 1;
     return [v.id, `${prefix}${names[prefix]}`];
   }));

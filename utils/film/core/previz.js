@@ -73,6 +73,15 @@ export const totalSecondsOf = (plan) => (plan?.shots || []).reduce((n, s) => n +
 const colorWord = (a) => String(a.color || '').toLowerCase();
 const cameraLine = (s, i) => [`CAM ${i + 1}`, s.camera?.from, s.camera?.framing, s.camera?.move].filter(Boolean).join(', ');
 
+// A plan as the director reads it: the set, who starts where, then each shot's camera, action and length.
+export const planText = (plan) => [
+  plan?.scene ? `Scene: ${plan.scene}` : '',
+  (plan?.set || []).length ? `Set: ${plan.set.map((s) => `${s.name}${s.where ? ` (${s.where})` : ''}`).join('; ')}` : '',
+  (plan?.actors || []).length ? `People: ${plan.actors.map((a) => `${a.name}${a.color ? `, ${String(a.color).toLowerCase()}` : ''}${a.start ? `, starts ${a.start}` : ''}`).join('; ')}` : '',
+  plan?.axis ? `Line of action: ${plan.axis}` : '',
+  ...(plan?.shots || []).map((s, i) => `${cameraLine(s, i)}: ${s.action}${s.seconds ? ` (${s.seconds} s)` : ''}`),
+].filter(Boolean).join('\n');
+
 // THE SCHEMATIC — every fact of the plan as a mark on a floor plan.
 export const previzSchematic = async ({ plan, imageModel = defaultImageModelKey(), config } = {}, ctx) => {
   // Something to draw: the set or the people. Moves and cameras are drawn when there are any.

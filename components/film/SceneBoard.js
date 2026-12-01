@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Dropdown, Input, InputNumber, Menu, Message, Select, Switch } from '@arco-design/web-react';
 import { C, MONO } from '../studio/ui';
-import { PALETTE, PALETTE_RGB, PRESETS, CHARACTER, sceneProblems, normalizeScene } from '../../utils/film/scene/format';
+import { PALETTE, PALETTE_RGB, PRESETS, sceneProblems, normalizeScene } from '../../utils/film/scene/format';
 import { hfovOf, lensWords } from '../../utils/film/scene/geometry';
 
 // THE SCENE WORKBENCH: a top-down layout of one scene in metres. Place characters, cameras and set
@@ -55,6 +55,17 @@ export const SceneBoard = ({ project, plans = [], say, tool }) => {
   const sel = els.find((e) => e.id === selected) || null;
   const change = (id, patch) => setScene((s) => ({ ...s, elements: s.elements.map((e) => (e.id === id ? { ...e, ...patch } : e)) }));
   const remove = (id) => { setScene((s) => ({ ...s, elements: s.elements.filter((e) => e.id !== id) })); setSelected(null); setMode(null); };
+  // The keys a board answers, as in FigJam: Delete or Backspace removes what is selected, Esc lets go.
+  // Typing in a field keeps its keys.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      if (e.key === 'Escape') { if (mode) setMode(null); else setSelected(null); return; }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selected && scene.elements.some((x) => x.id === selected)) { e.preventDefault(); remove(selected); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
   const idFor = (type) => { let n = 1; while (els.some((e) => e.id === `${type}${n}`)) n += 1; return `${type}${n}`; };
 
   const add = (type, preset) => {
@@ -124,6 +135,15 @@ export const SceneBoard = ({ project, plans = [], say, tool }) => {
     }
   };
   const onUp = () => { drag.current = null; };
+  const zoomBy = (f) => setView((v) => ({ ...v, span: Math.min(200, Math.max(4, v.span * f)) }));
+  // Frame every element, with room around them.
+  const fit = () => {
+    const pts = els.flatMap((e) => [e, ...(e.moves || []), ...(e.path || [])]);
+    if (!pts.length) return;
+    const xs = pts.map((p) => p.x); const ys = pts.map((p) => p.y);
+    const w = Math.max(...xs) - Math.min(...xs); const h = Math.max(...ys) - Math.min(...ys);
+    setView({ cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, span: Math.min(200, Math.max(6, w * 1.4, (h / 0.62) * 1.4)) });
+  };
   const onWheel = (e) => setView((v) => ({ ...v, span: Math.min(200, Math.max(4, v.span * (e.deltaY > 0 ? 1.12 : 1 / 1.12))) }));
 
   const run = async (what, fn) => {
@@ -203,21 +223,43 @@ export const SceneBoard = ({ project, plans = [], say, tool }) => {
     );
   };
 
+  // A person seen from above: shoulders, a head, and an arrow the way they face. Drawn at true size
+  // when zoomed in, never smaller than a readable icon when zoomed out. Drag the body to move them,
+  // the arrow to turn them.
+  const figureScale = Math.max(1, (u * 3.2) / 0.6);
+  const figure = (el, at, facing, { ghost = false, onBody, onArrow } = {}) => {
+    const k = figureScale; const col = hex(el.color); const on = selected === el.id && !ghost;
+    return (
+      <g transform={`translate(${at.x} ${Y(at.y)}) rotate(${facing}) scale(${k})`} opacity={ghost ? 0.45 : 1}>
+        {on && <circle r={0.52} fill="none" stroke={C.accent} strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+        <g style={{ cursor: 'move' }} onPointerDown={onBody}>
+          <circle r={0.5} fill="transparent" />
+          <ellipse cx={0} cy={0.04} rx={0.3} ry={0.14} fill={col} stroke="#000" strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          <circle cx={0} cy={-0.01} r={0.12} fill={col} stroke="#000" strokeWidth={1} vectorEffect="non-scaling-stroke" style={{ filter: 'brightness(1.25)' }} />
+        </g>
+        <polygon points="0,-0.62 -0.15,-0.34 0.15,-0.34" fill={col} stroke="#000" strokeWidth={1} vectorEffect="non-scaling-stroke" style={{ cursor: onArrow ? 'grab' : 'inherit' }} onPointerDown={onArrow} />
+      </g>
+    );
+  };
+
   const drawCharacter = (el) => {
     const pts = [{ x: el.x, y: el.y }, ...(el.moves || [])];
+    // each step faces the way they walked to it
+    const heading = (a, b) => ((Math.atan2(b.x - a.x, b.y - a.y) / RAD) + 360) % 360;
     return (
       <g key={el.id}>
         {pts.length > 1 && <polyline points={pts.map((p) => `${p.x},${Y(p.y)}`).join(' ')} fill="none" stroke={hex(el.color)} strokeDasharray="6 4" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
         {(el.moves || []).map((m, k) => (
-          <g key={k} style={{ cursor: 'move' }} onPointerDown={(e) => { setSelected(el.id); begin(e, { kind: 'step', id: el.id, k }); }}>
-            <circle cx={m.x} cy={Y(m.y)} r={CHARACTER.radius} fill="none" stroke={hex(el.color)} strokeWidth={2} vectorEffect="non-scaling-stroke" />
-            <text x={m.x} y={Y(m.y) - CHARACTER.radius - u * 0.3} fontSize={u} fill={hex(el.color)} textAnchor="middle" style={{ pointerEvents: 'none', fontWeight: 700 }}>{k + 1}</text>
+          <g key={k}>
+            {figure(el, m, heading(pts[k], m), { ghost: true, onBody: (e) => { setSelected(el.id); begin(e, { kind: 'step', id: el.id, k }); } })}
+            <text x={m.x} y={Y(m.y) - figureScale * 0.75} fontSize={u * 1.1} fill={hex(el.color)} textAnchor="middle" style={{ pointerEvents: 'none', fontWeight: 700 }}>{k + 1}</text>
           </g>
         ))}
-        <circle cx={el.x} cy={Y(el.y)} r={CHARACTER.radius} fill={hex(el.color)} stroke={selected === el.id ? C.accent : '#000'} strokeWidth={selected === el.id ? 2.5 : 1} vectorEffect="non-scaling-stroke" style={{ cursor: 'move' }} onPointerDown={(e) => { setSelected(el.id); begin(e, { kind: 'el', id: el.id, orig: { x: el.x, y: el.y } }); }} />
-        <line x1={el.x} y1={Y(el.y)} x2={el.x + Math.sin(el.facing * RAD) * CHARACTER.radius * 1.6} y2={Y(el.y + Math.cos(el.facing * RAD) * CHARACTER.radius * 1.6)} stroke="#000" strokeWidth={2} vectorEffect="non-scaling-stroke" style={{ pointerEvents: 'none' }} />
-        <text x={el.x} y={Y(el.y) + CHARACTER.radius + u * 1.3} fontSize={u * 1.1} fill={C.ink} textAnchor="middle" style={{ pointerEvents: 'none' }}>{el.name}</text>
-        {selected === el.id && handle(el, 1.2)}
+        {figure(el, el, el.facing || 0, {
+          onBody: (e) => { setSelected(el.id); begin(e, { kind: 'el', id: el.id, orig: { x: el.x, y: el.y } }); },
+          onArrow: (e) => { setSelected(el.id); begin(e, { kind: 'turn', id: el.id }); },
+        })}
+        <text x={el.x} y={Y(el.y) + figureScale * 0.5 + u * 1.2} fontSize={u * 1.1} fill={C.ink} textAnchor="middle" style={{ pointerEvents: 'none' }}>{el.name}</text>
       </g>
     );
   };
@@ -274,6 +316,11 @@ export const SceneBoard = ({ project, plans = [], say, tool }) => {
             <g style={{ pointerEvents: 'none' }}>{grid}</g>
             {drawn.map((el) => (el.type === 'camera' ? drawCamera(el) : el.type === 'character' ? drawCharacter(el) : drawBox(el)))}
           </svg>
+          <div style={{ position: 'absolute', right: 10, top: 10, display: 'flex', gap: 4 }}>
+            <Button size="mini" aria-label="Zoom out" onClick={() => zoomBy(1.25)}>−</Button>
+            <Button size="mini" aria-label="Zoom in" onClick={() => zoomBy(0.8)}>+</Button>
+            <Button size="mini" onClick={fit}>Fit</Button>
+          </div>
           <div style={{ position: 'absolute', left: 12, bottom: 10, fontSize: 12, color: C.muted, pointerEvents: 'none' }}>
             {mode === 'moves' ? `Click where ${sel?.name} goes next. Done in the panel when finished.` : mode === 'track' ? `Click where ${sel?.name} tracks to.` : `Grid ${step} m · scroll to zoom · drag empty space to pan · north is up`}
           </div>

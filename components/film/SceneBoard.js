@@ -166,8 +166,12 @@ export const SceneBoard = ({ project, plans = [], say, tool }) => {
   const render = () => run('render', async () => {
     const { name } = await tool('save_scene', { project, scene, ...(from ? { from } : {}) });
     setFrom(name);
-    await say(`Render the previz of @${name}${withFrames ? '' : ' without layout frames'}.`);
-    Message.success(`Kept as ${name}; the session is rendering it.`);
+    // The button renders: the layout's own tool starts the take, so no model decides how. The
+    // session is then told which take it is, to watch it and say how it matches the layout.
+    // the prompt shown under Write prompt is for this very layout (any change clears it): it renders as read
+    const out = await tool('previz_video', { project, plan: name, frames: withFrames, ...(prompt ? { prompt } : {}) });
+    Message.success(`${out.name} is rendering from ${name}.`);
+    await say(`@${out.name} is the previz of @${name}${withFrames ? ', with its layout frames' : ', from the prompt only'}, started from the Scene view. Wait for it, look at it, and tell me in a few lines whether people and cameras are where the layout puts them.`);
   });
   const openPlan = (name) => {
     const p = plans.find((x) => x.name === name);

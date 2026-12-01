@@ -4,7 +4,7 @@
 
 export const RUN_LIMITS = { calls: 60, failedRenders: 2, errors: 6, hardStopAfter: 5 };
 
-export const RENDERS = ['generate_image', 'edit_image', 'cast', 'variations', 'scene_views', 'storyboard', 'previz_schematic', 'previz_video', 'generate_video', 'edit_video', 'previz_animatic', 'finish'];
+export const RENDERS = ['generate_image', 'edit_image', 'cast', 'variations', 'scene_views', 'storyboard', 'previz_video', 'generate_video', 'edit_video', 'finish'];
 const BATCH_MS = 5000;
 const REPORT = 'Start no more work. Tell the director plainly what is done, what is not and why.';
 

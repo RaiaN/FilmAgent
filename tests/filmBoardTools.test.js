@@ -236,74 +236,6 @@ describe('scenes and shots', () => {
   });
 });
 
-describe('previz', () => {
-  const blocked = async () => {
-    const s = setup();
-    const plan = await s.tools.call('previz_plan', { project: 'film', brief: 'Morwen crosses the dock' });
-    const out = await s.tools.call('previz_schematic', { project: 'film', plan: plan.name });
-    return { s, plan, out };
-  };
-
-  test('the plan is its own result, then the schematic is drawn from it', async () => {
-    const { s, plan, out } = await blocked();
-    expect(plan).toMatchObject({ name: 'P1', status: 'review', seconds: 6 });
-    expect(plan.plan).toMatch(/Morwen, blue/);
-    expect(out).toMatchObject({ name: 'R1', status: 'review', tags: ['previz'], plan: 'P1', seconds: 6 });
-    expect((await s.tools.call('read_result', { project: 'film', name: 'R1' })).parent).toBe('P1');
-  });
-
-  test('a drawing that fails keeps its plan, and is drawn again from the same plan', async () => {
-    const s = setup();
-    const plan = await s.tools.call('previz_plan', { project: 'film', brief: 'Morwen crosses the dock' });
-    const planned = s.client.reason.mock.calls.length;
-    s.client.generateImage.mockImplementationOnce(async () => { throw new Error('fetch failed'); });
-    expect(await s.tools.call('previz_schematic', { project: 'film', plan: 'P1' })).toMatchObject({ name: 'R1', status: 'failed' });
-    expect(await s.tools.call('previz_schematic', { project: 'film', plan: 'P1' })).toMatchObject({ name: 'R2', status: 'review', plan: 'P1' });
-    expect(s.client.reason.mock.calls.length).toBe(planned);
-    expect((await s.tools.call('read_result', { project: 'film', name: plan.name })).status).toBe('review');
-  });
-
-  test('only a plan can be drawn as a schematic, and a plan is not a picture', async () => {
-    const s = setup();
-    await s.tools.call('generate_image', { project: 'film', prompt: 'a cat' });
-    await expect(s.tools.call('previz_schematic', { project: 'film', plan: 'R1' })).rejects.toThrow(/not a plan/);
-    await s.tools.call('previz_plan', { project: 'film', brief: 'Morwen crosses the dock' });
-    await expect(s.tools.call('edit_image', { project: 'film', source: 'P1', instruction: 'x' })).rejects.toThrow(/P1 is a plan, not a picture/);
-  });
-
-  test('editing a schematic keeps it a diagram with its plan', async () => {
-    const { s } = await blocked();
-    await s.tools.call('edit_image', { project: 'film', source: 'R1', instruction: 'move the dock left' });
-    expect(s.seen.images.at(-1).prompt).toMatch(/floor-plan diagram/);
-    expect((await s.tools.call('read_result', { project: 'film', name: 'R2' })).plan).toBeTruthy();
-  });
-
-  test('a drawing runs on the image model the director named', async () => {
-    const s = setup();
-    await s.tools.call('previz_plan', { project: 'film', brief: 'Morwen crosses the dock' });
-    await s.tools.call('previz_schematic', { project: 'film', plan: 'P1', image_model: 'seedream55' });
-    await s.tools.call('edit_image', { project: 'film', source: 'R1', instruction: 'move the dock left', image_model: 'seedream55' });
-    expect(s.seen.images.map((r) => r.model)).toEqual(['test-seedream55', 'test-seedream55']);
-    expect((await s.tools.call('read_result', { project: 'film', name: 'R2' })).model).toBe('seedream55');
-    await expect(s.tools.call('previz_schematic', { project: 'film', plan: 'P1', image_model: 'seedream9' })).rejects.toThrow(/No image model seedream9/);
-  });
-
-  test('the animatic is a silent draft from the schematic', async () => {
-    const { s } = await blocked();
-    const out = await s.tools.call('previz_animatic', { project: 'film', schematic: 'R1' });
-    expect(out).toMatchObject({ name: 'T1', status: 'running', tags: ['previz'] });
-    const req = s.seen.startVideo[0];
-    expect(JSON.stringify(req)).toMatch(/480p/);
-    expect(req.generateAudio).toBe(false);
-  });
-
-  test('a picture without a plan is not a schematic', async () => {
-    const s = setup();
-    await s.tools.call('generate_image', { project: 'film', prompt: 'a cat' });
-    await expect(s.tools.call('previz_animatic', { project: 'film', schematic: 'R1' })).rejects.toThrow(/not a schematic/);
-  });
-});
-
 describe('citations by name', () => {
   const withRefs = async () => {
     const s = setup();
@@ -513,9 +445,11 @@ describe('script to film', () => {
 describe('previz from a scene layout', () => {
   const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
   const FULL = 'Shot 1 (8 s): the red figure walks from left of frame to the blue car at right; the green tree and the white building stand behind. Silent grey blockout.';
+  // the shared video writer answers in JSON
+  const say = (action) => ({ content: JSON.stringify({ action, audio: '', dropped: [], toCamera: [] }) });
   test('the scene is kept as a plan, and the draft goes out silent at 480p with its frames in shot order', async () => {
     const s = setup();
-    s.client.reason.mockImplementation(async () => ({ content: FULL }));
+    s.client.reason.mockImplementation(async () => say(FULL));
     const out = await s.tools.call('previz_video', { project: 'film', scene: SCENE });
     expect(out).toMatchObject({ name: 'T1', status: 'running', scene: 'P1', frames: 2 });
     const req = s.seen.startVideo[0];
@@ -526,14 +460,14 @@ describe('previz from a scene layout', () => {
   });
   test('a prompt that leaves out a subject gets one more ask, then nothing renders', async () => {
     const s = setup();
-    s.client.reason.mockImplementation(async () => ({ content: 'Shot 1 (8 s): the red figure walks; the green tree and the white building behind.' }));
+    s.client.reason.mockImplementation(async () => say('Shot 1 (8 s): the red figure walks; the green tree and the white building behind.'));
     await expect(s.tools.call('previz_video', { project: 'film', scene: SCENE })).rejects.toThrow(/left out the blue car/);
     expect(s.client.reason).toHaveBeenCalledTimes(2);
     expect(s.seen.startVideo).toHaveLength(0);
   });
   test('the Scene workbench keeps each layout as a plan, a changed one hanging from the one before', async () => {
     const s = setup();
-    s.client.reason.mockImplementation(async () => ({ content: FULL }));
+    s.client.reason.mockImplementation(async () => say(FULL));
     expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE })).toEqual({ name: 'P1' });
     expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE, from: 'P1' })).toEqual({ name: 'P2' });
     const { results } = await s.tools.call('results', { project: 'film' });
@@ -544,7 +478,7 @@ describe('previz from a scene layout', () => {
   });
   test('a prompt without its shot heading gets one more ask', async () => {
     const s = setup();
-    s.client.reason.mockImplementationOnce(async () => ({ content: FULL.replace('(8 s)', '(S 8)') })).mockImplementation(async () => ({ content: FULL }));
+    s.client.reason.mockImplementationOnce(async () => say(FULL.replace('(8 s)', '(S 8)'))).mockImplementation(async () => say(FULL));
     await s.tools.call('previz_video', { project: 'film', scene: SCENE });
     expect(s.client.reason).toHaveBeenCalledTimes(2);
     expect(s.client.reason.mock.calls[1][0].prompt).toMatch(/the heading "Shot 1 \(8 s\)"/);

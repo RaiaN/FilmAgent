@@ -8,7 +8,7 @@
 import { startTake } from './core/shoot';
 import { composeShotAction, editShotAction } from './core/shot';
 import { CAST_ROLE, castDraftFromParsed, castPlanFromIdea, plateEdit, storyboardKeyframe, storyboardPanels, storyboardSheet } from './core/storyboard';
-import { ANIMATIC_MODEL, ANIMATIC_RATIO, SCHEMATIC_STYLE_LOCK, planText, previzAnimaticPrompt, previzCutPrompt, previzPlan, previzSchematic, scenePrompt, totalSecondsOf } from './core/previz';
+import { ANIMATIC_MODEL, SCHEMATIC_STYLE_LOCK, sceneGaps, scenePrompt } from './core/previz';
 import { camerasOf, normalizeScene } from './scene/format';
 import { shotFacts } from './scene/geometry';
 import { characterVariations, finishDraft, locationVariations } from './core/operations';
@@ -73,12 +73,8 @@ export const FILM_TOOLS = [
   tool('cast', "Cast the film: plan the characters, places and props from the script or the director's words, and draw a plate for each in Cast & World under their names. A character gets a frontal face plate and a full-body sheet. Anyone already plated is left alone. Returns when it is done.", { ...PROJECT, brief: str("Who or what to cast, the director's words unchanged. Leave out to cast from the film's script."), note: str("The director's note, if any."), names: names('Exactly who and what to draw, under exactly these names. Nothing else is drawn.') , image_model: IMAGE_MODEL }, ['project']),
   tool('variations', "More pictures of one element, each an edit of its plate so identity and place hold: background plates of a location (other angles, times, weather), looks of a character (costume, age). With no plate yet, one is drawn from the description first and becomes the plate. New ones sit beside the plate. Returns when it is done.", { ...PROJECT, element: str('Who or where, e.g. Morwen or The Harbour.'), kind: { type: 'string', enum: ELEMENT_KINDS, description: 'Only if the element is new.' }, description: str('What it looks like, for an element with no plate.'), direction: str("What should differ, the director's words unchanged."), count: { type: 'integer', minimum: 1, maximum: 8, description: 'How many. Defaults to 4.' } , image_model: IMAGE_MODEL }, ['project', 'element']),
   tool('storyboard', "Draw a storyboard: the script's key moments as numbered panels on ONE sheet. Uses the film's script unless given one, and each location's plate by its place. Comes back with every panel's motion prompt and length, ready for generate_video. Returns when it is done.", { ...PROJECT, script: str("The script, the director's words unchanged. Leave out to use the film's script."), panels: { type: 'integer', minimum: 1, description: 'How many panels, only if the director named a number. Left out, the story decides.' }, refs: names('Pictures of the cast and world, in order.'), style: str('The look, if they named one.'), note: str("The director's note on what to select."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project']),
-  tool('previz_plan', "Block a scene: plan who stands where, who moves, the cameras and timing. The plan is kept in the film under its own name (P1) and nothing is drawn. Show it to the director; to change it, plan again with their note in the brief. Returns when it is done.", { ...PROJECT, brief: str("The scene, the director's words unchanged."), camera: str('Their camera wishes, if any.'), label: str('What it is.') }, ['project', 'brief']),
-  tool('previz_schematic', "Draw a plan as a top-down schematic. A schematic that failed or was cut off is drawn again from the same plan, which stays as it is. Change the drawing with edit_image; the animatic follows the drawing. Returns when it is done.", { ...PROJECT, plan: str('The plan, e.g. P1.'), label: str('What it is.'), image_model: IMAGE_MODEL }, ['project', 'plan']),
-  tool('previz_video', "Make a previz video from a scene layout: where everyone stands, how they move and how each camera frames them, as a grey blockout draft with no sound. Give a scene (elements with positions in metres, cameras with lens and cut order) or a saved plan that holds one. The scene is kept in the film as a plan. Returns at once; use wait.", { ...PROJECT, scene: { type: 'object', description: 'The scene layout: { ratio, title, elements: [...] }.' }, plan: str('A saved plan holding a scene, e.g. P2, instead of scene.'), frames: { type: 'boolean', description: 'Send the rendered layout frames with the prompt. On unless told otherwise.' }, dry_run: { type: 'boolean', description: 'Only write the prompt and draw the frames: nothing is rendered or saved.' }, label: str('What it is.') }, ['project']),
+  tool('previz_video', "Make a previz video from a scene layout: where everyone stands, how they move and how each camera frames them, as a grey blockout draft with no sound. Give a scene (elements with positions in metres, cameras with lens and cut order) or a saved plan that holds one. The scene is kept in the film as a plan. Returns at once; use wait.", { ...PROJECT, scene: { type: 'object', description: 'The scene layout: { ratio, title, elements: [...] }.' }, plan: str('A saved plan holding a scene, e.g. P2, instead of scene.'), frames: { type: 'boolean', description: 'Send the rendered layout frames with the prompt. On unless told otherwise.' }, prompt: str('A prompt already written for this layout by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt and draw the frames: nothing is rendered or saved.' }, label: str('What it is.') }, ['project']),
   tool('save_scene', 'Keep a scene layout from the Scene workbench in the film as a new plan. Renders nothing.', { ...PROJECT, scene: { type: 'object', description: 'The scene layout.' }, from: str('The plan it was changed from, if any.') }, ['project', 'scene']),
-  tool('previz_animatic', 'Start the moving blockout of a schematic: a draft with no sound, cut by the planned cameras, each person a coloured block. Returns at once; use wait.', { ...PROJECT, schematic: str('The schematic, from previz or an edit of it.'), label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'schematic']),
-  tool('previz_shot_prompt', 'Watch an animatic and write the prompt for the real scene: the named people, the place, the moves and the cuts, citing the animatic by name. Renders nothing.', { ...PROJECT, animatic: str('The animatic.') }, ['project', 'animatic']),
   tool('grab_frame', 'Take one frame of a video as a picture in the film, from the master, to use as a reference. Renders nothing.', { ...PROJECT, name: str('The video, e.g. T3.'), at: { type: 'number', description: 'Seconds into it.' }, last: { type: 'boolean', description: 'Its last frame instead.' } }, ['project', 'name']),
   tool('edit_image', "Edit a picture from the director's words, optionally with their drawn marks. The new version sits beside the picture it edits. Returns when it is done.", { ...PROJECT, source: str('The picture to edit, e.g. R1.'), marked: str('The copy with their red marks on it, if they drew any.'), instruction: str("The director's words, unchanged."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project', 'source', 'instruction']),
   tool('generate_video', 'Start a new take from a prompt and references. In the prompt, cite each reference by its name, @R1, @Morwen or @T3: every name cited must be in refs or video_refs, and code numbers them for the model. Returns at once; use wait.', { ...PROJECT, prompt: str('The prompt.'), refs: names('Reference pictures, in citation order.'), video_refs: names('Reference videos, in citation order.'), seconds: { type: 'number', description: 'Length in seconds.' }, ratio: str('e.g. 16:9, 9:16, adaptive.'), model: VIDEO_MODEL, quality: { type: 'string', enum: ['draft', 'final'], description: 'draft is 480p and can be finished later. final is MOV now.' }, resolution: str('For a final: 1080p, or 4K on seedance25Premium.'), audio: { type: 'boolean', description: 'Generate sound. Defaults to on.' }, label: str('What it is.'), shot_id: str('The shot this take is for, from list_project or add_shot. Left out, it waits unplaced.'), parent: str('The result this one reworks, if any.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'prompt', 'seconds', 'quality']),
@@ -719,39 +715,9 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       }));
     },
 
-    // The plan is its own result, kept the moment it exists: a drawing that fails or is cut off is
-    // drawn again from it, never from a new plan with different blocking.
-    previz_plan: async ({ project, brief: text, camera = '', label = '' }) => {
-      if (!String(text || '').trim()) fail('Say what happens in the scene.');
-      await load(project);
-      const made = await addNew(project, { kind: 'plan', label: label || 'Plan', prompt: text, tags: ['previz'], ...RUNNING() });
-      const save = (patch) => change(project, (film) => { const x = find(film, made.name); return [land(film, x.ref, x.v.id, patch), answerFor(x.v.id)]; });
-      let plan;
-      try {
-        plan = await previzPlan({ brief: text, camera }, ctx);
-      } catch (e) {
-        return keep(project, made.vid, made.name, { status: 'failed', error: e.message || String(e) }, save);
-      }
-      const done = await keep(project, made.vid, made.name, { status: 'review', plan, text: planText(plan) }, save);
-      return done.status === 'review' ? { ...done, plan: planText(plan), seconds: totalSecondsOf(plan) } : done;
-    },
-
-    previz_schematic: async ({ project, plan: planName, label = '', image_model }) => {
-      const { studio: s } = await load(project);
-      const { v: p } = find(s, planName);
-      if (p.kind !== 'plan') fail(`${p.name} is not a plan. Plan the scene with previz_plan.`);
-      if (!p.plan) fail(`${p.name} has no plan: it is ${p.status}.`);
-      const imageModel = imageModelFor(image_model);
-      const base = { kind: 'plate', label: label || p.label || 'Schematic', prompt: p.prompt, model: imageModel, tags: ['previz'], parent: p.id };
-      return drawn(project, base, async () => {
-        const out = await previzSchematic({ plan: p.plan, imageModel }, ctx);
-        return { url: out.cacheUrl || out.url, prompt: out.prompt, plan: p.plan };
-      }, (v) => (v.plan ? { plan: p.name, seconds: totalSecondsOf(v.plan) } : {}));
-    },
-
     // A scene's layout → its computed facts → layout frames → a prompt written from the facts → a
     // Seedance draft. The scene is kept as a plan, and the take hangs from it.
-    previz_video: async ({ project, scene: given, plan: planName, frames: withFrames = true, dry_run: dryRun = false, label = '' }) => {
+    previz_video: async ({ project, scene: given, plan: planName, frames: withFrames = true, prompt: written = '', dry_run: dryRun = false, label = '' }) => {
       if (!given === !planName) fail('Give either a scene or a plan that holds one.');
       const { studio: s } = await load(project);
       let holder;
@@ -760,21 +726,22 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         if (holder.kind !== 'plan' || !holder.scene) fail(`${holder.name} holds no scene layout.`);
       }
       const scene = normalizeScene(holder ? holder.scene : given);
-      if (dryRun) {
-        const facts = shotFacts(scene);
-        const frames = withFrames ? (await api.post('/api/film/scene-frames', { scene })).frames : [];
-        const shotOf = (f) => camerasOf(scene).findIndex((c) => c.id === f.camera) + 1;
-        return { prompt: await scenePrompt({ facts, frames: frames.map((f) => ({ shot: shotOf(f), phase: f.phase })) }, ctx), frames: frames.map((f) => f.url) };
-      }
+      const facts = shotFacts(scene);
+      const shotOf = (f) => camerasOf(scene).findIndex((c) => c.id === f.camera) + 1;
+      const frames = withFrames ? (await api.post('/api/film/scene-frames', { scene })).frames.map((f) => ({ ...f, shot: shotOf(f) })) : [];
+      // A prompt already written for this layout (Write prompt) is the one that renders; it is
+      // checked like a new one, and refused, not rewritten, if it leaves anything out.
+      let prompt = String(written || '').trim();
+      if (prompt) {
+        const gaps = sceneGaps(prompt, facts);
+        if (gaps.length) fail(`The prompt leaves out ${gaps.join('; ')}. Write it again for this layout.`);
+      } else prompt = await scenePrompt({ facts, frames }, ctx);
+      if (dryRun) return { prompt, frames: frames.map((f) => f.url) };
       if (!holder) {
         const cams = camerasOf(scene);
         const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || label || 'Scene', scene, tags: ['previz'], text: `${scene.title || 'Scene'}: ${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ')}; ${cams.length} camera${cams.length > 1 ? 's' : ''}` });
         holder = { id: made.vid, name: made.name };
       }
-      const facts = shotFacts(scene);
-      const frames = withFrames ? (await api.post('/api/film/scene-frames', { scene })).frames : [];
-      const shotOf = (f) => camerasOf(scene).findIndex((c) => c.id === f.camera) + 1;
-      const prompt = await scenePrompt({ facts, frames: frames.map((f) => ({ shot: shotOf(f), phase: f.phase })) }, ctx);
       const seconds = clampShotSeconds(ANIMATIC_MODEL, camerasOf(scene).reduce((n, c) => n + c.seconds, 0));
       const base = { kind: 'take', label: label || scene.title || 'Previz', prompt, parent: holder.id, refs: [], video_refs: [], model: ANIMATIC_MODEL, seconds, ratio: scene.ratio, res: DRAFT_RES, isDraft: true, tags: ['previz'], frames: frames.map((f) => f.url) };
       const out = await start(project, base, async () => startTake({
@@ -792,28 +759,6 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const cams = camerasOf(scene);
       const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || 'Scene', scene, tags: ['previz'], ...(parent ? { parent: parent.id } : {}), text: `${scene.title || 'Scene'}: ${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ') || 'nobody'}; ${cams.length} camera${cams.length > 1 ? 's' : ''}` });
       return { name: made.name };
-    },
-
-    previz_animatic: async ({ project, schematic, label = '', director_asked_retry = false }) => {
-      const { studio: s } = await load(project);
-      const [src] = pictures(s, [schematic]);
-      if (!src.plan) fail(`${src.name} is not a schematic: it has no plan to move. Use previz.`);
-      const prompt = await previzAnimaticPrompt({ plan: src.plan });
-      const seconds = clampShotSeconds(ANIMATIC_MODEL, totalSecondsOf(src.plan));
-      const fingerprint = fingerprintOf({ animatic: src.name, prompt, seconds });
-      refuseFailed(s, fingerprint, director_asked_retry);
-      const base = { kind: 'take', label: label || 'Animatic', prompt, parent: src.id, refs: [src.name], video_refs: [], model: ANIMATIC_MODEL, seconds, ratio: ANIMATIC_RATIO, res: DRAFT_RES, isDraft: true, fingerprint, plan: src.plan, tags: ['previz'] };
-      return start(project, base, async () => startTake({
-        motion: prompt, refUrls: [mediaOf(src)], refRoles: [], durationSec: seconds, resolution: DRAFT_RES, ratio: ANIMATIC_RATIO, generateAudio: false, modelKey: ANIMATIC_MODEL, draft: true,
-      }, await assetsOf(project, [src]), ctx, { nameOf: () => src.name }));
-    },
-
-    previz_shot_prompt: async ({ project, animatic }) => {
-      const { studio: s } = await load(project);
-      const [src] = videos(s, [animatic]);
-      if (!src.plan) fail(`${src.name} is not an animatic.`);
-      const prompt = await previzCutPrompt({ videoUrl: mediaOf(src), plan: src.plan }, ctx);
-      return { prompt: prompt.replace(/@video\s?1\b/gi, `@${src.name}`), video_refs: [src.name] };
     },
 
     // The rewrite works in the numbers the skill knows; the director reads names. Whatever the

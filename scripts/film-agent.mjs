@@ -262,6 +262,8 @@ if (serve) {
   console.log(`project ${project}${attached.length ? ` · attached ${attached.join(', ')}` : ''}`);
   try {
     await runtime.session.prompt(message);
+    // a command can hand the agent a message of its own: that turn is part of this run
+    await runtime.session.waitForIdle();
   } finally {
     await runtime.dispose();
     fs.rmSync(agentDir, { recursive: true, force: true });

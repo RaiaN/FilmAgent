@@ -2,7 +2,7 @@
 // Pi expects, so the session can list them and any Pi harness can load them.
 
 export const FILM_COMMANDS = [
-  { name: 'previz', description: 'Open the Scene view and lay out a scene from above' },
+  { name: 'previz', description: 'Open the Scene view; /previz @P1 renders that layout' },
   { name: 'edit', description: 'Mark a picture or a video and say what changes' },
   { name: 'reset', description: 'Start the session over. The film stays as it is' },
 ];
@@ -69,13 +69,27 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, openScen
   pi.registerTool({
     name: 'open_scene',
     label: 'open_scene',
-    description: "Open the Scene view for the director to lay out a scene from above: who stands where, how they move, the cameras. It opens empty unless they have a layout in progress. Use it when they ask for previz. It returns at once; when they press Render previz you get \"Render the previz of @P3\".",
+    description: "Open the Scene view for the director to lay out a scene from above: who stands where, how they move, the cameras. It opens empty unless they have a layout in progress. Use it when they ask for previz. It returns at once; when they press Render previz the take starts by itself and you are told its name.",
     parameters: { type: 'object', properties: {} },
     execute: async () => { openScene(); return { content: [{ type: 'text', text: 'The Scene view is open. The director lays the scene out there; tell them to press Render previz when it is ready.' }], details: undefined }; },
   });
+  // /previz opens the Scene view. /previz @P1 renders that layout: the harness starts it, so no model
+  // decides how, and the agent is handed the take to wait for and describe.
   pi.registerCommand('previz', {
     description: describe('previz'),
-    handler: async () => { openScene(); },
+    handler: async (args) => {
+      const m = /@?\b([Pp]\d+)\b/.exec(String(args || ''));
+      if (!m) { openScene(); return; }
+      const plan = m[1].toUpperCase();
+      const frames = !/\b(without|no)\b[^.]*\bframes?\b/i.test(args);
+      const render = tools.find((t) => t.name === 'previz_video');
+      try {
+        if (!render) throw new Error('previz_video is not one of the film tools.');
+        const [first] = await execute(render, { plan, frames });
+        const out = JSON.parse(first.text);
+        await pi.sendUserMessage(`The previz of @${plan} is rendering as ${out.name}${frames ? ', with its layout frames' : ', from the prompt only'}. Wait for ${out.name}, look at it, and tell me in a few lines whether people and cameras are where the layout puts them.`);
+      } catch (e) { onError(`The previz of ${plan} did not start: ${e.message}`); }
+    },
   });
   pi.registerCommand('edit', {
     description: describe('edit'),

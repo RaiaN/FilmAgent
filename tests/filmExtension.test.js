@@ -62,6 +62,22 @@ describe('the extension', () => {
     expect(out.content[0].text).toMatch(/Render previz/);
     expect(pi.sendUserMessage).not.toHaveBeenCalled();
   });
+  test('/previz @P1 renders that layout through the harness, then hands the agent the take', async () => {
+    const pi = fakePi();
+    const execute = jest.fn(async () => [{ type: 'text', text: JSON.stringify({ name: 'T4', status: 'running' }) }]);
+    const openScene = jest.fn();
+    const onError = jest.fn();
+    filmAgentExtension({ tools: [{ name: 'previz_video', description: '', parameters: { type: 'object', properties: {} } }], execute, openEdit: async () => ({}), onError, openScene })(pi);
+    await pi.commands.previz.handler('@P1');
+    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ name: 'previz_video' }), { plan: 'P1', frames: true });
+    expect(pi.sendUserMessage.mock.calls[0][0]).toMatch(/rendering as T4, with its layout frames\. Wait for T4/);
+    await pi.commands.previz.handler('@p2 without frames');
+    expect(execute).toHaveBeenLastCalledWith(expect.anything(), { plan: 'P2', frames: false });
+    execute.mockRejectedValueOnce(new Error('P9 holds no scene layout.'));
+    await pi.commands.previz.handler('@P9');
+    expect(onError).toHaveBeenCalledWith('The previz of P9 did not start: P9 holds no scene layout.');
+    expect(openScene).not.toHaveBeenCalled();
+  });
   test('the agent can open it too, and waits for the answer', async () => {
     const { pi } = setup(async () => ({ name: 'R1', words: 'red', marked: null }));
     const out = await pi.tools[1].execute('id', { source: 'R1' });

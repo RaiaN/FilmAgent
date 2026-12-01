@@ -2,6 +2,7 @@ import { getModel, getRuntime, keyframeImageSize, defaultImageModelKey, imageMod
 import { promptStep, requireSkillLine } from '../skills';
 import { blockName, factsText } from '../scene/geometry';
 import { parseJson } from './director';
+import { composeShotAction } from './shot';
 
 // PREVIZ — block the scene, then see it move:
 //   1. plan      (reasoner) — the set, the actors, who moves where, the cameras, the timing
@@ -160,22 +161,21 @@ export const sceneGaps = (prompt, facts) => {
   return gaps;
 };
 
-// THE PREVIZ VIDEO PROMPT: a scene's computed facts → one Seedance 2.5 prompt, written under its spec.
-// `frames` are the rendered layout frames sent with it, in shot order, as { shot, phase }; none for a
-// prompt alone. One corrective ask for anything left out, then an error naming it.
+// THE PREVIZ VIDEO PROMPT: a Scene view layout's computed facts → the brief (the scene skill) → the
+// prompt, written by the shared video writer under the model's own prompt skill, like every video
+// prompt. `frames` are the rendered layout frames sent with it, in shot order, as { shot, phase, url };
+// none for a prompt alone. One corrective ask for anything left out, then an error naming it.
 export const scenePrompt = async ({ facts, frames = [], config } = {}, ctx) => {
   const frameLine = frames.length
-    ? `\n${frames.map((f, i) => `[Image ${i + 1}] is the layout at the ${f.phase} of shot ${f.shot}`).join('; ')}. They are rendered layout frames: use them for where things stand and how each shot is framed at those moments only. Never show their flat look, and cite them by those numbers.\n`
-    : '';
-  const systemPrompt = await promptStep('previz', 'scene', { skill: await requireSkillLine('seedance25'), frameLine });
+    ? `${frames.map((f, i) => `[Image ${i + 1}] is the layout at the ${f.phase} of shot ${f.shot}`).join('; ')}. They are rendered layout frames: they give where things stand and how each shot is framed at those moments only; never show their flat look.`
+    : 'No layout frames are attached.';
+  const SLOT = '@@FACTS@@';
+  const brief = (await promptStep('scene', 'brief', { frames: frameLine, facts: SLOT })).split(SLOT).join(factsText(facts));
+  const style = await promptStep('scene', 'look', {});
+  const roster = frames.map((f, i) => `image ${i + 1}: layout frame, the ${f.phase} of shot ${f.shot}`);
   const run = async (extra) => {
-    const { content } = await ctx.client.reason({
-      prompt: (await promptStep('previz', 'scene-user', { facts: '@@FACTS@@' })).split('@@FACTS@@').join(factsText(facts)) + extra,
-      systemPrompt,
-      modelId: getModel('reasoner', config),
-      reasoningEffort: getRuntime(config).reasoningEffort,
-    });
-    return String(content || '').replace(/^```\w*\s*|\s*```$/g, '').trim();
+    const out = await composeShotAction({ text: brief + extra, references: frames.map((f) => f.url), roster, modelKey: ANIMATIC_MODEL, style, derive: false, config }, ctx);
+    return String(out.action || '').trim();
   };
   let prompt = await run('');
   let gaps = sceneGaps(prompt, facts);

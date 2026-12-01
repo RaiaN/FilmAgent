@@ -39,6 +39,7 @@ const setup = ({ moments = [QUOTES], plan = PLAN, studio = emptyStudio() } = {})
       if (route.startsWith('/api/film/library')) { lib.push(body); return { items: lib }; }
       if (route === '/api/film/preserve') return { assetId: `asset-${stamp}` };
       if (route === '/api/film/imagine') return { url: 'x', cacheUrl: 'gen.png' };
+      if (route === '/api/film/scene-frames' && body?.plan) return { url: 'plan.png', width: 1600, height: 1000 };
       if (route === '/api/film/scene-frames') return { frames: [{ camera: 'cam1', order: 1, phase: 'start', url: 'f0.png' }, { camera: 'cam1', order: 1, phase: 'end', url: 'f1.png' }] };
       throw new Error(`unexpected ${route}`);
     },
@@ -471,7 +472,7 @@ describe('previz from a scene layout', () => {
     expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE })).toEqual({ name: 'P1' });
     expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE, from: 'P1' })).toEqual({ name: 'P2' });
     const { results } = await s.tools.call('results', { project: 'film' });
-    expect(results.find((r) => r.name === 'P2')).toMatchObject({ parent: 'P1', scene: { ratio: '16:9' } });
+    expect(results.find((r) => r.name === 'P2')).toMatchObject({ parent: 'P1', type: 'plan', url: 'plan.png', scene: { ratio: '16:9' } });
     const out = await s.tools.call('previz_video', { project: 'film', plan: 'P2' });
     expect(out).toMatchObject({ scene: 'P2', frames: 2 });
     await expect(s.tools.call('save_scene', { project: 'film', scene: { elements: [] } })).rejects.toThrow(/no camera/);

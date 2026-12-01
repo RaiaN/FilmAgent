@@ -136,3 +136,66 @@ export const sceneFrames = (scene) => camerasOf(scene).flatMap((cam) => {
   const at = (phase) => Object.fromEntries(scene.elements.filter((el) => el.type === 'character').map((el) => [el.id, placeAt(scene, el, cam, phase)]));
   return (moving ? ['start', 'end'] : ['start']).map((phase) => ({ camera: cam.id, order: cam.order, phase, ...frameSvg(scene, cam, phase, at(phase)) }));
 });
+
+// THE PLAN PICTURE: the layout from above, as on the FilmJam board, framed to fit everything: set
+// pieces, people with the way they face, their moves, cameras with their view and cut order. It is the
+// plan's own picture for people to read; it is never sent to a model.
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export const planSvg = (scene) => {
+  const W = 1600; const H = 1000; const CONE = 14;
+  const els = scene.elements;
+  const pts = els.flatMap((e) => [e, ...(e.moves || []), ...(e.path || [])]);
+  const xs = pts.map((p) => p.x); const ys = pts.map((p) => p.y);
+  const cx = (Math.max(...xs) + Math.min(...xs)) / 2; const cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+  const span = Math.max(10, (Math.max(...xs) - Math.min(...xs)) * 1.35, ((Math.max(...ys) - Math.min(...ys)) * 1.35 * W) / H);
+  const k = W / span;
+  const X = (x) => W / 2 + (x - cx) * k; const Y = (y) => H / 2 - (y - cy) * k;
+  const u = 26; // px: the size icons and text keep
+  const rgb = (c) => `rgb(${(PALETTE_RGB[c] || PALETTE_RGB.grey).join(',')})`;
+  const out = [`<rect width="${W}" height="${H}" fill="#0b0c0f"/>`];
+  const step = span > 60 ? 10 : span > 24 ? 5 : 1;
+  for (let x = Math.floor((cx - span) / step) * step; x <= cx + span; x += step) out.push(`<line x1="${X(x)}" y1="0" x2="${X(x)}" y2="${H}" stroke="#22262d"/>`);
+  for (let y = Math.floor((cy - span) / step) * step; y <= cy + span; y += step) out.push(`<line x1="0" y1="${Y(y)}" x2="${W}" y2="${Y(y)}" stroke="#22262d"/>`);
+  const label = (x, y, t, fill = '#eceae6', weight = 400) => out.push(`<text x="${x}" y="${y}" font-family="Helvetica, Arial, sans-serif" font-size="${u * 0.8}" font-weight="${weight}" fill="${fill}" text-anchor="middle">${esc(t)}</text>`);
+  // set pieces and props
+  els.filter((e) => e.type === 'set' || e.type === 'prop').forEach((e) => {
+    out.push(`<g transform="translate(${X(e.x)} ${Y(e.y)}) rotate(${e.facing || 0})"><rect x="${(-e.w / 2) * k}" y="${(-e.d / 2) * k}" width="${e.w * k}" height="${e.d * k}" fill="${rgb(e.color)}" fill-opacity="0.85" stroke="#000"/></g>`);
+    label(X(e.x), Y(e.y) + u * 0.3, e.name, '#111');
+  });
+  // cameras: their view, their move, their place in the cut
+  camerasOf(scene).forEach((c) => {
+    const half = (2 * Math.atan(18 / (c.lens || 35)) / RAD) / 2;
+    const cone = (at, f, dashed) => {
+      const a = [X(at.x + Math.sin((f - half) * RAD) * CONE), Y(at.y + Math.cos((f - half) * RAD) * CONE)];
+      const b = [X(at.x + Math.sin((f + half) * RAD) * CONE), Y(at.y + Math.cos((f + half) * RAD) * CONE)];
+      out.push(`<polygon points="${X(at.x)},${Y(at.y)} ${a.join(',')} ${b.join(',')}" fill="${dashed ? 'none' : 'rgba(255,150,38,0.08)'}" stroke="rgba(255,150,38,${dashed ? 0.55 : 0.4})"${dashed ? ' stroke-dasharray="8 6"' : ''}/>`);
+    };
+    cone(c, c.facing || 0, false);
+    if (c.move === 'pan') cone(c, c.panTo ?? (c.facing || 0) + 30, true);
+    const end = pose(c, 'end');
+    if (c.move === 'track' || c.move === 'push') {
+      out.push(`<line x1="${X(c.x)}" y1="${Y(c.y)}" x2="${X(end.x)}" y2="${Y(end.y)}" stroke="#ff9626" stroke-width="3"${c.move === 'track' ? ' stroke-dasharray="10 6"' : ''}/>`);
+      if (c.move === 'track') cone(end, c.facing || 0, true);
+    }
+    out.push(`<g transform="translate(${X(c.x)} ${Y(c.y)}) rotate(${c.facing || 0})"><rect x="${-u * 0.9}" y="${-u * 0.15}" width="${u * 1.8}" height="${u * 1.2}" rx="4" fill="#d9dbe0" stroke="#000"/><polygon points="${-u * 0.55},${-u * 0.15} ${u * 0.55},${-u * 0.15} ${u * 0.32},${-u * 0.75} ${-u * 0.32},${-u * 0.75}" fill="#9da1a8"/></g>`);
+    label(X(c.x), Y(c.y) + u * 2, `${c.order}. ${c.name}`, '#eceae6', 700);
+  });
+  // people: shoulders, head and an arrow the way they face; each move a faded copy at its point
+  const figure = (e, at, facing, ghost) => {
+    const s = Math.max(k, u / 0.6); // 0.6 m across, never under u px
+    out.push(`<g transform="translate(${X(at.x)} ${Y(at.y)}) rotate(${facing}) scale(${s})" opacity="${ghost ? 0.45 : 1}"><ellipse cx="0" cy="0.04" rx="0.3" ry="0.14" fill="${rgb(e.color)}" stroke="#000" stroke-width="${1 / s}"/><circle cx="0" cy="-0.01" r="0.12" fill="${rgb(e.color)}" stroke="#000" stroke-width="${1 / s}"/><polygon points="0,-0.62 -0.15,-0.34 0.15,-0.34" fill="${rgb(e.color)}" stroke="#000" stroke-width="${1 / s}"/></g>`);
+    return s;
+  };
+  els.filter((e) => e.type === 'character').forEach((e) => {
+    const path = [{ x: e.x, y: e.y }, ...(e.moves || [])];
+    if (path.length > 1) out.push(`<polyline points="${path.map((p) => `${X(p.x)},${Y(p.y)}`).join(' ')}" fill="none" stroke="${rgb(e.color)}" stroke-width="3" stroke-dasharray="10 7"/>`);
+    (e.moves || []).forEach((m, i) => {
+      const from = path[i];
+      const s = figure(e, m, ((Math.atan2(m.x - from.x, m.y - from.y) / RAD) + 360) % 360, true);
+      label(X(m.x), Y(m.y) - s * 0.75, String(i + 1), rgb(e.color), 700);
+    });
+    const s = figure(e, e, e.facing || 0, false);
+    label(X(e.x), Y(e.y) + s * 0.5 + u, e.name);
+  });
+  return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${out.join('')}</svg>`, width: W, height: H };
+};

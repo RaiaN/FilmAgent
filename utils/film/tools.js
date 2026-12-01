@@ -739,7 +739,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       if (dryRun) return { prompt, frames: frames.map((f) => f.url) };
       if (!holder) {
         const cams = camerasOf(scene);
-        const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || label || 'Scene', scene, tags: ['previz'], text: `${scene.title || 'Scene'}: ${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ')}; ${cams.length} camera${cams.length > 1 ? 's' : ''}` });
+        const pic = await api.post('/api/film/scene-frames', { scene, plan: true });
+        const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || label || 'Scene', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], text: `${scene.title || 'Scene'}: ${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ')}; ${cams.length} camera${cams.length > 1 ? 's' : ''}` });
         holder = { id: made.vid, name: made.name };
       }
       const seconds = clampShotSeconds(ANIMATIC_MODEL, camerasOf(scene).reduce((n, c) => n + c.seconds, 0));
@@ -757,7 +758,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const { studio: s } = await load(project);
       const parent = from ? find(s, from).v : null;
       const cams = camerasOf(scene);
-      const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || 'Scene', scene, tags: ['previz'], ...(parent ? { parent: parent.id } : {}), text: `${scene.title || 'Scene'}: ${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ') || 'nobody'}; ${cams.length} camera${cams.length > 1 ? 's' : ''}` });
+      const pic = await api.post('/api/film/scene-frames', { scene, plan: true });
+      const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || 'Scene', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], ...(parent ? { parent: parent.id } : {}), text: `${scene.title || 'Scene'}: ${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ') || 'nobody'}; ${cams.length} camera${cams.length > 1 ? 's' : ''}` });
       return { name: made.name };
     },
 

@@ -55,7 +55,9 @@ To go from an idea to a film laid out: `write_screenplay`, then `shot_list`, the
 They answer different questions, so choose by what the director asks.
 
 - `storyboard` shows what the film looks like, panel by panel: one sheet from a script, with each panel's motion prompt coming back too. Pass `panels` only if they named a number. It selects from the script's own words, so a script too short for that many moments comes back as a failure: tell them.
-- Previz shows where everyone stands and moves, in two steps. `previz_plan` plans the blocking and keeps it as P1: tell the director the plan in a few lines before drawing it, and plan again with their note if they change it. `previz_schematic` draws a plan as a top-down schematic; if it fails or is cut off, draw the same plan again, never plan again. Correct the drawing with `edit_image`. `previz_animatic` then moves it as a draft with no sound.
+- Previz shows where everyone stands and moves. The director lays it out themselves in the Scene view: when they ask for previz, call `open_scene` and tell them in a line to place people, cameras and objects there and press Render previz. Don't plan, draw or describe a layout for them.
+- Render previz comes as "Render the previz of @P3": call `previz_video` with that plan as `plan`, and `frames: false` only if the message says without layout frames. Then `wait` for the take and say what it shows. Don't change the layout or write the prompt yourself: the tool writes it from the layout.
+- `previz_plan`, `previz_schematic` and `previz_animatic` plan and draw blocking from words. Use them only when the director asks for a plan from words instead of laying it out.
 - To film the real scene from an animatic: `previz_shot_prompt` writes the prompt, then `generate_video` with that animatic as `video_refs` and the cast as `refs`. The prompt already cites the animatic by name; cite the people by name too.
 
 ## The Library

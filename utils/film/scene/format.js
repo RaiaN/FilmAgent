@@ -1,0 +1,105 @@
+// THE SCENE: a top-down layout of one scene, in metres on the ground (z = 0). It is data, not a
+// drawing: every element has a type, a name, a colour from a fixed palette, a position and a facing,
+// so the geometry is computed exactly instead of read from a picture.
+//
+// Axes: x runs to the right of the plan, y runs away from the bottom of the plan (north). Facing is in
+// degrees, 0 = facing +y (north), 90 = facing +x (east), measured clockwise as on a compass.
+
+export const PALETTE = ['red', 'blue', 'green', 'yellow', 'magenta', 'cyan', 'orange', 'purple', 'white', 'grey'];
+export const PALETTE_RGB = {
+  red: [210, 48, 48], blue: [44, 96, 214], green: [46, 160, 72], yellow: [232, 196, 40], magenta: [206, 52, 170],
+  cyan: [40, 186, 206], orange: [232, 124, 36], purple: [124, 70, 196], white: [232, 232, 228], grey: [150, 150, 150],
+};
+
+export const TYPES = ['character', 'camera', 'set', 'prop', 'light', 'note'];
+export const MOVES = ['static', 'push', 'pan', 'track'];
+export const RATIOS = ['16:9', '21:9'];
+
+// Footprint w (along x when facing 0) × d (along y) × height h, in metres.
+export const PRESETS = {
+  car: { w: 1.8, d: 4.5, h: 1.45 },
+  table: { w: 1.6, d: 0.9, h: 0.75 },
+  chair: { w: 0.5, d: 0.5, h: 0.9 },
+  door: { w: 0.9, d: 0.1, h: 2.1 },
+  wall: { w: 4, d: 0.2, h: 2.6 },
+  window: { w: 1.4, d: 0.12, h: 1.3, z: 0.9 },
+  building: { w: 8, d: 8, h: 7 },
+  tree: { w: 1.2, d: 1.2, h: 5 },
+  box: { w: 1, d: 1, h: 1 },
+};
+export const CHARACTER = { radius: 0.25, height: 1.72, head: 0.12 };
+export const CAMERA_DEFAULTS = { height: 1.5, lens: 35, move: 'static', seconds: 5 };
+
+const num = (v) => typeof v === 'number' && Number.isFinite(v);
+
+// The footprint and height an element stands on: its own w/d/h, else its preset's.
+export const sizeOf = (el) => {
+  const p = PRESETS[el.preset] || {};
+  return { w: num(el.w) ? el.w : p.w, d: num(el.d) ? el.d : p.d, h: num(el.h) ? el.h : p.h, z: num(el.z) ? el.z : p.z || 0 };
+};
+
+// Every problem with a scene, as plain sentences; an empty list is a valid scene.
+export const sceneProblems = (scene) => {
+  const out = [];
+  if (!scene || typeof scene !== 'object') return ['The scene is not an object.'];
+  if (scene.ratio !== undefined && !RATIOS.includes(scene.ratio)) out.push(`ratio must be one of ${RATIOS.join(', ')}.`);
+  const els = Array.isArray(scene.elements) ? scene.elements : null;
+  if (!els) return [...out, 'The scene has no elements list.'];
+  const ids = new Set();
+  els.forEach((el, i) => {
+    const tag = `${el?.name || el?.id || `element ${i + 1}`}`;
+    if (!el?.id) out.push(`${tag}: no id.`);
+    else if (ids.has(el.id)) out.push(`${tag}: id ${el.id} is used twice.`);
+    else ids.add(el.id);
+    if (!TYPES.includes(el?.type)) { out.push(`${tag}: type must be one of ${TYPES.join(', ')}.`); return; }
+    if (!String(el.name || '').trim()) out.push(`${tag}: no name.`);
+    if (el.color !== undefined && !PALETTE.includes(el.color)) out.push(`${tag}: colour ${el.color} is not in the palette (${PALETTE.join(', ')}).`);
+    if (!num(el.x) || !num(el.y)) out.push(`${tag}: x and y must be numbers in metres.`);
+    if (el.facing !== undefined && !num(el.facing)) out.push(`${tag}: facing must be degrees.`);
+    if (el.type === 'set' || el.type === 'prop') {
+      const s = sizeOf(el);
+      if (el.preset !== undefined && !PRESETS[el.preset]) out.push(`${tag}: preset ${el.preset} is not one of ${Object.keys(PRESETS).join(', ')}.`);
+      if (!num(s.w) || !num(s.d) || !num(s.h)) out.push(`${tag}: needs a preset or w, d and h.`);
+    }
+    if (el.type === 'character' && el.moves !== undefined) {
+      if (!Array.isArray(el.moves)) out.push(`${tag}: moves must be a list.`);
+      else el.moves.forEach((m, k) => {
+        if (!num(m?.step) || !num(m?.x) || !num(m?.y)) out.push(`${tag}: move ${k + 1} needs step, x and y.`);
+        if (!String(m?.action || '').trim()) out.push(`${tag}: move ${k + 1} says no action.`);
+      });
+    }
+    if (el.type === 'camera') {
+      if (el.lens !== undefined && !(num(el.lens) && el.lens >= 8 && el.lens <= 800)) out.push(`${tag}: lens must be 8–800 mm.`);
+      if (el.height !== undefined && !(num(el.height) && el.height > 0)) out.push(`${tag}: height must be above the ground.`);
+      if (el.move !== undefined && !MOVES.includes(el.move)) out.push(`${tag}: move must be one of ${MOVES.join(', ')}.`);
+      if (el.move === 'track' && !(Array.isArray(el.path) && el.path.length >= 1 && el.path.every((p) => num(p?.x) && num(p?.y)))) out.push(`${tag}: a track needs a path of points.`);
+      if (el.seconds !== undefined && !(num(el.seconds) && el.seconds >= 2 && el.seconds <= 30)) out.push(`${tag}: seconds must be 2–30.`);
+      if (!num(el.order)) out.push(`${tag}: needs order, its place in the cut.`);
+    }
+  });
+  const cams = els.filter((e) => e.type === 'camera');
+  if (!cams.length) out.push('The scene has no camera.');
+  const orders = cams.map((c) => c.order);
+  if (new Set(orders).size !== orders.length) out.push('Two cameras share a place in the cut (order).');
+  const total = cams.reduce((n, c) => n + (num(c.seconds) ? c.seconds : CAMERA_DEFAULTS.seconds), 0);
+  if (total > 30) out.push(`The cameras run ${total} s together; a take is at most 30 s.`);
+  return out;
+};
+
+// A scene with every default filled in, or an error naming what is wrong.
+export const normalizeScene = (scene) => {
+  const problems = sceneProblems(scene);
+  if (problems.length) throw new Error(`The scene is not valid: ${problems.join(' ')}`);
+  let next = 0;
+  const colour = (el) => el.color || (el.type === 'character' ? PALETTE[next++ % PALETTE.length] : 'grey');
+  const elements = scene.elements.map((el) => {
+    const base = { ...el, facing: el.facing || 0, color: colour(el) };
+    if (el.type === 'camera') return { ...CAMERA_DEFAULTS, ...base };
+    if (el.type === 'set' || el.type === 'prop') return { ...base, ...sizeOf(el) };
+    if (el.type === 'character') return { ...base, moves: [...(el.moves || [])].sort((a, b) => a.step - b.step) };
+    return base;
+  });
+  return { ratio: scene.ratio || '16:9', title: scene.title || '', elements };
+};
+
+export const camerasOf = (scene) => scene.elements.filter((e) => e.type === 'camera').sort((a, b) => a.order - b.order);

@@ -39,6 +39,7 @@ const setup = ({ moments = [QUOTES], plan = PLAN, studio = emptyStudio() } = {})
       if (route.startsWith('/api/film/library')) { lib.push(body); return { items: lib }; }
       if (route === '/api/film/preserve') return { assetId: `asset-${stamp}` };
       if (route === '/api/film/imagine') return { url: 'x', cacheUrl: 'gen.png' };
+      if (route === '/api/film/scene-frames') return { frames: [{ camera: 'cam1', order: 1, phase: 'start', url: 'f0.png' }, { camera: 'cam1', order: 1, phase: 'end', url: 'f1.png' }] };
       throw new Error(`unexpected ${route}`);
     },
   };
@@ -506,5 +507,51 @@ describe('script to film', () => {
     const out = await s.tools.call('merge_film', { project: 'film', name: 'F', studio: { ...emptyStudio(), script: 'typed in the tab' } });
     expect(s.film().script).toBe('typed in the tab');
     expect(out.names).toEqual({});
+  });
+});
+
+describe('previz from a scene layout', () => {
+  const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
+  const FULL = 'Shot 1 (8 s): the red figure walks from left of frame to the blue car at right; the green tree and the white building stand behind. Silent grey blockout.';
+  test('the scene is kept as a plan, and the draft goes out silent at 480p with its frames in shot order', async () => {
+    const s = setup();
+    s.client.reason.mockImplementation(async () => ({ content: FULL }));
+    const out = await s.tools.call('previz_video', { project: 'film', scene: SCENE });
+    expect(out).toMatchObject({ name: 'T1', status: 'running', scene: 'P1', frames: 2 });
+    const req = s.seen.startVideo[0];
+    expect(JSON.stringify(req)).toMatch(/480p/);
+    expect(req.generateAudio).toBe(false);
+    expect(JSON.stringify(req.content)).toMatch(/f0\.png[\s\S]*f1\.png/);
+    expect((await s.tools.call('read_result', { project: 'film', name: 'T1' })).parent).toBe('P1');
+  });
+  test('a prompt that leaves out a subject gets one more ask, then nothing renders', async () => {
+    const s = setup();
+    s.client.reason.mockImplementation(async () => ({ content: 'Shot 1 (8 s): the red figure walks; the green tree and the white building behind.' }));
+    await expect(s.tools.call('previz_video', { project: 'film', scene: SCENE })).rejects.toThrow(/left out the blue car/);
+    expect(s.client.reason).toHaveBeenCalledTimes(2);
+    expect(s.seen.startVideo).toHaveLength(0);
+  });
+  test('the Scene workbench keeps each layout as a plan, a changed one hanging from the one before', async () => {
+    const s = setup();
+    s.client.reason.mockImplementation(async () => ({ content: FULL }));
+    expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE })).toEqual({ name: 'P1' });
+    expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE, from: 'P1' })).toEqual({ name: 'P2' });
+    const { results } = await s.tools.call('results', { project: 'film' });
+    expect(results.find((r) => r.name === 'P2')).toMatchObject({ parent: 'P1', scene: { ratio: '16:9' } });
+    const out = await s.tools.call('previz_video', { project: 'film', plan: 'P2' });
+    expect(out).toMatchObject({ scene: 'P2', frames: 2 });
+    await expect(s.tools.call('save_scene', { project: 'film', scene: { elements: [] } })).rejects.toThrow(/no camera/);
+  });
+  test('a prompt without its shot heading gets one more ask', async () => {
+    const s = setup();
+    s.client.reason.mockImplementationOnce(async () => ({ content: FULL.replace('(8 s)', '(S 8)') })).mockImplementation(async () => ({ content: FULL }));
+    await s.tools.call('previz_video', { project: 'film', scene: SCENE });
+    expect(s.client.reason).toHaveBeenCalledTimes(2);
+    expect(s.client.reason.mock.calls[1][0].prompt).toMatch(/the heading "Shot 1 \(8 s\)"/);
+  });
+  test('a bad scene is refused before anything runs', async () => {
+    const s = setup();
+    await expect(s.tools.call('previz_video', { project: 'film', scene: { elements: [] } })).rejects.toThrow(/no camera/);
+    expect(s.client.reason).not.toHaveBeenCalled();
   });
 });

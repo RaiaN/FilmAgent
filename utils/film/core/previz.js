@@ -1,5 +1,6 @@
 import { getModel, getRuntime, keyframeImageSize, defaultImageModelKey, imageModelKeyOf, maxShotSeconds } from '../suiteConfig';
-import { promptStep } from '../skills';
+import { promptStep, requireSkillLine } from '../skills';
+import { blockName, factsText } from '../scene/geometry';
 import { parseJson } from './director';
 
 // PREVIZ — block the scene, then see it move:
@@ -136,4 +137,53 @@ export const previzCutPrompt = async ({ videoUrl = '', plan, config } = {}, ctx)
   const text = String((parseJson(content) || {}).prompt || '').trim();
   if (!text) throw new Error('The animatic description came back empty — try again.');
   return [await promptStep('previz', 'cut-ref'), text].join('\n');
+};
+
+// What a scene's prompt must carry, checked in code: every shot in order, every subject in frame by
+// its colour name, and every move by its mover's colour and its own first word ("walks").
+export const sceneGaps = (prompt, facts) => {
+  const text = String(prompt || '').toLowerCase();
+  const gaps = [];
+  let at = 0;
+  facts.forEach((shot, i) => {
+    const head = `shot ${i + 1} (${shot.camera.seconds} s)`;
+    const mark = text.indexOf(head, at);
+    if (mark < 0) { gaps.push(`the heading "Shot ${i + 1} (${shot.camera.seconds} s)", in its place in the cut`); return; }
+    at = mark;
+  });
+  const seenNames = new Set(facts.flatMap((shot) => [...shot.start, ...shot.end].map((x) => blockName(x))));
+  seenNames.forEach((name) => { if (!text.includes(name.replace(/^the /, ''))) gaps.push(name); });
+  facts.forEach((shot) => shot.moves.forEach((m) => {
+    const verb = String(m.action).trim().split(/\s+/)[0].toLowerCase();
+    if (!text.includes(m.color) || !text.includes(verb)) gaps.push(`${blockName({ ...m, type: 'character' })} ${m.action}`);
+  }));
+  return gaps;
+};
+
+// THE PREVIZ VIDEO PROMPT: a scene's computed facts → one Seedance 2.5 prompt, written under its spec.
+// `frames` are the rendered layout frames sent with it, in shot order, as { shot, phase }; none for a
+// prompt alone. One corrective ask for anything left out, then an error naming it.
+export const scenePrompt = async ({ facts, frames = [], config } = {}, ctx) => {
+  const frameLine = frames.length
+    ? `\n${frames.map((f, i) => `[Image ${i + 1}] is the layout at the ${f.phase} of shot ${f.shot}`).join('; ')}. They are rendered layout frames: use them for where things stand and how each shot is framed at those moments only. Never show their flat look, and cite them by those numbers.\n`
+    : '';
+  const systemPrompt = await promptStep('previz', 'scene', { skill: await requireSkillLine('seedance25'), frameLine });
+  const run = async (extra) => {
+    const { content } = await ctx.client.reason({
+      prompt: (await promptStep('previz', 'scene-user', { facts: '@@FACTS@@' })).split('@@FACTS@@').join(factsText(facts)) + extra,
+      systemPrompt,
+      modelId: getModel('reasoner', config),
+      reasoningEffort: getRuntime(config).reasoningEffort,
+    });
+    return String(content || '').replace(/^```\w*\s*|\s*```$/g, '').trim();
+  };
+  let prompt = await run('');
+  let gaps = sceneGaps(prompt, facts);
+  if (!prompt || gaps.length) {
+    prompt = await run(`\n\nYour last prompt left out: ${gaps.join('; ') || 'everything'}. Every one of them must appear.`);
+    gaps = sceneGaps(prompt, facts);
+  }
+  if (!prompt) throw new Error('The previz prompt came back empty.');
+  if (gaps.length) throw new Error(`The previz prompt left out ${gaps.join('; ')}. Nothing was rendered.`);
+  return prompt;
 };

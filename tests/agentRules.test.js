@@ -10,17 +10,23 @@ describe('a run', () => {
   test('after two failed renders no render starts, and the rest still works', () => {
     const r = createRunRules(limits);
     expect(r.before('generate_video')).toBe('');
-    r.after({ name: 'T1', status: 'failed' });
+    r.after('generate_video', { name: 'T1', status: 'failed' });
     expect(r.before('edit_video')).toBe('');
-    r.after({ results: [{ name: 'T1', status: 'failed' }, { name: 'T2', status: 'failed' }] });
+    r.after('wait', { results: [{ name: 'T1', status: 'failed' }, { name: 'T2', status: 'failed' }] });
     expect(r.before('generate_video')).toContain('2 renders failed in this run (T1, T2)');
     expect(r.before('finish')).toContain('Start no more work');
     expect(r.before('look')).toBe('');
   });
   test('a render that finishes does not count', () => {
     const r = createRunRules(limits);
-    r.after({ results: [{ name: 'T1', status: 'done' }, { name: 'T2', status: 'running' }] });
+    r.after('wait', { results: [{ name: 'T1', status: 'done' }, { name: 'T2', status: 'running' }] });
     expect(r.stats().failed).toEqual([]);
+  });
+  test('renders that failed before this run, read in the film, do not count', () => {
+    const r = createRunRules(limits);
+    r.after('list_project', { results: [{ name: 'R7', status: 'failed' }, { name: 'R9', status: 'failed' }] });
+    expect(r.stats().failed).toEqual([]);
+    expect(r.before('previz_video')).toBe('');
   });
   test('the same refusal twice closes that tool, and only that tool', () => {
     const r = createRunRules({ ...limits, errors: 9 });

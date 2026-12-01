@@ -10,6 +10,7 @@ import { Preview } from './Preview';
 import { Library } from './Library';
 import { EditImage } from './EditImage';
 import { EditVideo } from './EditVideo';
+import { SceneBoard } from './SceneBoard';
 
 // FILMAGENT: the session on the left drives everything; the right only shows the film and organises
 // it. The film is the project open in the app, the same one Studio shows, and a new project starts
@@ -26,7 +27,7 @@ const tool = (name, args) => postJson('/api/film/tools', { tool: name, args });
 const SESSION_POLL_MS = 700;
 const FILM_POLL_MS = 1500;
 const SESSION_WIDTH = 460;
-const VIEWS = [['preview', 'Preview'], ['generations', 'Generations'], ['library', 'Library']];
+const VIEWS = [['preview', 'Preview'], ['generations', 'Generations'], ['library', 'Library'], ['scene', 'Scene']];
 
 // The film's title, click to rename, and the same project menu Studio has.
 const Head = ({ project }) => {
@@ -110,6 +111,8 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
         setBusy(out.busy);
         setCommands(out.commands || []);
         if (out.events.length) {
+          // The agent or /previz opened the Scene view; one asked before this tab caught up stays put.
+          if (seen.current.after > 0 && out.events.some((e) => e.type === 'open_view' && e.view === 'scene')) setView('scene');
           seen.current.after = out.events[out.events.length - 1].n + 1;
           setEvents((x) => [...x, ...out.events]);
         }
@@ -214,6 +217,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
             {!workbench && view === 'preview' && <Preview results={results} onLabel={onLabel} onEdit={(name) => say(`/edit @${name}`)} focus={focus} loading={!!id && !loaded} />}
             {!workbench && view === 'generations' && <GenerationsView s={studio} archive={archive} cancel={cancel} open={(ref, vid) => { const r = results.find((x) => x.id === vid); if (r) show(r.name); }} />}
             {!workbench && view === 'library' && <Library project={id} version={results.length} onDelete={deleteAsset} />}
+            {!workbench && view === 'scene' && <SceneBoard key={id || 'none'} project={id} plans={results.filter((r) => r.scene)} say={say} tool={tool} />}
           </div>
         </div>
       </div>

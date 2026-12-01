@@ -4,7 +4,7 @@
 
 export const RUN_LIMITS = { calls: 60, failedRenders: 2, errors: 6, hardStopAfter: 5 };
 
-export const RENDERS = ['generate_image', 'edit_image', 'cast', 'variations', 'scene_views', 'storyboard', 'previz_schematic', 'generate_video', 'edit_video', 'previz_animatic', 'finish'];
+export const RENDERS = ['generate_image', 'edit_image', 'cast', 'variations', 'scene_views', 'storyboard', 'previz_schematic', 'previz_video', 'generate_video', 'edit_video', 'previz_animatic', 'finish'];
 const BATCH_MS = 5000;
 const REPORT = 'Start no more work. Tell the director plainly what is done, what is not and why.';
 
@@ -34,7 +34,9 @@ export const createRunRules = (limits = RUN_LIMITS) => {
       if (RENDERS.includes(tool) && failed.size >= limits.failedRenders) return `${failed.size} renders failed in this run (${[...failed].join(', ')}). ${REPORT}`;
       return '';
     },
-    after: (out) => namesFailed(out).forEach((n) => failed.add(n)),
+    // Only what this run rendered counts: a render's own answer, or wait on it. Reading the film
+    // lists renders that failed before this run, and those say nothing about it.
+    after: (tool, out) => { if (RENDERS.includes(tool) || tool === 'wait') namesFailed(out).forEach((n) => failed.add(n)); },
     // The same refusal twice means nothing changed for it to work: that tool closes for the run.
     // The call limit still bounds a connection that stays down.
     error: (tool, message, params) => {

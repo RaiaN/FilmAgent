@@ -2,6 +2,7 @@
 // Pi expects, so the session can list them and any Pi harness can load them.
 
 export const FILM_COMMANDS = [
+  { name: 'previz', description: 'Open the Scene view and lay out a scene from above' },
   { name: 'edit', description: 'Mark a picture or a video and say what changes' },
   { name: 'reset', description: 'Start the session over. The film stays as it is' },
 ];
@@ -45,11 +46,12 @@ export const resultToEdit = (results, word) => {
 };
 
 // `tools` are the agent's film tools, each { name, description, parameters }. `execute(tool, params)`
-// runs one and answers with Pi's tool result content. `openEdit(word, words)` opens the Edit workbench:
+// runs one and answers with Pi's tool result content. `openScene()` switches the right side to the Scene
+// view. `openEdit(word, words)` opens the Edit workbench:
 // for a picture it resolves with { name, mention, words, marked }, for a video with { kind: 'video',
 // name, mention, marks, map }, or with { cancelled: true }. `cancelWork`
 // lets go of whatever waits on the director, and `onReset` hears that a new session has begun.
-export const filmAgentExtension = ({ tools, execute, openEdit, onError, cancelWork = () => {}, onReset = () => {} }) => (pi) => {
+export const filmAgentExtension = ({ tools, execute, openEdit, onError, openScene = () => {}, cancelWork = () => {}, onReset = () => {} }) => (pi) => {
   tools.forEach((t) => pi.registerTool({
     name: t.name,
     label: t.name,
@@ -63,6 +65,17 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, cancelWo
     description: "Open the Edit workbench on a picture or a video, so the director can mark what changes and say what it becomes. Waits for them. A picture answers with their words and any marks picture: then call edit_image. A video answers with a region map and a note per colour: then write_prompt for video_edit and edit_video. Use it when words can't show where.",
     parameters: { type: 'object', properties: { source: { type: 'string', description: 'The picture or video, e.g. R1, T3 or @Morwen.' }, words: { type: 'string', description: 'What they have said so far, unchanged.' } }, required: ['source'] },
     execute: async (id, params) => ({ content: [{ type: 'text', text: JSON.stringify(await openEdit(params.source, params.words || '')) }], details: undefined }),
+  });
+  pi.registerTool({
+    name: 'open_scene',
+    label: 'open_scene',
+    description: "Open the Scene view for the director to lay out a scene from above: who stands where, how they move, the cameras. It opens empty unless they have a layout in progress. Use it when they ask for previz. It returns at once; when they press Render previz you get \"Render the previz of @P3\".",
+    parameters: { type: 'object', properties: {} },
+    execute: async () => { openScene(); return { content: [{ type: 'text', text: 'The Scene view is open. The director lays the scene out there; tell them to press Render previz when it is ready.' }], details: undefined }; },
+  });
+  pi.registerCommand('previz', {
+    description: describe('previz'),
+    handler: async () => { openScene(); },
   });
   pi.registerCommand('edit', {
     description: describe('edit'),

@@ -1,0 +1,32 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="base.css"><style>
+.legend{display:flex;gap:34px;margin:16px 0 22px;font-size:15px}.legend span{display:flex;align-items:center;gap:9px}
+.legend u{width:24px;height:14px;border:2px solid;border-radius:2px;display:block}
+.band{background:var(--band);border-radius:4px;padding:14px 26px 22px;margin-top:22px}
+.band>p{font-size:16px;letter-spacing:2.2px;margin-bottom:12px;color:var(--text)}.band>p b{color:var(--ink);font-size:18px}
+.row{display:flex;gap:26px;align-items:stretch}
+.ar{flex:0 0 0;align-self:center;position:relative}.ar:after{content:'▶';position:absolute;left:-22px;top:-10px;color:#b9b5aa;font-size:15px}
+.down{text-align:center;color:#b9b5aa;font-size:15px;line-height:1;margin:9px 0;letter-spacing:1px}
+.down span{color:var(--muted);font-size:14px;margin-left:10px}
+.sp{flex:0 0 372px}.board{background:var(--card);border:1px solid #dedbd2;padding:10px 26px 30px}
+</style></head><body><div class="wrap">
+<h1>FilmAgent Pipeline</h1>
+<div class="legend"><span><u style="border-color:var(--blue);background:var(--blueb)"></u>planner call</span><span><u style="border-color:var(--amber);background:var(--amberb)"></u>image or video generation</span><span><u style="border-color:var(--green);background:var(--greenb)"></u>edit</span><span><u style="border-color:var(--line);background:#efece5"></u>no model</span></div>
+<div class="board">
+<div class="band"><p>1 · <b>FILMAGENT</b> — ONE SESSION DRIVES THE FILM</p>
+  <div class="row"><div class="box w" style="flex:0 0 372px"><b>Director</b>plain words · @R1 · @T3 · @Name</div><div class="ar"></div><div class="box b"><b>Agent harness</b>Pi agent loop · goal → steps · no fixed pipeline</div><div class="ar" style="transform:scaleX(-1)"></div><div class="box d" style="flex:0 0 372px"><b>Skills</b>agent method · model specs · tool prompts</div></div>
+  <div class="down">▼<span>one film tool per step · 32 tools</span></div>
+  <div class="row"><div class="box b"><b>Write</b>screenplay · shot list<i>scenes, shots, who and where</i></div><div class="box a"><b>Draw</b>cast · variations · storyboard<i>Seedream · plates reused by name</i></div><div class="box b"><b>Block</b>previz plan → schematic<i>→ animatic</i></div><div class="box a"><b>Shoot</b>Seedance 2.5 · up to 30 s<i>480p draft → 1080p final</i></div><div class="box g"><b>Edit</b>picture or take, from a note<i>framing and timing stay</i></div></div>
+  <div class="down">▼</div>
+  <div class="row"><div class="box" style="flex:0 0 372px"><b>Run rules</b>60 calls · prompt gate · no silent retry</div><div class="ar" style="transform:scaleX(-1)"></div><div class="box b"><b>Look</b>frames of every result go back to the planner, checked against the ask</div><div class="ar"></div><div class="box" style="flex:0 0 372px"><b>Report</b>done · not done · why · by name</div></div>
+  <div class="down">▼</div>
+  <div class="row"><div class="sp"></div><div class="box"><b>Results</b>R1… pictures · T1… takes · the prompt sent is saved on each</div><div class="sp"></div></div>
+  <div class="row" style="margin-top:14px"><div class="sp"></div><div class="box"><b>Preview · Generations · Library</b>the right side only views: sort · filter · tag · the director picks ★</div><div class="sp"></div></div>
+</div>
+<div class="down" style="margin:12px 0 -10px">▼</div>
+<div class="band"><p>2 · <b>CLOUD PROJECT</b> — ONE FILM, THREE SURFACES</p>
+  <div class="row"><div class="box w"><b>Film</b>script · scenes · shots · Cast &amp; World plates · takes · stored in the TOS bucket</div></div></div>
+<div class="band"><p>3 · <b>STUDIO</b> — THE SAME FILM, STAGE BY STAGE</p>
+  <div class="row"><div class="box b"><b>Script</b>screenplay · shot list<i>the director's words kept</i></div><div class="ar"></div><div class="box a"><b>Cast &amp; World</b>plates · variations<i>Seedream</i></div><div class="ar"></div><div class="box a"><b>Scenes</b>shots · takes<i>Seedance 2.5 · draft → final</i></div><div class="ar"></div><div class="box"><b>Cut</b>picked takes in film order<i>assembled on the server</i></div></div></div>
+<div class="band"><p>4 · <b>CANVAS</b> — ONE TASK AT A TIME, CARD BY CARD</p>
+  <div class="row"><div class="box a"><b>Shot card</b>prompt · references · keyframes<i>Draft 480p · Final</i></div><div class="box b"><b>Storyboard</b>one row per shot<i>start and end stills</i></div><div class="box b"><b>Previz</b>blocking schematic<i>animatic</i></div><div class="box g"><b>Edit card</b>keep the shot<i>change what you name</i></div><div class="box a"><b>Audio</b>Seed Audio 1.0<i>ambience · voice · effects</i></div><div class="box"><b>Final Cut</b>Take Library → timeline<i>stitched on the server</i></div></div></div>
+</div></div></body></html>

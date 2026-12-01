@@ -2,7 +2,7 @@
 // Pi expects, so the session can list them and any Pi harness can load them.
 
 export const FILM_COMMANDS = [
-  { name: 'previz', description: 'Open the Scene view; /previz @P1 renders that layout' },
+  { name: 'previz', description: 'Open FilmJam; /previz @P1 renders that layout' },
   { name: 'edit', description: 'Mark a picture or a video and say what changes' },
   { name: 'reset', description: 'Start the session over. The film stays as it is' },
 ];
@@ -69,11 +69,11 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, openScen
   pi.registerTool({
     name: 'open_scene',
     label: 'open_scene',
-    description: "Open the Scene view for the director to lay out a scene from above: who stands where, how they move, the cameras. It opens empty unless they have a layout in progress. Use it when they ask for previz. It returns at once; when they press Render previz the take starts by itself and you are told its name.",
+    description: "Open FilmJam for the director to lay out a scene from above: who stands where, how they move, the cameras. It opens empty unless they have a layout in progress. Use it when they ask for previz. It returns at once; when they press Render previz the take starts by itself and you are told its name.",
     parameters: { type: 'object', properties: {} },
-    execute: async () => { openScene(); return { content: [{ type: 'text', text: 'The Scene view is open. The director lays the scene out there; tell them to press Render previz when it is ready.' }], details: undefined }; },
+    execute: async () => { openScene(); return { content: [{ type: 'text', text: 'FilmJam is open. The director lays the scene out there; tell them to press Render previz when it is ready.' }], details: undefined }; },
   });
-  // /previz opens the Scene view. /previz @P1 renders that layout: the harness starts it, so no model
+  // /previz opens FilmJam. /previz @P1 renders that layout: the harness starts it, so no model
   // decides how, and the agent is handed the take to wait for and describe.
   pi.registerCommand('previz', {
     description: describe('previz'),

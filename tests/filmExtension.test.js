@@ -52,7 +52,7 @@ describe('the extension', () => {
     await pi.commands.reset.handler('', { abort: mark('abort'), waitForIdle: mark('idle'), newSession: mark('new') });
     expect(order).toEqual(['cancel', 'abort', 'idle', 'new', 'reset']);
   });
-  test('/previz and the agent open the Scene view, and nothing waits on it', async () => {
+  test('/previz and the agent open FilmJam, and nothing waits on it', async () => {
     const pi = fakePi();
     const openScene = jest.fn();
     filmAgentExtension({ tools: [], execute: async () => [], openEdit: async () => ({}), onError: () => {}, openScene })(pi);

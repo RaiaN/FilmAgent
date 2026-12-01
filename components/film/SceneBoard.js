@@ -4,7 +4,7 @@ import { C, MONO } from '../studio/ui';
 import { PALETTE, PALETTE_RGB, PRESETS, sceneProblems, normalizeScene } from '../../utils/film/scene/format';
 import { hfovOf, lensWords } from '../../utils/film/scene/geometry';
 
-// THE SCENE WORKBENCH: a top-down layout of one scene in metres. Place characters, cameras and set
+// FILMJAM: a top-down layout of one scene in metres. Place characters, cameras and set
 // pieces, give each a colour, drag to move, drag the handle to turn, click out a character's moves and
 // a camera's track. The layout is data: Preview frames draws what each camera sees, Write prompt shows
 // the prompt the layout makes, and Render previz keeps the layout as a plan and asks the session to
@@ -171,7 +171,7 @@ export const SceneBoard = ({ project, plans = [], say, tool }) => {
     // the prompt shown under Write prompt is for this very layout (any change clears it): it renders as read
     const out = await tool('previz_video', { project, plan: name, frames: withFrames, ...(prompt ? { prompt } : {}) });
     Message.success(`${out.name} is rendering from ${name}.`);
-    await say(`@${out.name} is the previz of @${name}${withFrames ? ', with its layout frames' : ', from the prompt only'}, started from the Scene view. Wait for it, look at it, and tell me in a few lines whether people and cameras are where the layout puts them.`);
+    await say(`@${out.name} is the previz of @${name}${withFrames ? ', with its layout frames' : ', from the prompt only'}, started from FilmJam. Wait for it, look at it, and tell me in a few lines whether people and cameras are where the layout puts them.`);
   });
   const openPlan = (name) => {
     const p = plans.find((x) => x.name === name);

@@ -27,7 +27,7 @@ const tool = (name, args) => postJson('/api/film/tools', { tool: name, args });
 const SESSION_POLL_MS = 700;
 const FILM_POLL_MS = 1500;
 const SESSION_WIDTH = 460;
-const VIEWS = [['preview', 'Preview'], ['generations', 'Generations'], ['library', 'Library'], ['scene', 'Scene']];
+const VIEWS = [['preview', 'Preview'], ['generations', 'Generations'], ['library', 'Library'], ['scene', 'FilmJam']];
 
 // The film's title, click to rename, and the same project menu Studio has.
 const Head = ({ project }) => {
@@ -111,7 +111,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
         setBusy(out.busy);
         setCommands(out.commands || []);
         if (out.events.length) {
-          // The agent or /previz opened the Scene view; one asked before this tab caught up stays put.
+          // The agent or /previz opened FilmJam; one asked before this tab caught up stays put.
           if (seen.current.after > 0 && out.events.some((e) => e.type === 'open_view' && e.view === 'scene')) setView('scene');
           seen.current.after = out.events[out.events.length - 1].n + 1;
           setEvents((x) => [...x, ...out.events]);

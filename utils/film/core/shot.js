@@ -81,7 +81,9 @@ export const directShotAction = async ({ text = '', note = '', references = [], 
 
 // derive = false: the shot's text is the authority on what happens (a scene sheet) — the
 // start frame only fixes the opening, nothing is re-read from it.
-export const composeShotAction = async ({ text = '', references = [], roster = [], kfIndices = [], modelKey = defaultVideoModelKey(), job = '', style = '', audio = '', derive: deriveEvents = true, config } = {}, ctx) => {
+// authority: what the text is, when it is not the director's own words (e.g. computed scene facts
+// to be translated, not carried); it replaces the line that says the text's wording is kept.
+export const composeShotAction = async ({ text = '', references = [], roster = [], kfIndices = [], modelKey = defaultVideoModelKey(), job = '', style = '', audio = '', authority = '', derive: deriveEvents = true, config } = {}, ctx) => {
   const material = String(text || '').trim();
   if (!material && !references.length) throw new Error('Compose needs a prompt, keyframes or references to work from.');
   // ---- STEP 1 · DERIVE (keyframes only — deliberately blind to text and refs, so the
@@ -101,9 +103,9 @@ export const composeShotAction = async ({ text = '', references = [], roster = [
   }
   // ---- STEP 2 · WRITE (all chips + roster + derived events + optional text) ----
   const kfLine = kfLineOf(kfIndices, modelKey);
-  const authorityLine = derived
+  const authorityLine = authority || (derived
     ? `THE DERIVED EVENTS below were read from the shot's APPROVED KEYFRAMES — they are the authority on WHAT HAPPENS:\n<<<\n${derived}\n>>>\nRewrite them into the final action: replace each visual handle with its subject's [Image N] number from the roster, keep the event order and pacing. From the director's text carry ONLY what pictures cannot show — every dialogue line word-for-word in curly braces with its speaker named (placed at the right moments), proper names, and intent that does not contradict the events. Any text event the derived events contradict is dropped — list each in "dropped" (one short line), never silently.`
-    : `The director's text is the MATERIAL and the authority on WHAT HAPPENS: carry its wording, its events and every dialogue line word-for-word in curly braces with the speaker named — you re-structure and ground it against the images, you never re-invent it. "dropped" stays empty.`;
+    : `The director's text is the MATERIAL and the authority on WHAT HAPPENS: carry its wording, its events and every dialogue line word-for-word in curly braces with the speaker named — you re-structure and ground it against the images, you never re-invent it. "dropped" stays empty.`);
   const SLOT = '@@PROMPT@@';
   const run = async (retry) => {
     const { content } = await ctx.client.reason({

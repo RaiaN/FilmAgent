@@ -465,7 +465,7 @@ describe('previz from a scene layout', () => {
     expect(s.client.reason).toHaveBeenCalledTimes(2);
     expect(s.seen.startVideo).toHaveLength(0);
   });
-  test('the Scene workbench keeps each layout as a plan, a changed one hanging from the one before', async () => {
+  test('FilmJam keeps each layout as a plan, a changed one hanging from the one before', async () => {
     const s = setup();
     s.client.reason.mockImplementation(async () => say(FULL));
     expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE })).toEqual({ name: 'P1' });

@@ -161,7 +161,7 @@ export const sceneGaps = (prompt, facts) => {
   return gaps;
 };
 
-// THE PREVIZ VIDEO PROMPT: a Scene view layout's computed facts → the brief (the scene skill) → the
+// THE PREVIZ VIDEO PROMPT: a FilmJam layout's computed facts → the brief (the scene skill) → the
 // prompt, written by the shared video writer under the model's own prompt skill, like every video
 // prompt. `frames` are the rendered layout frames sent with it, in shot order, as { shot, phase, url };
 // none for a prompt alone. One corrective ask for anything left out, then an error naming it.

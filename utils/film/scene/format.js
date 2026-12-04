@@ -13,6 +13,9 @@ export const PALETTE_RGB = {
 
 export const TYPES = ['character', 'camera', 'set', 'prop', 'light', 'note'];
 export const MOVES = ['static', 'push', 'pan', 'track'];
+// The elements a picture of the film can stand for: `plate` names it (C1, R4, @Morwen). The look pass
+// turns each one into its picture; the blockout and the previz stay plain shapes.
+export const PLATED = ['character', 'set', 'prop'];
 export const RATIOS = ['16:9', '21:9'];
 
 // Footprint w (along x when facing 0) × d (along y) × height h, in metres.
@@ -43,6 +46,7 @@ export const sceneProblems = (scene) => {
   const out = [];
   if (!scene || typeof scene !== 'object') return ['The scene is not an object.'];
   if (scene.ratio !== undefined && !RATIOS.includes(scene.ratio)) out.push(`ratio must be one of ${RATIOS.join(', ')}.`);
+  if (scene.seconds !== undefined && !(num(scene.seconds) && scene.seconds >= 5 && scene.seconds <= 30)) out.push('The duration must be 5–30 s.');
   const els = Array.isArray(scene.elements) ? scene.elements : null;
   if (!els) return [...out, 'The scene has no elements list.'];
   const ids = new Set();
@@ -56,6 +60,8 @@ export const sceneProblems = (scene) => {
     if (el.color !== undefined && !PALETTE.includes(el.color)) out.push(`${tag}: colour ${el.color} is not in the palette (${PALETTE.join(', ')}).`);
     if (!num(el.x) || !num(el.y)) out.push(`${tag}: x and y must be numbers in metres.`);
     if (el.facing !== undefined && !num(el.facing)) out.push(`${tag}: facing must be degrees.`);
+    if (el.plate !== undefined && !PLATED.includes(el.type)) out.push(`${tag}: only people and objects take a plate.`);
+    if (el.plate !== undefined && !String(el.plate || '').trim()) out.push(`${tag}: its plate has no name.`);
     if (el.type === 'set' || el.type === 'prop') {
       const s = sizeOf(el);
       if (el.preset !== undefined && !PRESETS[el.preset]) out.push(`${tag}: preset ${el.preset} is not one of ${Object.keys(PRESETS).join(', ')}.`);
@@ -82,7 +88,7 @@ export const sceneProblems = (scene) => {
   const orders = cams.map((c) => c.order);
   if (new Set(orders).size !== orders.length) out.push('Two cameras share a place in the cut (order).');
   const total = cams.reduce((n, c) => n + (num(c.seconds) ? c.seconds : CAMERA_DEFAULTS.seconds), 0);
-  if (total > 30) out.push(`The cameras run ${total} s together; a take is at most 30 s.`);
+  if (scene.seconds === undefined && total > 30) out.push(`The cameras run ${total} s together; a take is at most 30 s.`);
   return out;
 };
 
@@ -99,7 +105,13 @@ export const normalizeScene = (scene) => {
     if (el.type === 'character') return { ...base, moves: [...(el.moves || [])].sort((a, b) => a.step - b.step) };
     return base;
   });
-  return { ratio: scene.ratio || '16:9', title: scene.title || '', elements };
+  // The take's duration is the scene's, 5–30 s; its shots share it evenly in cut order. A layout saved
+  // before scenes had a duration keeps the sum of its shots.
+  const cams = elements.filter((e) => e.type === 'camera').sort((a, b) => a.order - b.order);
+  const seconds = num(scene.seconds) ? scene.seconds : Math.min(30, Math.max(5, cams.reduce((n, c) => n + c.seconds, 0)));
+  const each = Math.round((seconds / cams.length) * 10) / 10;
+  const share = new Map(cams.map((c, i) => [c.id, i === cams.length - 1 ? Math.round((seconds - each * (cams.length - 1)) * 10) / 10 : each]));
+  return { ratio: scene.ratio || '16:9', title: scene.title || '', seconds, elements: elements.map((e) => (share.has(e.id) ? { ...e, seconds: share.get(e.id) } : e)) };
 };
 
 export const camerasOf = (scene) => scene.elements.filter((e) => e.type === 'camera').sort((a, b) => a.order - b.order);

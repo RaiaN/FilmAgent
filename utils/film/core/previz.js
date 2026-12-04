@@ -1,6 +1,7 @@
 import { getModel, getRuntime, keyframeImageSize, defaultImageModelKey, imageModelKeyOf, maxShotSeconds } from '../suiteConfig';
 import { promptStep, requireSkillLine } from '../skills';
 import { blockName, factsText } from '../scene/geometry';
+import { PLATED } from '../scene/format';
 import { parseJson } from './director';
 import { composeShotAction } from './shot';
 
@@ -161,20 +162,34 @@ export const sceneGaps = (prompt, facts) => {
   return gaps;
 };
 
+// THE LOOK PASS BRIEF: a previz take and the layout it came from → what its edit changes, every shape
+// by its colour: one with a plate becomes that picture, cited by name (@C1); one without is named.
+// Returns the brief and the plates in citation order.
+export const lookPassBrief = async ({ scene, source }) => {
+  const shapes = scene.elements.filter((e) => PLATED.includes(e.type));
+  const plated = shapes.filter((e) => e.plate);
+  const plates = [...new Set(plated.map((e) => String(e.plate).replace(/^@/, '')))];
+  const lines = async (step, list, extra) => (await Promise.all(list.map(async (e) => (await promptStep('scene', step, { shape: blockName(e).replace(/^the /, ''), name: e.name, ...extra(e) })).trim()))).join('\n');
+  const brief = await promptStep('scene', 'look-pass', {
+    source: `@${source}`,
+    plated: await lines('plated-line', plated, (e) => ({ plate: `@${String(e.plate).replace(/^@/, '')}` })),
+    named: await lines('named-line', shapes.filter((e) => !e.plate), () => ({})),
+    place: scene.title ? (await promptStep('scene', 'place-line', { title: scene.title })).trim() : '',
+  });
+  return { brief: brief.replace(/\n{3,}/g, '\n\n').trim(), plates, plated };
+};
+
 // THE PREVIZ VIDEO PROMPT: a FilmJam layout's computed facts → the brief (the scene skill) → the
 // prompt, written by the shared video writer under the model's own prompt skill, like every video
-// prompt. `frames` are the rendered layout frames sent with it, in shot order, as { shot, phase, url };
-// none for a prompt alone. One corrective ask for anything left out, then an error naming it.
-export const scenePrompt = async ({ facts, frames = [], config } = {}, ctx) => {
-  const frameLine = frames.length
-    ? `${frames.map((f, i) => `[Image ${i + 1}] is the layout at the ${f.phase} of shot ${f.shot}`).join('; ')}. They are rendered layout frames: they give where things stand and how each shot is framed at those moments only; never show their flat look.`
-    : 'No layout frames are attached.';
+// prompt. With `blockout`, the blockout video goes with it as @Video1 and the prompt opens with its role.
+// One corrective ask for anything left out, then an error naming it.
+export const scenePrompt = async ({ facts, blockout = false, config } = {}, ctx) => {
   const SLOT = '@@FACTS@@';
-  const brief = (await promptStep('scene', 'brief', { frames: frameLine, facts: SLOT })).split(SLOT).join(factsText(facts));
+  const reference = await promptStep('scene', blockout ? 'with-blockout' : 'without-blockout', {});
+  const brief = (await promptStep('scene', 'brief', { reference, facts: SLOT })).split(SLOT).join(factsText(facts));
   const style = await promptStep('scene', 'look', {});
-  const roster = frames.map((f, i) => `image ${i + 1}: layout frame, the ${f.phase} of shot ${f.shot}`);
   const run = async (extra) => {
-    const out = await composeShotAction({ text: brief + extra, references: frames.map((f) => f.url), roster, modelKey: ANIMATIC_MODEL, style, derive: false, config }, ctx);
+    const out = await composeShotAction({ text: brief + extra, references: [], roster: [], modelKey: ANIMATIC_MODEL, style, derive: false, config }, ctx);
     return String(out.action || '').trim();
   };
   let prompt = await run('');
@@ -185,5 +200,6 @@ export const scenePrompt = async ({ facts, frames = [], config } = {}, ctx) => {
   }
   if (!prompt) throw new Error('The previz prompt came back empty.');
   if (gaps.length) throw new Error(`The previz prompt left out ${gaps.join('; ')}. Nothing was rendered.`);
-  return prompt;
+  // the blockout's role opens the prompt, word for word from the skill, so the video is always cited
+  return blockout ? `${await promptStep('scene', 'blockout-role', {})}\n\n${prompt}` : prompt;
 };

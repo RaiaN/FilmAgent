@@ -204,7 +204,11 @@ export const withParentPoster = (c, v) => {
 
 // THE TAKE THAT STANDS: a shot's newest finished take. Rejecting one falls back to the one before.
 export const latestOf = (c) => withParentPoster(c, (c?.versions || []).filter((v) => !['running', 'failed', 'rejected'].includes(v.status) && !v.archived).reduce((a, b) => ((b.at || 0) >= (a?.at || 0) ? b : a), null));
-export const takeOf = (shot) => latestOf(shot?.takes);
+// The take a shot's cut uses: the director's picked one, else the one that stands.
+export const takeOf = (shot) => {
+  const picked = (shot?.takes?.versions || []).filter((v) => v.status === 'picked' && !v.archived).reduce((a, b) => ((b.at || 0) >= (a?.at || 0) ? b : a), null);
+  return picked ? withParentPoster(shot.takes, picked) : latestOf(shot?.takes);
+};
 export const staleOf = (s, shot) => {
   const basis = takeOf(shot);
   if (!basis?.used) return [];

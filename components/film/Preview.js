@@ -4,21 +4,28 @@ import { IconClose, IconLoading, IconExclamationCircle, IconPlus } from '@arco-d
 import { C, MONO } from '../studio/ui';
 import { usePlayable } from './usePlayable';
 
-// THE PREVIEW: shows what the project holds. It can play, compare, sort, filter, tag and label;
+// GENERATIONS, the tab: shows what the project holds. It can play, compare, sort, filter, tag and label;
 // everything that makes or changes a result goes through the session. `onLabel` is the only thing it
 // can do to the project, and it renders nothing.
 
 const SORTS = [{ label: 'Newest first', value: 'new' }, { label: 'Oldest first', value: 'old' }, { label: 'By name', value: 'name' }];
-const KINDS = [{ label: 'Everything', value: '' }, { label: 'Videos', value: 'video' }, { label: 'Pictures', value: 'image' }, { label: 'Yours', value: 'you' }];
+const KINDS = [{ label: 'Everything', value: '' }, { label: 'Videos', value: 'video' }, { label: 'Pictures', value: 'image' }, { label: 'Yours', value: 'you' }, { label: 'Rendering', value: 'running' }, { label: 'Failed', value: 'failed' }];
 const BY = { you: 'yours', generated: 'generated', edit: 'edit', final: 'final' };
 // The director's decision on a result, shown wherever the result is.
 const DECIDED = { picked: ['★ Picked', C.gold], rejected: ['Rejected', C.muted] };
-// What a result is called when it has no label of its own: where it belongs, as Generations says it.
+// What a result is called when it has no label of its own: where it belongs.
 const nameOf = (r) => r.label || r.place || BY[r.by] || '';
 
-// A failed result is not in the strip: Generations lists what failed, with why.
-export const arrange = (results, { sort = 'new', kind = '', tag = '' } = {}) => {
-  const kept = results.filter((r) => r.status !== 'failed' && (!tag || (r.tags || []).includes(tag)) && (!kind || (kind === 'you' ? r.by === 'you' : r.type === kind)));
+// A failed result shows only under Kind ▸ Failed, with why; Rendering shows what is still running.
+const ofKind = (r, kind) => {
+  if (kind === 'failed') return r.status === 'failed';
+  if (r.status === 'failed') return false;
+  if (!kind) return true;
+  if (kind === 'running') return r.status === 'running';
+  return kind === 'you' ? r.by === 'you' : r.type === kind;
+};
+export const arrange = (results, { sort = 'new', kind = '', tag = '', shot = '' } = {}) => {
+  const kept = results.filter((r) => ofKind(r, kind) && (!tag || (r.tags || []).includes(tag)) && (!shot || r.shot_id === shot));
   if (sort === 'name') return [...kept].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   return [...kept].sort((a, b) => (sort === 'old' ? a.at - b.at : b.at - a.at));
 };
@@ -114,13 +121,21 @@ const Organise = ({ r, onLabel, allTags }) => {
 // A result ready to edit: finished, not failed and not still rendering.
 const DONE = { done: 1, review: 1, picked: 1, kept: 1 };
 
-export const Preview = ({ results, onLabel, onEdit, focus = null, loading = false }) => {
+// `shots` are the film's shots in order, each { id, label }, when its script has been broken down:
+// Shot then shows one shot's takes.
+// A FilmJam layout is not shown: it opens in FilmJam. A take made from one still says so.
+export const Preview = ({ results: all, onLabel, onEdit, onFinal, shots = [], focus = null, kindFocus = null, loading = false }) => {
+  const results = useMemo(() => all.filter((r) => r.type !== 'plan'), [all]);
   const [chosen, setChosen] = useState(null);
   useEffect(() => { if (focus) setChosen(focus.name); }, [focus]);
   const [compare, setCompare] = useState(false);
   const [sort, setSort] = useState('new');
   const [kind, setKind] = useState('');
+  useEffect(() => { if (kindFocus) setKind(kindFocus.kind); }, [kindFocus]);
   const [tag, setTag] = useState('');
+  const [shot, setShot] = useState('');
+  const onShot = shots.some((x) => x.id === shot) ? shot : '';
+  const takesOn = (id) => results.filter((r) => r.shot_id === id && r.status !== 'failed').length;
   const running = results.filter((r) => r.status === 'running');
   useTicking(running.length > 0);
   const allTags = useMemo(() => [...new Set(results.flatMap((r) => r.tags || []))].sort(), [results]);
@@ -129,11 +144,11 @@ export const Preview = ({ results, onLabel, onEdit, focus = null, loading = fals
   const selected = chosen ? results.find((r) => r.name === chosen) : null;
   const watchable = (r) => r && r.status !== 'running' && r.status !== 'failed';
   const shown = watchable(selected) ? selected : newest;
-  const parent = shown?.parent ? results.find((r) => r.name === shown.parent) : null;
-  const list = useMemo(() => arrange(results, { sort, kind, tag }), [results, sort, kind, tag]);
+  const parent = shown?.parent ? all.find((r) => r.name === shown.parent) : null;
+  const list = useMemo(() => arrange(results, { sort, kind, tag, shot: onShot }), [results, sort, kind, tag, onShot]);
   const top = useRef(null);
   const pick = (name) => { setChosen(name); top.current?.scrollTo({ top: 0, behavior: 'smooth' }); };
-  const parentOf = (r) => (r.parent ? results.find((x) => x.name === r.parent) : null);
+  const parentOf = (r) => (r.parent ? all.find((x) => x.name === r.parent) : null);
   return (
     <div ref={top} style={{ height: '100%', overflowY: 'auto', padding: 20, boxSizing: 'border-box', display: 'flex', flexDirection: 'column', gap: 14 }}>
       {running.length > 0 && (
@@ -164,6 +179,7 @@ export const Preview = ({ results, onLabel, onEdit, focus = null, loading = fals
             <span>{[BY[shown.by], shown.res, shown.seconds ? `${shown.seconds} s` : '', parent ? `from ${parent.name}` : '', shown.place].filter(Boolean).join(' · ')}</span>
             <span style={{ flex: 1 }} />
             {onEdit && DONE[shown.status] && shown.type !== 'plan' && <span role="button" className="st-ghost" title={shown.type === 'video' ? 'Paint over what changes and say what it becomes' : 'Draw where the change goes and say what changes'} onClick={() => onEdit(shown.name)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Edit</span>}
+            {onFinal && shown.type === 'video' && shown.can_finish && DONE[shown.status] && <span role="button" className="st-ghost" title="Make the full-resolution final of this draft" onClick={() => onFinal(shown.name)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Final</span>}
             {parent && <span role="button" className="st-ghost" onClick={() => setCompare((c) => !c)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>{compare ? 'Show alone' : `Compare with ${parent.name}`}</span>}
             {chosen && shown.name !== newest?.name && <span role="button" className="st-ghost" onClick={() => setChosen(null)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Back to latest</span>}
           </div>
@@ -175,13 +191,19 @@ export const Preview = ({ results, onLabel, onEdit, focus = null, loading = fals
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', flex: '0 0 auto' }}>
           <span style={{ width: 150 }}><Select aria-label="Sort" value={sort} onChange={setSort} options={SORTS} /></span>
           <span style={{ width: 140 }}><Select aria-label="Kind" value={kind} onChange={setKind} options={KINDS} /></span>
+          {shots.length > 0 && <span style={{ width: 220 }}><Select aria-label="Shot" value={onShot} onChange={setShot} options={[{ label: 'Every shot', value: '' }, ...shots.map((x) => ({ label: `${x.label} · ${takesOn(x.id)}`, value: x.id }))]} /></span>}
           {allTags.length > 0 && <span style={{ width: 160 }}><Select aria-label="Tag" value={tag} onChange={setTag} options={[{ label: 'Every tag', value: '' }, ...allTags.map((t) => ({ label: t, value: t }))]} /></span>}
-          <span style={{ fontSize: 13, color: C.muted }}>{list.length} of {results.filter((r) => r.status !== 'failed').length}</span>
+          <span style={{ fontSize: 13, color: C.muted }}>{list.length} of {kind === 'failed' ? results.filter((r) => r.status === 'failed').length : results.filter((r) => r.status !== 'failed').length}</span>
         </div>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))', gap: 10, flex: '0 0 auto' }}>
         {list.map((r) => <Thumb key={r.name} r={r} on={(selected || shown)?.name === r.name} select={pick} parent={parentOf(r)} />)}
       </div>
+      {kind === 'failed' && list.length > 0 && (
+        <div style={{ display: 'grid', gap: 6, flex: '0 0 auto' }}>
+          {list.map((r) => <div key={r.name} style={{ fontSize: 13, color: C.text, lineHeight: 1.5 }}><b style={{ fontFamily: MONO, color: C.warn }}>{r.name}</b> {r.label ? `${r.label}: ` : ''}{r.error || 'no reason was given.'}</div>)}
+        </div>
+      )}
     </div>
   );
 };

@@ -276,6 +276,35 @@ describe('a deleted file', () => {
     expect(await s.tools.call('forget_media', { project, url: before[1].url })).toEqual({ removed: 0, still_placed: [before[1].name] });
     expect(film(s).elements[0].versions).toHaveLength(1);
   });
+  test('an archived result is listed apart, comes back, and only an archived one is deleted for good', async () => {
+    const s = studio();
+    const project = await withPicture(s);
+    const [one] = (await s.tools.call('results', { project })).results;
+    await s.tools.call('place', { project, name: one.name, element: 'Morwen', kind: 'character' });
+    await expect(s.tools.call('forget_media', { project, ids: [one.id] })).rejects.toThrow(`${one.name} is not archived. Archive first.`);
+    await s.tools.call('archive', { project, ids: [one.id], archived: true });
+    const away = await s.tools.call('results', { project });
+    expect(away.results).toEqual([]);
+    expect(away.archived.map((r) => r.name)).toEqual([one.name]);
+    await s.tools.call('archive', { project, ids: [one.id], archived: false });
+    expect((await s.tools.call('results', { project })).results.map((r) => r.name)).toEqual([one.name]);
+    await s.tools.call('archive', { project, ids: [one.id], archived: true });
+    const out = await s.tools.call('forget_media', { project, ids: [one.id] });
+    expect(out.removed).toBe(1);
+    expect(out.files).toContain(one.url);
+    expect(film(s).elements[0].versions).toEqual([]);
+    expect(film(s).elements[0].picked).toBeFalsy();
+    expect(film(s).removed[one.id]).toBeTruthy();
+    expect((await s.tools.call('results', { project })).archived).toEqual([]);
+  });
+  test('a Library file the film has not taken in is archived by its address, and brought back', async () => {
+    const s = studio();
+    const project = await withPicture(s);
+    await s.tools.call('archive', { project, urls: ['lib/a.png'], archived: true });
+    expect((await s.tools.call('results', { project })).archived_media).toEqual(['lib/a.png']);
+    await s.tools.call('archive', { project, urls: ['lib/a.png'], archived: false });
+    expect((await s.tools.call('results', { project })).archived_media).toEqual([]);
+  });
 });
 
 describe('placing and choosing', () => {
@@ -301,7 +330,7 @@ describe('placing and choosing', () => {
     await expect(s.tools.call('pick', { project, name: 'T1' })).rejects.toThrow('no place yet');
     await expect(s.tools.call('place', { project, name: 'R1', shot_id: sh.id })).rejects.toThrow('a shot takes videos');
     await s.tools.call('place', { project, name: 'T1', shot_id: sh.id });
-    await expect(s.tools.call('pick', { project, name: 'T1' })).rejects.toThrow('newest take stands');
+    expect(await s.tools.call('pick', { project, name: 'T1' })).toMatchObject({ name: 'T1', status: 'picked' });
     const list = await s.tools.call('list_project', { project });
     expect(list.scenes[0].shots[0]).toMatchObject({ id: sh.id, text: 'she walks', take: 'T1' });
   });

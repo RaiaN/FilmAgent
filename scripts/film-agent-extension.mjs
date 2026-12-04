@@ -1,9 +1,9 @@
 // FILMAGENT AS A PI EXTENSION: the film tools, the / commands and the workbenches, registered the way
 // Pi expects, so the session can list them and any Pi harness can load them.
 
+// What the director can type: only what cannot be said to the agent, because it is about the session
+// itself. Everything else is a sentence, or a control on what it is about.
 export const FILM_COMMANDS = [
-  { name: 'previz', description: 'Open FilmJam; /previz @P1 renders that layout' },
-  { name: 'edit', description: 'Mark a picture or a video and say what changes' },
   { name: 'reset', description: 'Start the session over. The film stays as it is' },
 ];
 const describe = (name) => FILM_COMMANDS.find((c) => c.name === name).description;
@@ -46,18 +46,26 @@ export const resultToEdit = (results, word) => {
 };
 
 // `tools` are the agent's film tools, each { name, description, parameters }. `execute(tool, params)`
-// runs one and answers with Pi's tool result content. `openScene()` switches the right side to the Scene
-// view. `openEdit(word, words)` opens the Edit workbench:
+// runs one and answers with Pi's tool result content. `openScene(plan)` switches the right side to
+// FilmJam, on that plan when one is named. `openEdit(word, words)` opens the Edit workbench:
 // for a picture it resolves with { name, mention, words, marked }, for a video with { kind: 'video',
 // name, mention, marks, map }, or with { cancelled: true }. `cancelWork`
 // lets go of whatever waits on the director, and `onReset` hears that a new session has begun.
+// The plan a tool's answer names, when it answered with one.
+const planOf = (content) => { try { const out = JSON.parse(content?.[0]?.text || ''); return /^P\d+$/.test(out?.name || '') ? out.name : null; } catch { return null; } };
+
 export const filmAgentExtension = ({ tools, execute, openEdit, onError, openScene = () => {}, cancelWork = () => {}, onReset = () => {} }) => (pi) => {
   tools.forEach((t) => pi.registerTool({
     name: t.name,
     label: t.name,
     description: t.description,
     parameters: t.parameters,
-    execute: async (id, params) => ({ content: await execute(t, params), details: undefined }),
+    execute: async (id, params) => {
+      const content = await execute(t, params);
+      // a layout is made for the director to adjust: FilmJam opens on it, whoever asked
+      if (t.name === 'layout_scene') { const name = planOf(content); if (name) openScene(name); }
+      return { content, details: undefined };
+    },
   }));
   pi.registerTool({
     name: 'open_edit',
@@ -73,26 +81,9 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, openScen
     parameters: { type: 'object', properties: {} },
     execute: async () => { openScene(); return { content: [{ type: 'text', text: 'FilmJam is open. The director lays the scene out there; tell them to press Render previz when it is ready.' }], details: undefined }; },
   });
-  // /previz opens FilmJam. /previz @P1 renders that layout: the harness starts it, so no model
-  // decides how, and the agent is handed the take to wait for and describe.
-  pi.registerCommand('previz', {
-    description: describe('previz'),
-    handler: async (args) => {
-      const m = /@?\b([Pp]\d+)\b/.exec(String(args || ''));
-      if (!m) { openScene(); return; }
-      const plan = m[1].toUpperCase();
-      const frames = !/\b(without|no)\b[^.]*\bframes?\b/i.test(args);
-      const render = tools.find((t) => t.name === 'previz_video');
-      try {
-        if (!render) throw new Error('previz_video is not one of the film tools.');
-        const [first] = await execute(render, { plan, frames });
-        const out = JSON.parse(first.text);
-        await pi.sendUserMessage(`The previz of @${plan} is rendering as ${out.name}${frames ? ', with its layout frames' : ', from the prompt only'}. Wait for ${out.name}, look at it, and tell me in a few lines whether people and cameras are where the layout puts them.`);
-      } catch (e) { onError(`The previz of ${plan} did not start: ${e.message}`); }
-    },
-  });
+  // The Edit control on a picture or a video sends /edit; it is not in the typed list.
   pi.registerCommand('edit', {
-    description: describe('edit'),
+    description: 'Mark a picture or a video and say what changes',
     handler: async (args) => {
       const m = /^(\S*)\s*([\s\S]*)$/.exec(String(args || '').trim());
       try {

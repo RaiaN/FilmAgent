@@ -64,7 +64,7 @@ export const peopleOfScript = async ({ script = '', config } = {}, ctx) => {
   return people;
 };
 
-export const shotList = async ({ script = '', note = '', config } = {}, ctx) => {
+export const shotList = async ({ script = '', note = '', seconds = null, config } = {}, ctx) => {
   const parsed = parseScript(script);
   if (parsed.form !== 'screenplay') throw new Error('No scene starts with a slugline (INT. or EXT.) — this is not a screenplay yet.');
   const people = await peopleOfScript({ script, config }, ctx);
@@ -80,7 +80,7 @@ export const shotList = async ({ script = '', note = '', config } = {}, ctx) => 
       const before = i > 0 && idx.includes(i - 1) ? sheets[i - 1]?.end || '' : '';
       try {
         // eslint-disable-next-line no-await-in-loop
-        sheets[i] = await blockScene({ scene: sc, landmarks, before, people: people.filter((p) => sc.people.includes(p.name)), note, effort: SCENE_EFFORT, config }, ctx);
+        sheets[i] = await blockScene({ scene: sc, landmarks, before, people: people.filter((p) => sc.people.includes(p.name)), note, seconds, effort: SCENE_EFFORT, config }, ctx);
         landmarks = sheets[i].landmarks;
       } catch (e) { sheets[i] = { error: e.message || String(e) }; }
     }

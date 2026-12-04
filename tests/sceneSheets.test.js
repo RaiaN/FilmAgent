@@ -25,8 +25,8 @@ const sheet = (over = {}) => ({
   views: [{ name: 'Doorway', from: 'just inside the front door, looking down the hall' }, { name: 'Side', from: 'against the left wall, door at frame left' }],
   start: 'Dan seen from behind, just inside the door, looking at the sigils on the left wall.',
   beats: [
-    { view: 'Doorway', action: 'Dan walks slowly down the hall.', looksAt: 'the sigils on the left wall' },
-    { view: 'Side', action: 'Dan stops and turns his head back toward the front door.', looksAt: 'the front door' },
+    { view: 'Doorway', seconds: 7, size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan walks slowly down the hall.', looksAt: 'the sigils on the left wall' },
+    { view: 'Side', seconds: 5, size: 'Close', move: 'Pan', who: ['Dan'], action: 'Dan stops and turns his head back toward the front door.', looksAt: 'the front door' },
   ],
   against: '', sound: '<footsteps on boards>', end: 'Dan walks out of frame toward the back room.',
   ...over,
@@ -65,23 +65,38 @@ describe('the 1st AD blocks one scene', () => {
     expect(ctx.client.reason.mock.calls[0][0].prompt).toMatch(/with no plate \(use these script names\): The Doll/);
   });
   test('a beat that looks at the lens is re-asked once, then an error naming the scene', async () => {
-    const bad = sheet({ beats: [{ view: 'Doorway', action: 'Dan walks.', looksAt: 'the camera' }] });
+    const bad = sheet({ beats: [{ view: 'Doorway', seconds: 12, size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan walks.', looksAt: 'the camera' }] });
     const ctx = reasoner(bad, bad);
     await expect(blockScene(ARGS, ctx)).rejects.toThrow(/INT\. ENTRY HALL – NIGHT failed the checks: .*someone looks at the camera/);
     expect(ctx.client.reason).toHaveBeenCalledTimes(2);
     expect(ctx.client.reason.mock.calls[1][0].prompt).toMatch(/RETRY/);
   });
   test('a beat on an unlisted view or a length out of range is re-asked', async () => {
-    const ctx = reasoner(sheet({ seconds: 40, beats: [{ view: 'Overhead', action: 'Dan walks.', looksAt: 'the floor' }] }), sheet());
+    const ctx = reasoner(sheet({ seconds: 40, beats: [{ view: 'Overhead', seconds: 40, size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan walks.', looksAt: 'the floor' }] }), sheet());
     const out = await blockScene(ARGS, ctx);
     const retry = ctx.client.reason.mock.calls[1][0].prompt;
-    expect(retry).toMatch(/seconds must be 4–15/);
+    expect(retry).toMatch(/seconds must be 4–30/);
     expect(retry).toMatch(/"Overhead" is not one of the scene's views/);
     expect(out.seconds).toBe(12);
   });
+  test('every beat is one shot with its length, size, move and people, and the lengths add up', async () => {
+    const off = sheet({ beats: [
+      { view: 'Doorway', seconds: 4, size: 'Medium', move: 'Zoom', who: ['Dan', 'Mia'], action: 'Dan walks.', looksAt: 'the hall' },
+      { view: 'Side', seconds: 1, size: 'Close', move: 'Static', who: [], action: 'He stops.', looksAt: 'the door' },
+    ] });
+    const ctx = reasoner(off, sheet());
+    await blockScene({ ...ARGS, people: [{ name: 'Dan', aka: [] }] }, ctx);
+    const retry = ctx.client.reason.mock.calls[1][0].prompt;
+    expect(retry).toMatch(/add up to 5, not the scene's 12/);
+    expect(retry).toMatch(/beat 1: size must be one of Wide, Mid, Close, Extreme close/);
+    expect(retry).toMatch(/beat 1: move must be one of Static, Pan/);
+    expect(retry).toMatch(/beat 1: "Mia" is not one of the scene's people \(Dan\)/);
+    expect(retry).toMatch(/beat 2: seconds must be a whole number, 2 or more/);
+  });
   test('the sheet reads as the shot text: a new view is a cut, every beat says where eyes go', () => {
     const text = sceneMotion(sheet());
-    expect(text).toMatch(/Shot 1 — the camera is just inside the front door/);
+    expect(text).toMatch(/Shot 1 — the camera is just inside the front door[^\n]*Wide shot, the camera holds still\. Dan walks/);
+    expect(text).toMatch(/Close shot, camera: pan\./);
     expect(text).toMatch(/Shot 2 — the shot cuts to the camera against the left wall/);
     expect(text).toMatch(/Eyes on: the front door\./);
   });
@@ -101,7 +116,8 @@ describe('the shot list', () => {
     await expect(peopleOfScript({ script: SCRIPT }, reasoner(bad, bad))).rejects.toThrow(/"Eli" is not a name the script uses/);
   });
   test('every scene blocked with its people by one name; scenes in one place one after another', async () => {
-    const ctx = reasoner({ people: [{ name: 'Elias Voss', aka: ['Elias'] }, { name: 'Lila' }] }, sheet(), sheet(), sheet({ landmarks: 'ignored' }));
+    const nobody = (over = {}) => sheet({ ...over, beats: sheet().beats.map((b) => ({ ...b, who: [] })) });
+    const ctx = reasoner({ people: [{ name: 'Elias Voss', aka: ['Elias'] }, { name: 'Lila' }] }, nobody(), nobody(), nobody({ landmarks: 'ignored' }));
     const list = await shotList({ script: SCRIPT }, ctx);
     expect(list.scenes.map((sc) => [sc.n, sc.place, sc.people])).toEqual([[1, 'Terrace', ['Elias Voss', 'Lila']], [2, 'Flat', ['Elias Voss', 'Lila']], [3, 'Flat', ['Elias Voss']]]);
     const third = ctx.client.reason.mock.calls[3][0].prompt;

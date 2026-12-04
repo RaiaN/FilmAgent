@@ -24,8 +24,8 @@ describe('the extension', () => {
     expect(pi.tools.map((t) => t.name)).toEqual(['look', 'open_edit', 'open_scene']);
     expect(await pi.tools[0].execute('id', { name: 'T1' })).toEqual({ content: [{ type: 'text', text: 'ok' }], details: undefined });
   });
-  test('registers every listed command', () => {
-    expect(Object.keys(setup().pi.commands)).toEqual(FILM_COMMANDS.map((c) => c.name));
+  test('registers the listed command, and /edit for the Edit control', () => {
+    expect(Object.keys(setup().pi.commands)).toEqual(['edit', 'reset']);
   });
   test('/edit opens the workbench, then sends what came back, words unchanged', async () => {
     const openEdit = jest.fn(async () => ({ name: 'R1', mention: 'Morwen', words: 'make it red', marked: 'R5' }));
@@ -52,31 +52,19 @@ describe('the extension', () => {
     await pi.commands.reset.handler('', { abort: mark('abort'), waitForIdle: mark('idle'), newSession: mark('new') });
     expect(order).toEqual(['cancel', 'abort', 'idle', 'new', 'reset']);
   });
-  test('/previz and the agent open FilmJam, and nothing waits on it', async () => {
+  test('/ lists reset only', () => {
+    expect(FILM_COMMANDS.map((c) => c.name)).toEqual(['reset']);
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'film-agent.mjs'), 'utf8');
+    expect(src).toContain('getRegisteredCommands().filter((c) => FILM_COMMANDS.some((x) => x.name === c.name))');
+  });
+  test('the agent opens FilmJam, and nothing waits on it', async () => {
     const pi = fakePi();
     const openScene = jest.fn();
     filmAgentExtension({ tools: [], execute: async () => [], openEdit: async () => ({}), onError: () => {}, openScene })(pi);
-    await pi.commands.previz.handler('');
     const out = await pi.tools.find((t) => t.name === 'open_scene').execute('id', {});
-    expect(openScene).toHaveBeenCalledTimes(2);
+    expect(openScene).toHaveBeenCalledTimes(1);
     expect(out.content[0].text).toMatch(/Render previz/);
     expect(pi.sendUserMessage).not.toHaveBeenCalled();
-  });
-  test('/previz @P1 renders that layout through the harness, then hands the agent the take', async () => {
-    const pi = fakePi();
-    const execute = jest.fn(async () => [{ type: 'text', text: JSON.stringify({ name: 'T4', status: 'running' }) }]);
-    const openScene = jest.fn();
-    const onError = jest.fn();
-    filmAgentExtension({ tools: [{ name: 'previz_video', description: '', parameters: { type: 'object', properties: {} } }], execute, openEdit: async () => ({}), onError, openScene })(pi);
-    await pi.commands.previz.handler('@P1');
-    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ name: 'previz_video' }), { plan: 'P1', frames: true });
-    expect(pi.sendUserMessage.mock.calls[0][0]).toMatch(/rendering as T4, with its layout frames\. Wait for T4/);
-    await pi.commands.previz.handler('@p2 without frames');
-    expect(execute).toHaveBeenLastCalledWith(expect.anything(), { plan: 'P2', frames: false });
-    execute.mockRejectedValueOnce(new Error('P9 holds no scene layout.'));
-    await pi.commands.previz.handler('@P9');
-    expect(onError).toHaveBeenCalledWith('The previz of P9 did not start: P9 holds no scene layout.');
-    expect(openScene).not.toHaveBeenCalled();
   });
   test('the agent can open it too, and waits for the answer', async () => {
     const { pi } = setup(async () => ({ name: 'R1', words: 'red', marked: null }));

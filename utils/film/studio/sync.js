@@ -54,6 +54,9 @@ const sorted = (x) => {
 };
 export const sameFilm = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
+// Notes kept by key, each with when it was made: the later note of a key wins.
+const later = (a = {}, b = {}) => Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [k, (a[k]?.at || 0) > (b[k]?.at || 0) ? a[k] : (b[k] || a[k])]));
+
 // `server` and `local` are both whole films. Returns the merged film.
 export const mergeStudio = (server, local) => {
   if (!server) return local;
@@ -76,6 +79,7 @@ export const mergeStudio = (server, local) => {
     removed,
     names,
     threads,
+    archivedMedia: later(server.archivedMedia, local.archivedMedia),
     brief: mergeContainer(server.brief, local.brief, removed),
     cut: mergeContainer(server.cut, local.cut, removed),
     unplaced: mergeContainer(server.unplaced, local.unplaced, removed),

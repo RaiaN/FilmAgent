@@ -17,8 +17,9 @@ import { RENDERS, createRunRules } from '../utils/film/agentRules.mjs';
 
 const BASE = process.env.FILM_TOOLS_URL || 'http://localhost:3000';
 const TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime' };
-// Tools the harness uses for the agent: it never picks a project, and files arrive as attachments.
-const HARNESS_ONLY = ['ensure_project', 'read_skill', 'add_media', 'archive', 'forget_media', 'enhance_prompt', 'merge_film', 'settle_renders', 'results', 'read_transcript', 'save_transcript', 'save_scene'];
+// Tools the harness uses for the agent: it never picks a project, files arrive as attachments, and the
+// script is the director's own.
+const HARNESS_ONLY = ['ensure_project', 'read_skill', 'add_media', 'archive', 'forget_media', 'enhance_prompt', 'merge_film', 'settle_renders', 'results', 'read_transcript', 'save_transcript', 'save_scene', 'write_screenplay', 'set_script'];
 
 const argv = process.argv.slice(2);
 const option = (flag) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : null; };
@@ -159,7 +160,7 @@ const createRuntime = async ({ cwd, sessionManager, sessionStartEvent }) => {
     cwd, agentDir, modelRuntime, settingsManager,
     resourceLoaderOptions: {
       noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, systemPrompt: `${method}\n\n${offer}`,
-      extensionFactories: [filmAgentExtension({ tools: agentTools, execute: runTool, openEdit, openScene: () => emit({ type: 'open_view', view: 'scene' }), onError: (text) => emit({ type: 'error', text }), cancelWork: () => workbenches.cancelAll(), onReset: () => emit({ type: 'reset' }) })],
+      extensionFactories: [filmAgentExtension({ tools: agentTools, execute: runTool, openEdit, openScene: (plan) => emit({ type: 'open_view', view: 'scene', ...(plan ? { plan } : {}) }), onError: (text) => emit({ type: 'error', text }), cancelWork: () => workbenches.cancelAll(), onReset: () => emit({ type: 'reset' }) })],
     },
   });
   return { ...(await createAgentSessionFromServices({ services, sessionManager, sessionStartEvent, model, thinkingLevel: thinking, noTools: 'builtin' })), services, diagnostics: services.diagnostics };
@@ -226,8 +227,8 @@ const bind = async () => {
 await bind();
 
 if (serve) {
-  // What can be typed: Pi's own list of the commands registered with it.
-  emit({ type: 'commands', commands: runtime.session.extensionRunner.getRegisteredCommands().map((c) => ({ name: c.name, description: c.description || '' })) });
+  // What can be typed: the listed commands, as Pi has them registered.
+  emit({ type: 'commands', commands: runtime.session.extensionRunner.getRegisteredCommands().filter((c) => FILM_COMMANDS.some((x) => x.name === c.name)).map((c) => ({ name: c.name, description: c.description || '' })) });
   // ONE SESSION: what is said while it works reaches the agent after its current step.
   let running = false;
   const run = async (text) => {

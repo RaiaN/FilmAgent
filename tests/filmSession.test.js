@@ -7,9 +7,16 @@ import { act } from 'react';
 import { Session, threadOf, stepText, mentionAt, matchMentions, putMention, matchCommands, parseCommand } from '../components/film/Session';
 import { belongsTo, filmAssets, usesOf } from '../utils/film/libraryMatch';
 import { Preview, arrange } from '../components/film/Preview';
-import { Library, searchLibrary } from '../components/film/Library';
 import { EditImage } from '../components/film/EditImage';
 import { EditVideo } from '../components/film/EditVideo';
+import { DRAWER_TABS, RefField, drawerItemsOf, resultOf } from '../components/film/RefPicker';
+import RefDrawer from '../components/film/canvas/RefDrawer';
+import { ScriptView } from '../components/film/ScriptView';
+import { sameLayout } from '../components/film/SceneBoard';
+import { FILM_TOOLS } from '../utils/film/tools';
+import { normalizeScene } from '../utils/film/scene/format';
+import { applyShotList } from '../utils/film/studio/layout';
+import { emptyStudio, scriptHash } from '../utils/film/studio/model';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 Element.prototype.scrollIntoView = () => {};
@@ -39,8 +46,30 @@ describe('the preview', () => {
     expect(arrange(R, { kind: 'image' }).map((r) => r.name)).toEqual(['R1']);
     expect(arrange(R, { kind: 'you' }).map((r) => r.name)).toEqual(['R1']);
     expect(arrange(R, { tag: 'scene 2', sort: 'old' }).map((r) => r.name)).toEqual(['R1', 'T2']);
+    expect(arrange(R, { kind: 'failed' }).map((r) => r.name)).toEqual(['T10']);
+    expect(arrange(R, { kind: 'running' }).map((r) => r.name)).toEqual(['T11']);
+    expect(arrange([...R, { name: 'T12', type: 'video', by: 'generated', status: 'done', shot_id: 'sh1', at: 6, tags: [] }], { shot: 'sh1' }).map((r) => r.name)).toEqual(['T12']);
   });
-  test('names every result that was made, and leaves a failed one to Generations', async () => {
+  test('Shot shows only when the film has shots, and counts each shot\'s takes', async () => {
+    expect((await mount(<Preview results={R} onLabel={() => {}} />)).box.querySelector('[aria-label="Shot"]')).toBeNull();
+    const made = [...R, { name: 'T12', type: 'video', by: 'generated', status: 'done', url: 'd.mp4', shot_id: 'sh1', at: 6, tags: [] }];
+    const { box } = await mount(<Preview results={made} onLabel={() => {}} shots={[{ id: 'sh1', label: 'Scene 1' }, { id: 'sh2', label: 'Scene 2' }]} />);
+    expect(box.querySelector('[aria-label="Shot"]')).toBeTruthy();
+    expect(box.textContent).toContain('Every shot');
+  });
+  test('a FilmJam layout is not listed; a take made from it still says so', async () => {
+    const made = [
+      { name: 'P1', type: 'plan', by: 'generated', status: 'review', url: 'p.png', scene: {}, at: 9, tags: [] },
+      { name: 'T1', type: 'video', by: 'generated', status: 'done', url: 'b.mp4', format: 'mp4', parent: 'P1', at: 2, tags: [] },
+    ];
+    const { box } = await mount(<Preview results={made} onLabel={() => {}} />);
+    expect(box.textContent).toContain('1 of 1');
+    expect(box.textContent).toContain('from P1');
+    expect(box.querySelector('img[src="p.png"]')).toBeNull();
+    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'FilmAgentPlayground.js'), 'utf8');
+    expect(src).toContain("if (results.some((r) => r.name === name && r.scene)) { setJamPlan({ name, at: Date.now() }); setView('scene'); return; }");
+  });
+  test('names every result that was made, and leaves a failed one to Kind ▸ Failed', async () => {
     const { box } = await mount(<Preview results={R} onLabel={() => {}} />);
     ['R1', 'T1', 'T2', 'T11'].forEach((n) => expect(box.textContent).toContain(n));
     expect(box.textContent).not.toContain('T10');
@@ -64,6 +93,22 @@ describe('the preview', () => {
     expect(box.textContent).toContain('Rendering');
     expect(box.textContent).toContain('edit · from T1');
     expect(box.textContent).not.toContain('Thinking');
+  });
+  test('a failed render shows under Kind ▸ Failed with its reason', async () => {
+    const { box } = await mount(<Preview results={R} onLabel={() => {}} kindFocus={{ kind: 'failed', at: 1 }} />);
+    expect(box.textContent).toContain('T10');
+    expect(box.textContent).toContain('screen');
+    expect(box.textContent).toContain('1 of 1');
+  });
+  test('a finished draft has a Final link that asks the session, and nothing else does', async () => {
+    const say = jest.fn();
+    const draft = { name: 'T5', type: 'video', by: 'generated', status: 'review', url: 'd.mp4', format: 'mp4', at: 9, tags: [], res: '480p', can_finish: true };
+    const { box } = await mount(<Preview results={[draft]} onLabel={() => {}} onFinal={say} />);
+    const link = [...box.querySelectorAll('[role="button"]')].find((el) => el.textContent === 'Final');
+    await act(async () => { link.click(); });
+    expect(say).toHaveBeenCalledWith('T5');
+    const plain = (await mount(<Preview results={[{ ...draft, can_finish: false }]} onLabel={() => {}} onFinal={say} />)).box;
+    expect([...plain.querySelectorAll('[role="button"]')].some((el) => el.textContent === 'Final')).toBe(false);
   });
   test('with nothing yet it says so', async () => {
     expect((await mount(<Preview results={[]} onLabel={() => {}} />)).box.textContent).toContain('Nothing in this film yet');
@@ -105,6 +150,17 @@ describe('@ in the session', () => {
     expect(matchMentions(rs, 'cast').map((r) => r.name)).toEqual(['R1']);
     expect(matchMentions(rs, 'morw').map((r) => r.name)).toEqual(['R1']);
     expect(matchMentions(rs, 't1').map((r) => r.name)).toEqual(['T1']);
+  });
+  test('a reference field picks from the same list as @ and holds the word @ would put in', async () => {
+    const onChange = jest.fn();
+    const { box } = await mount(<RefField results={rs.map((r) => ({ ...r, type: r.name.startsWith('R') ? 'image' : 'video' }))} kinds={['image']} value="" onChange={onChange} ariaLabel="Plate" />);
+    await act(async () => { box.querySelector('[aria-label="Plate"]').click(); });
+    const rows = [...document.querySelectorAll('[role="option"]')];
+    expect(rows.map((o) => o.textContent)).toEqual([expect.stringContaining('R1')]);
+    await act(async () => { rows[0].dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+    expect(onChange).toHaveBeenCalledWith('Morwen');
+    expect(resultOf(rs, '@morwen').name).toBe('R1');
+    expect(resultOf(rs, 'R1').name).toBe('R1');
   });
   test('the choice replaces what was typed, wherever the caret is', () => {
     expect(putMention('fix @t please', { start: 4 }, 6, 'T3')).toEqual({ text: 'fix @T3  please', caret: 8 });
@@ -196,7 +252,7 @@ describe('the Edit Video workbench', () => {
   const r = { name: 'T1', title: 'The chase', url: 'b.mp4', type: 'video', format: 'mp4', seconds: 8 };
   test('it asks for a painted mark before anything is handed on', async () => {
     const onUse = jest.fn(async () => {});
-    const { box } = await mount(<EditVideo result={r} pictures={[]} onCancel={() => {}} onUse={onUse} />);
+    const { box } = await mount(<EditVideo result={r} results={[]} onCancel={() => {}} onUse={onUse} />);
     await act(async () => { [...box.querySelectorAll('button')].find((b) => b.textContent === 'Use this').click(); });
     expect(onUse).not.toHaveBeenCalled();
     expect(box.textContent).toContain('Paint a mark over what changes.');
@@ -246,21 +302,40 @@ describe("a project's Library", () => {
   });
 });
 
-describe('the Library view', () => {
-  const lib = (items) => { global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ items }) })); };
-  test('a file that no longer loads is not shown, and the count says so', async () => {
-    lib([{ id: 'a', name: 'good', kind: 'image', url: 'a.png' }, { id: 'b', name: 'gone', kind: 'image', url: 'b.png' }]);
-    const { box } = await mount(<Library project="p" />);
-    expect(box.textContent).toContain('2 of 2');
-    await act(async () => { box.querySelectorAll('img')[1].dispatchEvent(new Event('error')); });
-    expect(box.textContent).not.toContain('gone');
-    expect(box.textContent).toContain('1 of 1 · 1 no longer load');
+describe('archiving in the Browse drawer', () => {
+  const film = [{ id: 'v1', name: 'R1', title: 'Morwen', type: 'image', status: 'done', url: 'a.png', group: 'cast', mention: 'Morwen' }];
+  const gone = [{ id: 'v2', name: 'T4', title: 'Old take', type: 'video', status: 'done', url: 'b.mp4', poster: 'b.jpg', group: 'takes' }];
+  const lib = [{ id: 'l1', name: 'ref', kind: 'image', url: 'c.png', assetId: 'as1' }, { id: 'l2', name: 'old ref', kind: 'image', url: 'd.png' }];
+  const items = drawerItemsOf(film, lib, { archived: gone, archivedMedia: ['d.png'] });
+  test('what was archived sits under Archived only, and is never a pick', () => {
+    expect(items.map((it) => [it.label, it.bucket, !!it.archived])).toEqual([['R1 · Morwen', 'cast', false], ['ref', 'library', false], ['old ref', 'archived', true], ['T4 · Old take', 'archived', true]]);
+    expect(items.filter((it) => it.archived).every((it) => !it.mention)).toBe(true);
+    expect(items[1]).toMatchObject({ fromLibrary: true, file: 'c.png', assetId: 'as1' });
+    expect(DRAWER_TABS.find((t) => t.key === 'archived')).toMatchObject({ label: 'Archived', apart: true });
   });
-  test("only real Library entries can be deleted, not the film's own plates", async () => {
-    lib([{ id: 'a', name: 'mine', kind: 'image', url: 'a.png' }, { id: 'film:b', fromFilm: true, name: 'plate', kind: 'image', url: 'b.png' }]);
-    const { box } = await mount(<Library project="p" onDelete={async () => {}} />);
-    expect(box.querySelector('[aria-label="Delete mine"]')).toBeTruthy();
-    expect(box.querySelector('[aria-label="Delete plate"]')).toBeNull();
+  test('All leaves the archived out; each tile has its own controls', async () => {
+    const ran = [];
+    const actionsOf = (it) => (it.archived ? [{ key: 'restore', label: 'Bring back', icon: 'r', run: (x) => ran.push(['back', x.id]) }, { key: 'delete', label: 'Delete', icon: 'd', run: (x) => ran.push(['delete', x.id]) }] : [{ key: 'archive', label: 'Archive', icon: 'a', run: (x) => ran.push(['archive', x.id]) }]);
+    const onToggle = jest.fn();
+    const { box } = await mount(<RefDrawer dark items={items} tabs={DRAWER_TABS} onToggle={onToggle} onClose={() => {}} actionsOf={actionsOf} />);
+    expect(box.textContent).toContain('R1 · Morwen');
+    expect(box.textContent).not.toContain('T4 · Old take');
+    await act(async () => { box.querySelector('[aria-label="Archive R1 · Morwen"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(ran).toEqual([['archive', 'v1']]);
+    expect(onToggle).not.toHaveBeenCalled();
+    const tab = [...box.querySelectorAll('span')].find((x) => x.textContent === 'Archived');
+    await act(async () => { tab.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(box.textContent).toContain('T4 · Old take');
+    expect(box.textContent).not.toContain('R1 · Morwen');
+    expect(box.querySelector('[aria-label="Bring back T4 · Old take"]')).toBeTruthy();
+    await act(async () => { box.querySelector('[aria-label="Delete old ref"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(ran[1]).toEqual(['delete', 'l2']);
+  });
+  test('the Library tab is gone: three views, and the drawer does the archiving', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'FilmAgentPlayground.js'), 'utf8');
+    expect(src).toContain("const VIEWS = [['preview', 'Generations'], ['script', 'Script'], ['scene', 'FilmJam']];");
+    expect(src).toContain('onArchive={archive} onDelete={deleteArchived}');
+    expect(fs.existsSync(path.join(__dirname, '..', 'components', 'film', 'Library.js'))).toBe(false);
   });
 });
 
@@ -277,26 +352,17 @@ describe('name and tags in the preview', () => {
   });
 });
 
-describe('the Library', () => {
-  test('search goes by name and kind', () => {
-    const items = [{ name: 'Morwen face', kind: 'image' }, { name: 'Morwen walk', kind: 'video' }, { name: 'Cat', kind: 'image' }];
-    expect(searchLibrary(items, 'morwen', '').map((i) => i.name)).toEqual(['Morwen face', 'Morwen walk']);
-    expect(searchLibrary(items, 'morwen', 'video').map((i) => i.name)).toEqual(['Morwen walk']);
-    expect(searchLibrary(items, '', '')).toHaveLength(3);
-  });
-  test('its source reaches no film tool', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'Library.js'), 'utf8');
-    ['api/film/tools', 'api/film/session', 'deleteFromLibrary', 'clearLibrary'].forEach((word) => expect(src).not.toContain(word));
-  });
-});
-
 describe('the session', () => {
-  test('what is rendering stays in sight, and opens Generations', async () => {
+  test('what is rendering stays in sight, opens in Preview, and each one can be cancelled', async () => {
     const onShow = jest.fn();
-    const { box } = await mount(<Session events={[]} busy say={async () => {}} stop={() => {}} running={[{ name: 'T3', label: 'the walk', at: Date.now() - 65000 }]} onShowRunning={onShow} />);
+    const onCancel = jest.fn();
+    const { box } = await mount(<Session events={[]} busy say={async () => {}} stop={() => {}} running={[{ name: 'T3', label: 'the walk', at: Date.now() - 65000 }]} onShowRunning={onShow} onCancelRunning={onCancel} />);
     expect(box.textContent).toContain('T3');
     expect(box.textContent).toContain('1:05');
-    await act(async () => { box.querySelector('[aria-label="Generations"]').click(); });
+    await act(async () => { box.querySelector('[aria-label="Cancel T3"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(onCancel).toHaveBeenCalledWith('T3');
+    expect(onShow).not.toHaveBeenCalled();
+    await act(async () => { box.querySelector('[aria-label="Rendering"]').click(); });
     expect(onShow).toHaveBeenCalled();
   });
   test('a step and its end are one line, and a refusal says why', () => {
@@ -367,5 +433,102 @@ describe('after a reset', () => {
   test('the conversation starts again from it', () => {
     const t = threadOf([{ type: 'you', text: 'old' }, { type: 'text', text: 'old answer' }, { type: 'you', text: '/reset' }, { type: 'reset' }, { type: 'you', text: 'new' }]);
     expect(t.map((x) => x.text)).toEqual(['new']);
+  });
+});
+
+describe('the script tab', () => {
+  const type = async (box, text) => {
+    const area = box.querySelector('textarea');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, text);
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    return area;
+  };
+  test("it holds the director's script, word for word, to edit", async () => {
+    const script = 'EXT. FARM – DAY\n\nMia runs with the kite.';
+    const { box } = await mount(<ScriptView studio={{ ...emptyStudio(), script }} onSave={async () => {}} />);
+    expect(box.querySelector('textarea').value).toBe(script);
+    expect(box.querySelector('[data-state]').textContent).toBe('Saved');
+  });
+  test('a film with no script shows an empty page and says a film can have none', async () => {
+    const { box } = await mount(<ScriptView studio={emptyStudio()} onSave={async () => {}} />);
+    expect(box.querySelector('textarea').value).toBe('');
+    expect(box.querySelector('textarea').placeholder).toBe('Paste or type your script. A film can have none.');
+    expect(box.querySelector('[data-state]').textContent).toBe('');
+    expect((await mount(<ScriptView studio={emptyStudio()} loading />)).box.textContent).toBe('Opening the film…');
+  });
+  test('what is typed is saved as typed, once, when typing stops', async () => {
+    jest.useFakeTimers();
+    const onSave = jest.fn(async () => {});
+    const { box } = await mount(<ScriptView studio={emptyStudio()} onSave={onSave} />);
+    await type(box, 'EXT. FARM');
+    await type(box, 'EXT. FARM – DAY');
+    expect(onSave).not.toHaveBeenCalled();
+    expect(box.querySelector('[data-state]').textContent).toBe('Saving…');
+    await act(async () => { jest.advanceTimersByTime(700); });
+    expect(onSave.mock.calls).toEqual([['EXT. FARM – DAY']]);
+    jest.useRealTimers();
+  });
+  test('words changed back while a save is on its way are saved too, not lost', async () => {
+    jest.useFakeTimers();
+    const onSave = jest.fn(() => new Promise(() => {}));
+    const { box } = await mount(<ScriptView studio={{ ...emptyStudio(), script: 'A' }} onSave={onSave} />);
+    await type(box, 'A x');
+    await act(async () => { jest.advanceTimersByTime(700); });
+    await type(box, 'A');
+    await act(async () => { jest.advanceTimersByTime(700); });
+    expect(onSave.mock.calls).toEqual([['A x'], ['A']]);
+    expect(box.querySelector('[data-state]').textContent).toBe('Saving…');
+    jest.useRealTimers();
+  });
+  test('a save that fails says so and keeps the words on the page', async () => {
+    jest.useFakeTimers();
+    const { box } = await mount(<ScriptView studio={emptyStudio()} onSave={async () => { throw new Error('offline'); }} />);
+    await type(box, 'EXT. FARM – DAY');
+    await act(async () => { jest.advanceTimersByTime(700); });
+    expect(box.querySelector('[data-state]').textContent).toBe('Not saved: offline');
+    expect(box.querySelector('textarea').value).toBe('EXT. FARM – DAY');
+    jest.useRealTimers();
+  });
+  test('a script edited after its shots were made says so', async () => {
+    const script = 'EXT. FARM – DAY\nMia runs.';
+    const fresh = { ...emptyStudio(), script, shotList: { scriptHash: scriptHash(script) } };
+    expect((await mount(<ScriptView studio={fresh} onSave={async () => {}} />)).box.querySelector('[data-stale]')).toBeNull();
+    const { box } = await mount(<ScriptView studio={{ ...fresh, script: `${script} Fast.` }} onSave={async () => {}} />);
+    expect(box.querySelector('[data-stale]').textContent).toBe('The script changed after its shots were made.');
+  });
+  test('it replaces Generations, and the tabs wait while an edit is open', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'FilmAgentPlayground.js'), 'utf8');
+    expect(src).toContain("const VIEWS = [['preview', 'Generations'], ['script', 'Script'], ['scene', 'FilmJam']];");
+    expect(src).not.toContain('GenerationsView');
+    expect(src).toContain('onClick={() => { if (!workbench) setView(k); }}');
+    expect(src).toContain("title={workbench ? 'Finish the edit: Use this or Cancel' : undefined}");
+  });
+});
+
+describe('FilmJam', () => {
+  const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
+  test('an unchanged board is the plan it came from; one change is a new layout', () => {
+    const plan = { name: 'P1', scene: JSON.parse(JSON.stringify(normalizeScene(SCENE))) };
+    expect(sameLayout(SCENE, plan)).toBe(true);
+    expect(sameLayout({ ...SCENE, elements: SCENE.elements.map((e, i) => (i === 0 ? { ...e, x: e.x + 1 } : e)) }, plan)).toBe(false);
+    expect(sameLayout(SCENE, null)).toBe(false);
+  });
+  test('the footer holds three decisions, and its messages are one line each', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'SceneBoard.js'), 'utf8');
+    ['Send blockout video', 'Write prompt', 'dry_run', 'Look pass', 'label="Plate"', 'label="Cut order"'].forEach((word) => expect(src).not.toContain(word));
+    ['Render with looks', 'label="Looks like"', 'label="Shot order"', 'Render a previz of this layout first', 'Give a shape a look first (Looks like)'].forEach((word) => expect(src).toContain(word));
+    expect(src).toContain('say(`@${out.name} is the previz of @${name}. Check people and cameras against the layout.`)');
+    expect(src).toContain('say(`@${out.name} renders @${previz.name} with looks. Check each shape became its look.`)');
+  });
+});
+
+describe('session lines', () => {
+  test('every tool the agent calls reads as plain words', () => {
+    const internal = ['settle_renders', 'results', 'read_transcript', 'save_transcript', 'merge_film', 'archive', 'forget_media', 'write_screenplay', 'set_script'];
+    const raw = FILM_TOOLS.map((t) => t.name).filter((n) => !internal.includes(n)).filter((n) => stepText({ tool: n, args: {} }) === n);
+    expect(raw).toEqual([]);
+    expect(stepText({ tool: 'look_pass', args: { source: 'T4' } })).toBe('Renders T4 with looks');
   });
 });

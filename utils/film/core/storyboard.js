@@ -46,6 +46,15 @@ export const maskFrame = async ({ url, instruction = '', config } = {}, ctx) => 
 // repair. (An API failure is never re-asked — it is the error.)
 const SPAN_SLOT = '@@BRIEF@@';
 const MOMENT_SECONDS = [4, 15];
+// A scene is one take: a Seedance 2.5 take runs up to 30 s.
+export const SHEET_SECONDS = [4, 30];
+// A shot's size and camera move, as a shot list writes them.
+export const SHOT_SIZES = ['Wide', 'Mid', 'Close', 'Extreme close'];
+export const SHOT_MOVES = ['Static', 'Pan', 'Tilt', 'Push in', 'Pull out', 'Track', 'Handheld'];
+const MAX_BEATS = 8;
+// A scene off the asked length by more than this share of it gets one corrective ask.
+export const LENGTH_SLACK = 0.2;
+export const lengthOff = (got, asked) => !!asked && Math.abs(got - asked) > asked * LENGTH_SLACK;
 // A quote may run across a numbered list ("…rituals.\n2. He picks…" quoted as "…rituals. He
 // picks…"): list numbers are layout, not words of the script.
 const scriptWords = (script) => normText(String(script || '').replace(/^[ \t]*\d{1,3}[.)][ \t]+/gm, ''));
@@ -158,22 +167,30 @@ export const withDialogueGate = async (source, field, run) => {
 // One planner call per scene: the scene's own words (never the whole script), its place's
 // landmarks when an earlier scene there already fixed them, the end frame of the scene before
 // when it is in the same place, and the plates of who is in it. The scene is ONE take that may
-// cut between its views. Code checks what the call promises — 4–15 s, landmarks, 1–3 views,
-// every beat on a listed view, a gaze target that is never the lens, a start and an end — with
+// cut between its views. Code checks what the call promises — 4–30 s, landmarks, 1–3 views,
+// 1–8 beats whose seconds add up to the scene's, each on a listed view with a size, a move and
+// only the scene's people, a gaze target that is never the lens, a start and an end — with
 // ONE corrective re-ask naming the failures, then an error naming the scene.
 // The camera itself — never "the audience", which on a stage is people in the scene.
 const LENS_RE = /\b(camera|lens)\b/i;
 const str = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim();
-const sheetProblems = (sh) => {
+const sheetProblems = (sh, people = []) => {
   const out = [];
-  if (!(sh.seconds >= MOMENT_SECONDS[0] && sh.seconds <= MOMENT_SECONDS[1])) out.push(`seconds must be ${MOMENT_SECONDS[0]}–${MOMENT_SECONDS[1]}`);
+  if (!(sh.seconds >= SHEET_SECONDS[0] && sh.seconds <= SHEET_SECONDS[1])) out.push(`seconds must be ${SHEET_SECONDS[0]}–${SHEET_SECONDS[1]}`);
   if (!sh.landmarks) out.push('no landmarks for the place');
   if (!sh.views.length || sh.views.length > 3) out.push('needs 1–3 views');
   sh.views.forEach((vw) => { if (!vw.name || !vw.from) out.push('every view needs a name and where the camera stands'); });
   if (!sh.start) out.push('no start frame described');
   if (!sh.end) out.push('no end frame described');
-  if (!sh.beats.length || sh.beats.length > 4) out.push('needs 1–4 beats');
+  if (!sh.beats.length || sh.beats.length > MAX_BEATS) out.push(`needs 1–${MAX_BEATS} beats`);
+  const total = sh.beats.reduce((t, b) => t + (b.seconds || 0), 0);
+  if (sh.beats.length && total !== sh.seconds) out.push(`the beats' seconds add up to ${total}, not the scene's ${sh.seconds}`);
+  const names = people.map((p) => p.name);
   sh.beats.forEach((b, k) => {
+    if (!(Number.isInteger(b.seconds) && b.seconds >= 2)) out.push(`beat ${k + 1}: seconds must be a whole number, 2 or more`);
+    if (!SHOT_SIZES.includes(b.size)) out.push(`beat ${k + 1}: size must be one of ${SHOT_SIZES.join(', ')}`);
+    if (!SHOT_MOVES.includes(b.move)) out.push(`beat ${k + 1}: move must be one of ${SHOT_MOVES.join(', ')}`);
+    if (names.length) b.who.filter((w) => !names.includes(w)).forEach((w) => out.push(`beat ${k + 1}: "${w}" is not one of the scene's people (${names.join(', ')})`));
     if (!sh.views.some((vw) => vw.name === b.view)) out.push(`beat ${k + 1}: its view "${b.view}" is not one of the scene's views`);
     if (!b.action) out.push(`beat ${k + 1}: no action`);
     if (!b.looksAt) out.push(`beat ${k + 1}: says nothing about what anyone looks at`);
@@ -183,7 +200,9 @@ const sheetProblems = (sh) => {
 };
 const retryLine = (problems) => `\nRETRY — your previous answer broke these rules; fix every one:\n${problems.map((x) => `• ${x}`).join('\n')}\n`;
 
-export const blockScene = async ({ scene, landmarks = '', before = '', people = [], references = [], labels = [], unplated = [], note = '', effort = null, config } = {}, ctx) => {
+// `seconds` is the length the director asked for: a sheet off it by more than LENGTH_SLACK shares the
+// one corrective ask, and one still off comes back as it is, for the caller to say so.
+export const blockScene = async ({ scene, landmarks = '', before = '', people = [], references = [], labels = [], unplated = [], note = '', seconds = null, effort = null, config } = {}, ctx) => {
   const words = String(scene?.text || '').trim();
   if (!words) throw new Error('This scene has no words to block — it needs its script.');
   const refs = fitList(references, 10, 'plates for the 1st AD');
@@ -202,6 +221,7 @@ export const blockScene = async ({ scene, landmarks = '', before = '', people = 
     before ? `The scene before happens in the same place and ends on this frame: ${before}` : '',
     `The scene's words:\n${fence}\n${words}\n${fence}`,
     String(note || '').trim() ? `DIRECTOR'S NOTE — apply it:\n${String(note).trim()}` : '',
+    seconds ? await promptStep('shot-list', 'length', { seconds: String(seconds) }) : '',
   ].filter(Boolean).join('\n');
   const ask = async (retry) => {
     const { content } = await ctx.client.reason({ prompt: `${brief}\n${retry}\nBlock this scene and return the JSON.`, systemPrompt: system, images: refs, modelId: getModel('reasoner', config), reasoningEffort: effort || getRuntime(config).reasoningEffort });
@@ -211,17 +231,18 @@ export const blockScene = async ({ scene, landmarks = '', before = '', people = 
       landmarks: landmarks || str(raw.landmarks),
       views: (Array.isArray(raw.views) ? raw.views : []).map((vw) => ({ name: str(vw?.name), from: str(vw?.from) })),
       start: str(raw.start),
-      beats: (Array.isArray(raw.beats) ? raw.beats : []).map((b) => ({ view: str(b?.view), action: str(b?.action), looksAt: str(b?.looksAt) })),
+      beats: (Array.isArray(raw.beats) ? raw.beats : []).map((b) => ({ view: str(b?.view), seconds: Number(b?.seconds), size: str(b?.size), move: str(b?.move), who: (Array.isArray(b?.who) ? b.who : []).map(str).filter(Boolean), action: str(b?.action), looksAt: str(b?.looksAt) })),
       against: str(raw.against),
       sound: str(raw.sound),
       end: str(raw.end),
     };
   };
   let out = await ask('');
-  let bad = sheetProblems(out);
-  if (bad.length) {
-    out = await ask(retryLine(bad));
-    bad = sheetProblems(out);
+  let bad = sheetProblems(out, people);
+  if (bad.length || lengthOff(out.seconds, seconds)) {
+    const length = lengthOff(out.seconds, seconds) ? `\n${await promptStep('shot-list', 'length-retry', { got: String(out.seconds), seconds: String(seconds) })}\n` : '';
+    out = await ask(`${bad.length ? retryLine(bad) : ''}${length}`);
+    bad = sheetProblems(out, people);
   }
   if (bad.length) throw new Error(`${scene.slug || 'The scene'} failed the checks: ${bad.join(' · ')}`);
   return { place: scene.place, ...out };
@@ -238,7 +259,8 @@ export const sceneMotion = (sc) => {
     const cut = i === 0 || b.view !== sc.beats[i - 1].view;
     if (cut) shot += 1;
     const where = !cut ? '' : i === 0 ? `Shot ${shot} — the camera is ${fromOf(b.view)}. ` : `Shot ${shot} — the shot cuts to the camera ${fromOf(b.view)}. `;
-    lines.push(`${where}${b.action} Eyes on: ${b.looksAt}.`);
+    const framing = b.size && b.move ? `${b.size} shot, ${b.move === 'Static' ? 'the camera holds still' : `camera: ${b.move.toLowerCase()}`}. ` : '';
+    lines.push(`${where}${framing}${b.action} Eyes on: ${b.looksAt}.`);
   });
   if (sc.against) lines.push(`Working against them: ${sc.against}`);
   lines.push(`At the end: ${sc.end}`);

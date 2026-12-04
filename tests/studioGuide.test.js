@@ -49,7 +49,6 @@ describe('a reference that is gone, and values no one gave', () => {
   const { defaultVideoModelKey } = require('../utils/film/suiteConfig');
   const { emptyProject } = require('../utils/film/projectShape');
   const { bibleEntry } = require('../utils/film/timelineModel');
-  const { shotsOf } = require('../components/film/ShotsView');
   const el = { ...newElement({ kind: 'character', name: 'A' }), id: 'el-here' };
   const s = { ...emptyStudio(), elements: [el] };
   const text = '{{el:el-here}} waits for {{el:el-gone}}.';
@@ -71,10 +70,8 @@ describe('a reference that is gone, and values no one gave', () => {
     expect(emptyBar(s).seconds).toBe(DEFAULT_SHOT_SECONDS);
     expect(newShot({}).seconds).toBe(DEFAULT_SHOT_SECONDS);
   });
-  test('a new project has no title, a bible entry needs its role, and untitled shots are numbered', () => {
+  test('a new project has no title, and a bible entry needs its role', () => {
     expect(emptyProject({ id: 'p' }).title).toBe('');
     expect(() => bibleEntry({ name: 'x' })).toThrow(/needs a role/);
-    const many = Array.from({ length: 27 }, (_, k) => ({ id: `s${k}`, title: '' }));
-    expect(shotsOf({ scenes: [{ title: 'T', shots: many }] }).map((x) => x.label).slice(-2)).toEqual(['T · 26', 'T · 27']);
   });
 });

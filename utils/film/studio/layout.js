@@ -1,6 +1,7 @@
 // THE FILM LAID OUT — what a shot list and a scene's blocking do to the film, whoever asked for them.
 import { findElement, findScene, findShot, newElement, newScene, newShot, pad2, shotNumber, tokenized, uid } from './model';
 import { sceneMotion } from '../core/storyboard';
+import { stampCodes } from './codes';
 
 const lower = (x) => String(x || '').trim().toLowerCase();
 // An element by its exact name (names are handed to the planners, so nothing is guessed).
@@ -9,23 +10,40 @@ export const elementNamed = (elements, kind, name) => elements.find((e) => !e.vi
 // PICKING THE SHOT LIST — the film laid out: every person and place it names that Cast & World
 // lacks becomes an element without a plate (Casting's to-do); each scene becomes a scene (its
 // slugline, place, the script's words, who is in it) with its blocking picked and its shot made.
-export const applyShotList = (s, payload) => {
+// A heading the film already has keeps its scene: its id, its shots with their codes and takes; the
+// sheet is rebuilt. A new heading gets a code between its neighbours. A heading that is gone leaves
+// the shot list, and its takes stay in the film, unplaced, carrying their shot's code.
+const headingOf = (sc) => `${sc.place}${sc.time ? ` · ${sc.time}` : ''}`;
+export const applyShotList = (given, payload) => {
+  const s = stampCodes(given);
   let elements = s.elements;
   const add = (kind, name, aka = []) => { if (![name, ...aka].some((n) => elementNamed(elements, kind, n))) elements = [...elements, newElement({ kind, name })]; };
   (payload.people || []).forEach((p) => add('character', p.name, p.aka));
   (payload.places || []).forEach((name) => add('location', name));
-  const scenes = payload.scenes.map((sc) => newScene(`${sc.place}${sc.time ? ` · ${sc.time}` : ''}`, sc));
-  let next = { ...s, shotList: payload, elements, scenes };
+  // The first scene of a heading keeps the film's first scene of that heading, the second its second.
+  const waiting = new Map();
+  s.scenes.forEach((old) => waiting.set(old.title, [...(waiting.get(old.title) || []), old]));
+  const scenes = payload.scenes.map((sc) => {
+    const fresh = newScene(headingOf(sc), sc);
+    const old = (waiting.get(fresh.title) || []).shift();
+    return old ? { ...old, ...fresh, id: old.id, blocking: old.blocking || fresh.blocking, shots: old.shots } : fresh;
+  });
+  const kept = new Set(scenes.map((sc) => sc.id));
+  const loose = s.scenes.filter((sc) => !kept.has(sc.id)).flatMap((sc) => sc.shots.flatMap((sh) => sh.takes?.versions || []));
+  const unplaced = loose.length ? { picked: null, ...(s.unplaced || {}), versions: [...(s.unplaced?.versions || []), ...loose] } : s.unplaced;
+  let next = { ...s, shotList: payload, elements, scenes, unplaced };
   payload.scenes.forEach((sc, i) => {
     if (!sc.sheet) return;
     const id = scenes[i].id;
     const ids = (sc.people || []).map((n) => elementNamed(next.elements, 'character', n)?.id).filter(Boolean);
     const blocking = { ...sc.sheet, place: sc.place, elementIds: ids, unplated: [] };
     const vid = uid('v-');
-    next = { ...next, scenes: next.scenes.map((x) => (x.id === id ? { ...x, blocking: { versions: [{ id: vid, at: Date.now(), by: 'ad', kind: 'blocking', status: 'picked', payload: blocking }], picked: vid } } : x)) };
+    const at = Date.now();
+    const before = (scenes[i].blocking?.versions || []).map((v) => (v.status === 'picked' ? { ...v, status: 'kept' } : v));
+    next = { ...next, scenes: next.scenes.map((x) => (x.id === id ? { ...x, blocking: { versions: [...before, { id: vid, at, by: 'ad', kind: 'blocking', status: 'picked', payload: blocking }], picked: vid, ...(before.length ? { pickedAt: at } : {}) } } : x)) };
     next = applyBlocking(next, id, blocking);
   });
-  return next;
+  return stampCodes(next);
 };
 
 // PICKING A SCENE'S BLOCKING — the scene's shot takes its text and sheet (a blocked shot already

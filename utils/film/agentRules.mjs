@@ -26,28 +26,31 @@ export const agentSkill = (file) => {
 // THE FILM'S STATE as it rides with a director's message: short lines of data built from what
 // list_project answers. Names, ids, numbers and statuses only: the script's text, a shot's text and
 // every prompt stay behind list_project and read_result. Long lists keep their first entries
-// (results come newest first) and end with how many were left out.
-export const STATE_CAPS = { elements: 20, shots: 20, gone: 5, results: 30, unfinished: 10, layouts: 10, title: 60 };
+// (results come newest first) and end with how many were left out. Every shot is one short line, in
+// shot order; a film with more shots than the cap lists those with no picked take first.
+export const STATE_CAPS = { elements: 20, shots: 150, gone: 5, results: 30, unfinished: 10, layouts: 10, title: 60 };
 const UNFINISHED = ['running', 'failed'];
 export const filmStateLines = (film = {}, caps = STATE_CAPS) => {
   const short = (text) => { const t = String(text || '').replace(/\s+/g, ' ').trim(); return t.length > caps.title ? `${t.slice(0, caps.title)}…` : t; };
   const capped = (list, max) => (list.length > max ? [...list.slice(0, max), `(+${list.length - max})`] : list);
   const words = String(film.script || '').trim().split(/\s+/).filter(Boolean).length;
   const elements = film.cast_and_world || [];
-  const shots = (film.scenes || []).flatMap((sc) => (sc.shots || []).map((sh) => ({ sc, sh })));
+  const shots = film.shots || [];
   const results = film.results || [];
-  const titleOf = new Map(shots.map(({ sc, sh }) => [sh.id, sh.title || sc.title]));
   const finished = (type) => results.filter((r) => r.type === type && !UNFINISHED.includes(r.status));
   const lines = [`film: ${short(film.name)}`, `script: ${words ? `${words} words` : 'none'}`];
   lines.push(`cast_and_world: ${elements.length}`);
   capped(elements.map((el) => `- ${short(el.name)} | ${el.kind} | plate ${el.plate || 'none'}`), caps.elements).forEach((l) => lines.push(l));
   lines.push(`shots: ${shots.length}`);
-  capped(shots.map(({ sc, sh }) => `- ${sc.n} | scene_id ${sc.id} | shot_id ${sh.id} | ${short(sh.title || sc.title)} | ${sh.seconds} s | sheet ${sh.sheet ? 'yes' : 'no'} | take ${sh.take || 'none'}`), caps.shots).forEach((l) => lines.push(l));
-  capped(shots.filter(({ sh }) => sh.gone_from_cast_and_world).map(({ sc, sh }) => `gone_from_cast_and_world, shot ${sc.n}: ${short(sh.gone_from_cast_and_world)}`), caps.gone).forEach((l) => lines.push(l));
+  const takeOf = (sh) => (sh.take ? `${sh.take} ${sh.picked ? 'picked' : 'newest'}` : 'none');
+  const lineOf = (sh) => `- ${[sh.shot, ...(sh.planned ? [short(sh.title), `${sh.seconds} s`, `sheet ${sh.sheet ? 'yes' : 'no'}`] : []), `take ${takeOf(sh)}`].join(' | ')}`;
+  const listed = shots.length > caps.shots ? [...shots.filter((sh) => !sh.picked), ...shots.filter((sh) => sh.picked)] : shots;
+  capped(listed.map(lineOf), caps.shots).forEach((l) => lines.push(l));
+  capped(shots.filter((sh) => sh.gone_from_cast_and_world).map((sh) => `gone_from_cast_and_world, shot ${sh.shot}: ${short(sh.gone_from_cast_and_world)}`), caps.gone).forEach((l) => lines.push(l));
   lines.push(`results: ${results.length}`);
   ['image', 'video'].forEach((type) => { const list = finished(type); if (list.length) lines.push(`- ${type}: ${capped(list.map((r) => r.name), caps.results).join(', ')}`); });
   const layouts = finished('plan');
-  if (layouts.length) lines.push(`- plan: ${capped(layouts.map((r) => `${r.name} (${short(titleOf.get(r.shot_id) || r.label)})`), caps.layouts).join(', ')}`);
+  if (layouts.length) lines.push(`- plan: ${capped(layouts.map((r) => `${r.name} (${r.shot || short(r.label)})`), caps.layouts).join(', ')}`);
   UNFINISHED.forEach((status) => { const list = results.filter((r) => r.status === status); if (list.length) lines.push(`- ${status}: ${capped(list.map((r) => `${r.name} (${r.type})`), caps.unfinished).join(', ')}`); });
   return lines;
 };

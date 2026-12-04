@@ -16,9 +16,10 @@ import { MAX_SECONDS as LAYOUT_MAX_SECONDS, MIN_SECONDS as LAYOUT_MIN_SECONDS, c
 import { shotFacts } from './scene/geometry';
 import { characterVariations, finishDraft, locationVariations } from './core/operations';
 import { DRAFT_MODE, IMAGE_MODEL_OPTIONS, MIN_SHOT_SECONDS, VIDEO_MODEL_OPTIONS, clampShotSeconds, clampSizeForModel, defaultImageModelKey, defaultVideoModelKey, draftFinalsOf, getModel, getRuntime, videoTraits } from './suiteConfig';
-import { ELEMENT_KINDS, addVersion, allVersions, containersOf, emptyStudio, findShot, goneRefs, goneRefsMessage, loadStudio, namedText, newElement, newScene, newShot, patchVersion, pickVersion, plateOf, rejectVersion, scriptHash, shotNumber, takeOf, uid, updateContainer, usedOf, withFilmStyle } from './studio/model';
+import { ELEMENT_KINDS, addVersion, allVersions, containersOf, emptyStudio, findShot, goneRefs, goneRefsMessage, loadStudio, namedText, newElement, newScene, newShot, patchVersion, pickVersion, plateOf, rejectVersion, scriptHash, uid, updateContainer, usedOf, withFilmStyle } from './studio/model';
 import { mergeStudio, nameVersions, withRemovals } from './studio/sync';
 import { applyShotList } from './studio/layout';
+import { asCode, betweenCode, codesOf, compareCodes, nextCode, pickTake, shotsOf, stampCodes, takeOfCode } from './studio/codes';
 import { shotList } from './core/shotList';
 import { parseScript } from './core/scriptForm';
 import { writeScreenplay } from './core/story';
@@ -88,42 +89,42 @@ const tool = (name, description, properties, required = []) => ({ type: 'functio
 export const FILM_TOOLS = [
   tool('ensure_project', 'Make sure the film exists.', { ...PROJECT, name: str('Its name, if it is new and the director named it.') }, ['project']),
   tool('add_media', "Bring the director's image or video into the film and the Library. It gets a name: R1 for a picture, T1 for a video.", { ...PROJECT, data_url: str('The file as a base64 data URL.'), url: str('Or a http(s) or media-store URL.'), label: str('What it is, in a few words.') }, ['project']),
-  tool('list_project', "The film in full: the script's text, Cast & World, its shots (each filed under a scene) with their text, and every picture and video with its name, status, place, parent and tags. Optionally only one tag.", { ...PROJECT, tag: str('Only results with this tag.') }, ['project']),
+  tool('list_project', "The film in full: the script's text, Cast & World, its shots in order (each by its number, with its title, length, text and the take its cut uses), and every picture and video with its name, status, shot, place, parent and tags. Optionally only one tag.", { ...PROJECT, tag: str('Only results with this tag.') }, ['project']),
   tool('read_result', 'One result in full, with the prompt and references it was made from.', { ...PROJECT, name: str('Its name, e.g. T3.') }, ['project', 'name']),
   tool('read_skill', 'Read a craft skill: how to prompt a model or how to edit. With no id, lists the skills.', { id: str('A skill id, e.g. sd25-pe or sd-editing.') }),
   tool('search_library', "Search this film's Library: every picture and video it has used, including from Canvas. Returns items you can bring in with use_from_library.", { ...PROJECT, query: str('Words in the name. Empty lists the newest.'), kind: { type: 'string', enum: ['image', 'video'] } }, ['project']),
   tool('use_from_library', 'Bring a Library item into this film. It gets a name here.', { ...PROJECT, id: str('The Library item id.') }, ['project', 'id']),
-  tool('add_shot', 'Add a shot to the film, after the last one. Renders nothing. Shoot it with generate_video and shot_id.', { ...PROJECT, title: str('Its title.'), seconds: { type: 'number', description: 'Its length in seconds, if known.' }, text: str("What the shot is, in the director's words.") }, ['project', 'title']),
-  tool('place', 'Give a result its place in the film: a picture to someone or something in Cast & World (it becomes their plate), a video to a shot. A new name in element adds them to Cast & World.', { ...PROJECT, name: str('The result, e.g. R1.'), element: str('Who or what the picture is, by name.'), kind: { type: 'string', enum: ELEMENT_KINDS }, description: str('A short description, for a new element.'), shot_id: str('For a video: the shot, from list_project.') }, ['project', 'name']),
+  tool('add_shot', 'Add a shot to the shot list: after the last one, or after the shot named in after. It answers with its shot number. Renders nothing. Shoot it with generate_video and that shot.', { ...PROJECT, title: str('Its title.'), seconds: { type: 'number', description: 'Its length in seconds, if known.' }, text: str("What the shot is, in the director's words."), shot: str('Its shot number, only when the director gave one, e.g. "025".'), after: str('The shot it comes after, e.g. "020". It gets a number between that one and the next.') }, ['project', 'title']),
+  tool('place', 'Give a result its place in the film: a picture to someone or something in Cast & World (it becomes their plate), a video to a shot. A new name in element adds them to Cast & World.', { ...PROJECT, name: str('The result, e.g. R1.'), element: str('Who or what the picture is, by name.'), kind: { type: 'string', enum: ELEMENT_KINDS }, description: str('A short description, for a new element.'), shot: str('For a video: the shot it is for, e.g. "020".') }, ['project', 'name']),
   tool('pick', "Make a picture the plate of its element, or a take the one its shot's cut uses. Only when the director asked.", { ...PROJECT, name: str('The result.') }, ['project', 'name']),
   tool('reject', 'Reject a result. Only when the director asked.', { ...PROJECT, name: str('The result.') }, ['project', 'name']),
   tool('generate_image', 'Make a picture from a prompt, optionally from pictures in the film. Cite a picture in the prompt by its name, e.g. @R1, or by @ and the Cast & World name it is the plate of; it must be in refs. Returns when it is done.', { ...PROJECT, prompt: str('The prompt.'), refs: names('Pictures it is made from, in order.'), model: IMAGE_MODEL, size: str('e.g. 2K, or WxH. seedream55 renders up to 3840x2160 (4K as WxH) and up to 10 refs; seedreamPro caps at 2048x2048.'), label: str('What it is.') }, ['project', 'prompt']),
   tool('write_screenplay', "Write a screenplay from the director's idea and make it the film's script. Their earlier text stays as a version. Returns when it is done.", { ...PROJECT, idea: str("The idea, the director's words unchanged."), note: str("The director's note, if any.") }, ['project', 'idea']),
   tool('set_script', "Keep the director's own script as the film's script, unchanged.", { ...PROJECT, script: str("The script, the director's words unchanged.") }, ['project', 'script']),
-  tool('shot_list', "Break a screenplay down into its shots, one for each heading, and lay the film out from it: the shots, and everyone and everywhere it names, waiting for plates. Uses the film's script unless given one. Returns when it is done.", { ...PROJECT, script: str("The screenplay, the director's words unchanged."), note: str("The director's note, if any."), seconds: { type: 'number', description: 'The length the director asked for, per shot, if any.' }, replace: { type: 'boolean', description: 'Only when the director agreed to replace the shots the film has, and their takes.' } }, ['project']),
-  tool('scene_views', "Draw the camera views a shot needs, each an edit of the place's plate so every view is the same room in the same light. Returns when it is done.", { ...PROJECT, scene_id: str("The shot's scene id, from list_project.") , image_model: IMAGE_MODEL }, ['project', 'scene_id']),
+  tool('shot_list', "Break a screenplay down into its shots, one for each heading, and lay the film out from it: the shots, and everyone and everywhere it names, waiting for plates. Uses the film's script unless given one. Returns when it is done.", { ...PROJECT, script: str("The screenplay, the director's words unchanged."), note: str("The director's note, if any."), seconds: { type: 'number', description: 'The length the director asked for, per shot, if any.' }, replace: { type: 'boolean', description: 'Only when the director agreed to break down a film that already has shots: a shot whose heading stays keeps its number and takes, and nothing made is deleted.' } }, ['project']),
+  tool('scene_views', "Draw the camera views a shot needs, each an edit of the place's plate so every view is the same room in the same light. Returns when it is done.", { ...PROJECT, scene_id: str('The shot, e.g. "020".') , image_model: IMAGE_MODEL }, ['project', 'scene_id']),
   tool('cast', "Cast the film: plan the characters, places and props from the script or the director's words, and draw a plate for each in Cast & World under their names. A character gets a frontal face plate and a full-body sheet. Anyone already plated is left alone. Returns when it is done.", { ...PROJECT, brief: str("Who or what to cast, the director's words unchanged. Leave out to cast from the film's script."), note: str("The director's note, if any."), names: names('Exactly who and what to draw, under exactly these names. Nothing else is drawn.') , image_model: IMAGE_MODEL }, ['project']),
   tool('variations', "More pictures of one element, each an edit of its plate so identity and place hold: background plates of a location (other angles, times, weather), looks of a character (costume, age). With no plate yet, one is drawn from the description first and becomes the plate. New ones sit beside the plate. Returns when it is done.", { ...PROJECT, element: str('Who or where, by their Cast & World name.'), kind: { type: 'string', enum: ELEMENT_KINDS, description: 'Only if the element is new.' }, description: str('What it looks like, for an element with no plate.'), direction: str("What should differ, the director's words unchanged."), count: { type: 'integer', minimum: 1, maximum: 8, description: 'How many. Defaults to 4.' } , image_model: IMAGE_MODEL }, ['project', 'element']),
   tool('storyboard', "Draw a storyboard: the script's key moments as numbered panels on ONE sheet. Uses the film's script unless given one, and each location's plate by its place. Comes back with every panel's motion prompt and length, ready for generate_video. Returns when it is done.", { ...PROJECT, script: str("The script, the director's words unchanged. Leave out to use the film's script."), panels: { type: 'integer', minimum: 1, description: 'How many panels, only if the director named a number. Left out, the story decides.' }, refs: names('Pictures of the cast and world, in order.'), style: str('The look, if they named one.'), note: str("The director's note on what to select."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project']),
-  tool('previz_video', "Make a previz video from a FilmJam layout: where everyone stands, how they move and how each camera frames them, as a grey blockout draft with no sound. Give a layout as scene (elements with positions in metres, cameras with lens and cut order) or a saved plan that holds one. The layout is kept in the film as a plan. Returns at once; use wait.", { ...PROJECT, scene: { type: 'object', description: 'The layout: { ratio, title, elements: [...] }.' }, plan: str('A saved plan holding a layout, e.g. P2, instead of scene.'), blockout: { type: 'boolean', description: 'Send the blockout video of the layout with the prompt. On unless told otherwise.' }, prompt: str('A prompt already written for this layout by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered or saved.' }, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project']),
+  tool('previz_video', "Make a previz video from a FilmJam layout: where everyone stands, how they move and how each camera frames them, as a grey blockout draft with no sound. Give a layout as scene (elements with positions in metres, cameras with lens and cut order) or a saved plan that holds one. The layout is kept in the film as a plan. Returns at once; use wait.", { ...PROJECT, scene: { type: 'object', description: 'The layout: { ratio, title, elements: [...] }.' }, plan: str('A saved plan holding a layout, e.g. P2, instead of scene.'), shot: str('The shot it is for, e.g. "020". Left out, it stays in its layout\'s shot; a new layout opens the next shot.'), blockout: { type: 'boolean', description: 'Send the blockout video of the layout with the prompt. On unless told otherwise.' }, prompt: str('A prompt already written for this layout by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered or saved.' }, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project']),
   tool('look_pass', "Turn a finished previz take into the real shot with the plates its FilmJam layout gives people and objects: an edit of the take that keeps every path, camera and cut, each coloured shape becoming its plate. Shapes with no plate are named. Always 1080p MOV. Returns at once; use wait.", { ...PROJECT, source: str('The previz take, e.g. T4.'), plates: { type: 'object', description: "Looks as an object: each key a shape's name in the layout, each value the picture it becomes, by name (e.g. C2), over the ones the layout holds; an empty value drops that look. Only the ones the director listed." }, prompt: str('A prompt already written for this take by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered.' }, label: str('What it is.') }, ['project', 'source']),
-  tool('layout_scene', "Lay a shot of the shot list out on FilmJam, as a layout artist stages a storyboard: its set, its people (with their plates) and props, a camera for each cut and every move, in metres, from the shot's sheet. It is kept as a plan and FilmJam opens on it for the director to adjust. Renders nothing. Returns when it is done.", { ...PROJECT, scene: str('The shot, by its title; its number in the film (e.g. 2) or its scene id also work.'), note: str("The director's note, if any.") }, ['project', 'scene']),
-  tool('save_scene', 'Keep a layout from FilmJam in the film as a new plan. Renders nothing.', { ...PROJECT, scene: { type: 'object', description: 'The layout.' }, from: str('The plan it was changed from, if any.') }, ['project', 'scene']),
+  tool('layout_scene', "Lay a shot of the shot list out on FilmJam, as a layout artist stages a storyboard: its set, its people (with their plates) and props, a camera for each cut and every move, in metres, from the shot's sheet. It is kept as a plan and FilmJam opens on it for the director to adjust. Renders nothing. Returns when it is done.", { ...PROJECT, shot: str('The shot it is for, e.g. "020".'), scene: str('Instead of shot: its title.'), note: str("The director's note, if any.") }, ['project']),
+  tool('save_scene', 'Keep a layout from FilmJam in the film as a new plan. Renders nothing.', { ...PROJECT, scene: { type: 'object', description: 'The layout.' }, from: str('The plan it was changed from, if any.'), shot: str('The shot it is for, e.g. "020". Left out, it stays in the shot of the plan it was changed from; a new layout opens the next shot.') }, ['project', 'scene']),
   tool('grab_frame', 'Take one frame of a video as a picture in the film, from the master, to use as a reference. Renders nothing.', { ...PROJECT, name: str('The video, e.g. T3.'), at: { type: 'number', description: 'Seconds into it.' }, last: { type: 'boolean', description: 'Its last frame instead.' } }, ['project', 'name']),
   tool('edit_image', "Edit a picture from the director's words, optionally with their drawn marks. The new version sits beside the picture it edits. Returns when it is done.", { ...PROJECT, source: str('The picture to edit, e.g. R1.'), marked: str('The copy with their red marks on it, if they drew any.'), instruction: str("The director's words, unchanged."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project', 'source', 'instruction']),
-  tool('generate_video', 'Start a new take from a prompt and references. In the prompt, cite each reference by its name, e.g. @R1 or @T3, or by @ and the Cast & World name it is the plate of: every name cited must be in refs or video_refs, and code numbers them for the model. Returns at once; use wait.', { ...PROJECT, prompt: str('The prompt.'), refs: names('Reference pictures, in citation order.'), video_refs: names('Reference videos, in citation order.'), seconds: { type: 'number', description: 'Length in seconds.' }, ratio: str('e.g. 16:9, 9:16, adaptive.'), model: VIDEO_MODEL, quality: { type: 'string', enum: ['draft', 'final'], description: 'draft is 480p and can be finished later. final is MOV now.' }, resolution: str('For a final: 1080p, or 4K on seedance25Premium.'), audio: { type: 'boolean', description: 'Generate sound. Defaults to on.' }, label: str('What it is.'), shot_id: str('The shot this take is for, from list_project or add_shot. Left out, it waits unplaced.'), parent: str('The result this one reworks, if any.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'prompt', 'seconds', 'quality']),
+  tool('generate_video', 'Start a new take from a prompt and references. In the prompt, cite each reference by its name, e.g. @R1 or @T3, or by @ and the Cast & World name it is the plate of: every name cited must be in refs or video_refs, and code numbers them for the model. Returns at once; use wait.', { ...PROJECT, prompt: str('The prompt.'), refs: names('Reference pictures, in citation order.'), video_refs: names('Reference videos, in citation order.'), seconds: { type: 'number', description: 'Length in seconds.' }, ratio: str('e.g. 16:9, 9:16, adaptive.'), model: VIDEO_MODEL, quality: { type: 'string', enum: ['draft', 'final'], description: 'draft is 480p and can be finished later. final is MOV now.' }, resolution: str('For a final: 1080p, or 4K on seedance25Premium.'), audio: { type: 'boolean', description: 'Generate sound. Defaults to on.' }, label: str('What it is.'), shot: str('The shot it is for, e.g. "020". Left out, a rework stays in its parent\'s shot and a new take opens the next shot.'), parent: str('The result this one reworks, if any.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'prompt', 'seconds', 'quality']),
   tool('edit_video', 'Start an edit of a video: only what the prompt names changes. It must read as an instruction and cite the source by its name, e.g. @T3; cite pictures by name too, each in refs. Length and shape follow the source. Always 1080p MOV: there is no draft edit. Returns at once; use wait.', { ...PROJECT, source: str('The video to edit, e.g. T3.'), prompt: str('The instruction.'), refs: names('Pictures the edit uses, in citation order.'), model: VIDEO_MODEL, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'source', 'prompt']),
   tool('finish', 'Start the full-resolution final of a draft: the same picture, MOV. Returns at once; use wait.', { ...PROJECT, name: str('The draft.'), resolution: str('1080p, or 4K on seedance25Premium.') }, ['project', 'name']),
   tool('wait', `Wait for renders to end, up to ${WAIT_LIMIT_S} seconds at a time. Name only renders a tool has returned. Call again for what is still running.`, { ...PROJECT, names: names('The renders.') }, ['project', 'names']),
   tool('look', 'See a finished result. A video comes back with its frames, its technical facts, its volume and its own URL.', { ...PROJECT, name: str('Its name.'), at: { type: 'array', items: { type: 'number' }, description: 'Seconds to see frames at, instead of across its length.' } }, ['project', 'name']),
-  tool('label', 'Organise results: set a label and add or remove tags. Renders nothing.', { ...PROJECT, names: names('The results.'), label: str('Its label.'), add_tags: names('Tags to add.'), remove_tags: names('Tags to remove.') }, ['project', 'names']),
+  tool('label', 'Organise results: set a label, add or remove tags, or move them to a shot. Renders nothing.', { ...PROJECT, names: names('The results.'), label: str('Its label.'), shot: str('The shot they are for, e.g. "020". Empty takes them out of their shot.'), add_tags: names('Tags to add.'), remove_tags: names('Tags to remove.') }, ['project', 'names']),
   tool('cancel', 'Stop renders still running: those this server makes stop now; a video Ark has not begun stops at Ark, one it has begun finishes there and is not recorded. Only when the director asked.', { ...PROJECT, names: names('The running results, e.g. T4.') }, ['project', 'names']),
   tool('archive', 'Take results or Library files out of sight, or bring them back. Renders nothing.', { ...PROJECT, ids: names('Version ids.'), urls: names('Library files that are not results of the film.'), archived: { type: 'boolean' } }, ['project', 'archived']),
   tool('forget_media', 'A file was deleted: take it out of the unplaced pool, and say what else still uses it. With ids, take archived results out of the film for good and say which files nothing uses any more.', { ...PROJECT, url: str('The file.'), ids: names('Archived version ids.') }, ['project']),
   tool('merge_film', 'Bring a Studio tab\'s copy of the film into the saved film, creating it if it is new.', { ...PROJECT, name: str('Its name, if it is new.'), studio: { type: 'object', description: 'The film as the tab holds it.' } }, ['project', 'studio']),
   tool('write_prompt', "Write the prompt for a render under its model's prompt spec: a new video, an edit of a video, or a picture. Give a brief: the director's words unchanged where they describe what happens, and what you add, citing references by name. Pass the prompt it returns unchanged to generate_video, edit_video or generate_image; to change it, write it again. Renders nothing.", { ...PROJECT, for: { type: 'string', enum: ['video', 'video_edit', 'image'] }, brief: str("What the render shows: the director's words unchanged, and what you add."), refs: names('Reference pictures, in citation order.'), video_refs: names('Reference videos, for a new video.'), source: str('The video an edit changes.'), model: str('The model it renders on, only when the director named one.') }, ['project', 'for', 'brief']),
   tool('enhance_prompt', "Rewrite a video prompt under the model's prompt skill, for the director to read before anything renders. Citations, dialogue and events stay. Renders nothing.", { ...PROJECT, prompt: str('The prompt.'), refs: names('Reference pictures.'), video_refs: names('Reference videos.'), model: VIDEO_MODEL }, ['project', 'prompt']),
-  tool('assemble', "Join each shot's picked take (newest where none is picked), in film order, into one cut. Answers with the order it used. Renders nothing.", { ...PROJECT, without_missing: { type: 'boolean', description: 'Only when the director agreed to leave out shots with no take yet.' } }, ['project']),
+  tool('assemble', "Join each shot's picked take (newest where none is picked), in shot order, into one cut. Answers with the order it used. Renders nothing.", { ...PROJECT, without_missing: { type: 'boolean', description: 'Only when the director agreed to leave out shots with no take yet.' } }, ['project']),
   tool('settle_renders', 'Record every render of this film that has ended.', PROJECT, ['project']),
   tool('results', 'The film for the preview.', PROJECT, ['project']),
   tool('read_transcript', 'The session as saved.', PROJECT, ['project']),
@@ -145,6 +146,7 @@ const brief = (s, x) => {
   type: typeOf(v),
   by: originOf(v),
   status: v.status,
+  ...(v.shot ? { shot: v.shot } : {}),
   place: where,
   ...(v.label ? { label: v.label } : {}),
   ...(v.parent && byName(s, v.parent) ? { parent: byName(s, v.parent) } : {}),
@@ -229,7 +231,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     if (!id) fail('Name the project.');
     try {
       const j = await api.get(`/api/film/cloud?action=load&id=${encodeURIComponent(id)}`);
-      return { project: j.project, revision: j.revision, studio: nameVersions(loadStudio(j.project.studio)) };
+      return { project: j.project, revision: j.revision, studio: stampCodes(nameVersions(loadStudio(j.project.studio))) };
     } catch (e) {
       if (/No cloud save/.test(e.message)) return null;
       throw e;
@@ -263,7 +265,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         batch = batch.filter((entry) => {
           try {
             const [next, out] = entry.asCaller(() => entry.fn(film));
-            film = nameVersions(next);
+            film = stampCodes(nameVersions(next));
             made.set(entry, [out, film]);
             return true;
           } catch (e) {
@@ -387,9 +389,44 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   // A finished render lands only on a version still running: one cancelled meanwhile stays cancelled.
   const land = (film, ref, vid, patch) => (allVersions(film).find((y) => y.v.id === vid)?.v.status === 'running' ? patchVersion(film, ref, vid, patch) : film);
   // `first` is a change the same save makes before the version is added.
+  // `base.shot` is the version's shot: a code, or how to find it in the film the save is made on.
   const addNew = (id, base, where = UNPLACED, first = (s) => s) => {
     const vid = uid('v-');
-    return change(id, (s) => [addVersion(first(s), where, { id: vid, at: now(), by: BY, tags: [], ...base }), answerFor(vid)]).then((b) => ({ ...b, vid }));
+    return change(id, (s) => {
+      const film = first(s);
+      const { shot, ...row } = base;
+      const code = typeof shot === 'function' ? shot(film) : shot;
+      return [addVersion(film, where, { id: vid, at: now(), by: BY, tags: [], ...row, ...(code !== undefined ? { shot: code } : {}) }), answerFor(vid)];
+    }).then((b) => ({ ...b, vid }));
+  };
+  // A shot as the caller named it.
+  const codeNamed = (shot) => {
+    const code = asCode(shot);
+    if (!code || code.length > 12 || /\s/.test(code)) fail(`A shot is a short number or name like 020, not "${shot}".`);
+    return code;
+  };
+  // What is made from scratch opens the next free shot.
+  const openShot = (film) => nextCode(codesOf(film));
+  // A video or layout made from something stays in its shot (in none, when that was cleared); made
+  // from something that never had a shot, it opens the next.
+  const shotOfSource = (vid) => (film) => { const code = allVersions(film).find((x) => x.v.id === vid)?.v.shot; return code === undefined ? openShot(film) : code; };
+  // A picture made from something in a shot stays in it; any other picture has none.
+  const pictureShot = (source) => (source?.shot ? { shot: source.shot } : {});
+  // The shot list's record of a code, and where its takes go.
+  const recordOf = (s, code) => shotsOf(s).find((x) => x.code === code)?.record || null;
+  const takesAt = ({ sc, sh }) => ({ at: 'take', sceneId: sc.id, shotId: sh.id });
+  // A shot of the shot list by what the caller called it: its code, or its scene's id, title or
+  // place in the list. Two of one title are a question, not a guess. `exact` says the code named it.
+  const plannedShot = (s, which) => {
+    const word = String(which ?? '').trim();
+    const list = shotsOf(s).filter((x) => x.planned);
+    const coded = word ? list.find((x) => x.code === asCode(word)) : null;
+    if (coded) return { ...coded, exact: true };
+    const first = (sc) => list.find((x) => x.record.sc.id === sc.id);
+    const called = s.scenes.filter((x) => String(x.title || '').trim().toLowerCase() === word.toLowerCase());
+    if (called.length > 1) fail(`${called.length} shots are called ${word}: say which, ${called.map((sc) => first(sc)?.code || s.scenes.indexOf(sc) + 1).join(' or ')}.`);
+    const sc = s.scenes.find((x) => x.id === word) || called[0] || s.scenes[Number(word) - 1] || fail(`No shot ${word}. Shots: ${list.map((x) => `${x.code} ${x.title}`.trim()).join(', ') || 'none yet'}.`);
+    return first(sc) || { code: '', title: sc.title, record: { sc, sh: null } };
   };
   // Save a finished result's fields; if the film can't be saved, keep them for the next settle pass.
   const keep = async (project, vid, name, patch, save) => {
@@ -542,8 +579,12 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         name: p.title || p.name,
         script: s.script || '',
         cast_and_world: s.elements.map((el) => ({ id: el.id, name: el.name, kind: el.kind, description: el.desc, plate: byName(s, el.picked) })),
-        scenes: s.scenes.map((sc, i) => ({ id: sc.id, n: i + 1, title: sc.title, text: sc.text, shots: sc.shots.map((sh) => ({ id: sh.id, title: sh.title, seconds: sh.seconds, text: namedText(s, sh.motion), ...(goneRefs(s, sh.motion).length ? { gone_from_cast_and_world: goneRefsMessage(goneRefs(s, sh.motion)) } : {}), sheet: !!sh.sheet, take: takeOf(sh)?.name || null })) })),
-        results: media(s).filter((x) => !x.v.archived && (!tag || (x.v.tags || []).includes(tag))).map((x) => ({ ...brief(s, x), ...(x.v.shotId ? { shot_id: x.v.shotId } : {}) })),
+        shots: shotsOf(s).map(({ code, title, planned, sheet, record }) => {
+          const used = takeOfCode(s, code);
+          const sh = record?.sh;
+          return { shot: code, title, planned, ...(sh ? { seconds: sh.seconds, text: namedText(s, sh.motion), ...(goneRefs(s, sh.motion).length ? { gone_from_cast_and_world: goneRefsMessage(goneRefs(s, sh.motion)) } : {}) } : {}), sheet, take: used?.v.name || null, ...(used ? { picked: used.picked } : {}) };
+        }),
+        results: media(s).filter((x) => !x.v.archived && (!tag || (x.v.tags || []).includes(tag))).map((x) => brief(s, x)),
       };
     },
 
@@ -578,26 +619,35 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       return addNew(project, { url: it.url, assetId: it.assetId || null, label: it.name, kind: facts.type === 'video' ? 'take' : 'plate', by: 'you', footage: facts.type === 'video', status: 'review', seconds: facts.seconds || null, libraryId: it.id });
     },
 
-    // A shot added by hand is filed under a scene of its own, as the shot list files each of its shots.
-    add_shot: ({ project, title, seconds, text = '' }) => {
+    // A shot added by hand is filed under a scene of its own, as the shot list files each of its
+    // shots, at its place in shot order.
+    add_shot: ({ project, title, seconds, text = '', shot: asked, after }) => {
       if (!String(title || '').trim()) fail('Give the shot a title.');
+      const named = asked === undefined ? null : codeNamed(asked);
       return change(project, (s) => {
-        const shot = newShot({ title, seconds, motion: text });
-        const next = { ...s, scenes: [...s.scenes, { ...newScene(title, { text }), shots: [shot] }] };
-        return [next, { id: shot.id, title: shot.title, seconds: shot.seconds, n: shotNumber(next, shot.id) }];
+        const codes = codesOf(s);
+        if (named && recordOf(s, named)) fail(`The shot list already has shot ${named}.`);
+        const code = named || (after !== undefined ? betweenCode(codes, codeNamed(after)) : nextCode(codes));
+        const shot = { ...newShot({ title, seconds, motion: text }), code };
+        const before = s.scenes.reduce((n, sc, i) => (sc.shots.some((sh) => compareCodes(sh.code, code) < 0) ? i + 1 : n), 0);
+        const scenes = [...s.scenes.slice(0, before), { ...newScene(title, { text }), shots: [shot] }, ...s.scenes.slice(before)];
+        return [{ ...s, scenes }, { shot: code, title: shot.title, seconds: shot.seconds }];
       });
     },
 
     // Placing moves a version out of the unplaced pool. A picture becomes its element's plate.
-    place: ({ project, name, element, kind, description = '', shot_id }) => {
-      if (!element === !shot_id) fail('Say where it goes: element or shot_id, one of them.');
+    place: ({ project, name, element, kind, description = '', shot }) => {
+      if (!element === !shot) fail('Say where it goes: element or shot, one of them.');
       return change(project, (s) => {
         const x = find(s, name);
         if (x.ref.at !== 'unplaced') fail(`${x.v.name} already has its place: ${x.label}.`);
         const without = updateContainer(s, UNPLACED, (c) => ({ ...c, versions: c.versions.filter((v) => v.id !== x.v.id) }));
-        if (shot_id) {
+        if (shot) {
           if (typeOf(x.v) !== 'video') fail(`${x.v.name} is a picture: a shot takes videos.`);
-          return [addVersion(without, shotRef(s, shot_id), x.v), answerFor(x.v.id)];
+          const code = codeNamed(shot);
+          const record = recordOf(s, code);
+          const moved = { ...x.v, shot: code, shotAt: now() };
+          return [record ? addVersion(without, takesAt(record), moved) : patchVersion(s, x.ref, x.v.id, { shot: code, shotAt: now() }), answerFor(x.v.id)];
         }
         if (typeOf(x.v) !== 'image') fail(`${x.v.name} is a video: Cast & World takes pictures.`);
         const known = s.elements.find((e) => e.name.toLowerCase() === String(element).trim().toLowerCase());
@@ -609,8 +659,14 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       });
     },
 
+    // A take is picked for its shot, wherever it sits; a picture for the element it is a plate of.
     pick: ({ project, name }) => change(project, (s) => {
       const x = find(s, name);
+      if (x.v.kind === 'take') {
+        if (!x.v.shot) fail(`${x.v.name} is in no shot yet: say which shot it is for first.`);
+        ready(x);
+        return [pickTake(s, x, now()), answerFor(x.v.id)];
+      }
       if (x.ref.at === 'unplaced') fail(`${x.v.name} has no place yet: place it first.`);
       ready(x);
       return [pickVersion(s, x.ref, x.v.id, now()), answerFor(x.v.id)];
@@ -618,7 +674,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
 
     reject: ({ project, name }) => change(project, (s) => {
       const x = find(s, name);
-      return [rejectVersion(s, x.ref, x.v.id, now()), answerFor(x.v.id)];
+      const rejected = rejectVersion(s, x.ref, x.v.id, now());
+      return [x.v.kind === 'take' ? patchVersion(rejected, x.ref, x.v.id, { pickAt: now() }) : rejected, answerFor(x.v.id)];
     }),
 
     generate_image: async ({ project, prompt, refs = [], model: picked, size = '2K', label = '' }) => {
@@ -648,24 +705,26 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     // The director's script, as they wrote it.
     set_script: ({ project, script = '' }) => change(project, (s) => [{ ...s, script: String(script), scriptAt: now() }, { saved: true }]),
 
-    // Each shot's picked take (else its newest) in film order, as one file, and the order it used.
+    // Each shot's picked take (else its newest) in shot order, as one file, and the order it used.
     // Shots with no take yet are named before anything is made, and left out only when asked.
     assemble: async ({ project, without_missing = false }) => {
       const { studio: s } = await load(project);
-      const shots = s.scenes.flatMap((sc, i) => sc.shots.map((sh, k) => ({ ...sh, n: `${i + 1}${String.fromCharCode(65 + (k % 26))}` })));
-      const used = shots.map((sh) => ({ sh, v: takeOf(sh) })).filter((x) => x.v);
-      const takes = used.map((x) => x.v);
+      const shots = shotsOf(s).map((x) => ({ code: x.code, used: takeOfCode(s, x.code) }));
+      const used = shots.filter((x) => x.used);
+      const takes = used.map((x) => x.used.v);
       if (!takes.length) fail('No shot has a take yet.');
-      if (takes.length < shots.length && !without_missing) fail(`${shots.length - takes.length} of ${shots.length} shots have no take yet.`);
+      const missing = shots.filter((x) => !x.used).map((x) => x.code);
+      if (missing.length && !without_missing) fail(`${missing.length} of ${shots.length} shots have no take yet: ${missing.join(', ')}.`);
       const out = await api.post('/api/film/stitch', { shots: takes.map((v) => (isLocalMediaUrl(mediaOf(v)) ? `${origin}${mediaOf(v)}` : mediaOf(v))), name: 'Cut' });
       if (!out.cacheUrl) fail('The assembled cut was not stored.');
       const added = await addNew(project, { kind: 'cut', status: 'review', url: out.cacheUrl, cacheUrl: out.cacheUrl, posterUrl: await poster(out.cacheUrl), label: 'Cut', refs: takes.map((v) => v.name), parent: null }, { at: 'cut' });
       await inLibrary({ url: out.cacheUrl, kind: 'cut', label: 'Cut' }, added.name, project);
-      return { ...added, order: used.map((x) => ({ shot: x.sh.n, take: x.v.name, picked: x.v.status === 'picked' })) };
+      return { ...added, order: used.map((x) => ({ shot: x.code, take: x.used.v.name, picked: x.used.picked })) };
     },
 
-    // The film laid out from its script. Replacing scenes takes their takes with them, so it is
-    // asked for by name; what goes stays gone when other copies of the film merge in.
+    // The film laid out from its script. Breaking a film down again rebuilds its shot list, so it is
+    // asked for by name: a heading that stays keeps its shot, its code and its takes; one that is gone
+    // leaves the list, and stays gone when other copies of the film merge in, while its takes stay.
     // A length the director asked for is each scene's target, within what one take can run; a scene that
     // still misses it after one corrective ask is said, not hidden.
     shot_list: async ({ project, script, note = '', seconds, replace = false }) => {
@@ -676,7 +735,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const text = String(script ?? s.script ?? '').trim();
       if (!text) fail('There is no script: the film has none and none was given.');
       if (parseScript(text).form !== 'screenplay') fail('Nothing in the script starts with INT. or EXT., so it is not a screenplay: each shot needs its heading.');
-      if (s.scenes.length && !replace) fail(`The film already has ${s.scenes.length} shot${s.scenes.length === 1 ? '' : 's'}: breaking it down again replaces them and their takes. Only the director can agree to that.`);
+      if (s.scenes.length && !replace) fail(`The film already has ${s.scenes.length} shot${s.scenes.length === 1 ? '' : 's'}: breaking it down again rebuilds the shot list from the script. A shot whose heading stays keeps its number and takes, and nothing made is deleted. Only the director can agree to that.`);
       const list = await shotList({ script: text, note, seconds: asked }, ctx);
       const payload = { ...list, scriptHash: scriptHash(text) };
       const changed = [
@@ -687,7 +746,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const next = withRemovals(film, applyShotList({ ...film, script: text, scriptAt: now() }, payload));
         return [next, {
           ...(changed.length ? { seconds_changed: changed.join(' ') } : {}),
-          scenes: next.scenes.map((sc, i) => ({ id: sc.id, n: i + 1, title: sc.title, shots: sc.shots.map((sh) => ({ id: sh.id, title: sh.title, seconds: sh.seconds })), ...(list.scenes[i].error ? { error: list.scenes[i].error } : {}) })),
+          scenes: next.scenes.map((sc, i) => ({ id: sc.id, n: i + 1, title: sc.title, shots: sc.shots.map((sh) => ({ id: sh.id, shot: sh.code, title: sh.title, seconds: sh.seconds })), ...(list.scenes[i].error ? { error: list.scenes[i].error } : {}) })),
           waiting_for_plates: next.elements.filter((e) => !plateOf(e)).map((e) => e.name),
         }];
       });
@@ -697,7 +756,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     scene_views: async ({ project, scene_id, image_model }) => {
       const imageModel = imageModelFor(image_model);
       const { studio: s } = await load(project);
-      const scene = s.scenes.find((sc) => sc.id === scene_id) || fail(`No scene ${scene_id}.`);
+      const scene = plannedShot(s, scene_id).record.sc;
       const jobs = scene.shots.flatMap((shot) => (shot.sheet?.viewIds || []).map((id) => s.elements.find((e) => e.id === id)).filter((el) => el && !plateOf(el)).map((el) => ({ shot, el })));
       if (!jobs.length) return { results: [], note: 'Every view of this shot has a plate.' };
       const unplated = [...new Set(jobs.map((j) => s.elements.find((e) => e.id === j.el.viewOf)))].filter((b) => !b || !plateOf(b));
@@ -705,7 +764,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const results = await Promise.all(jobs.map(async ({ shot, el }) => {
         const base = s.elements.find((e) => e.id === el.viewOf);
         const plate = plateOf(base);
-        const row = { kind: 'plate', label: el.name, parent: plate.id, refs: [plate.name], tags: ['view'] };
+        const row = { kind: 'plate', label: el.name, parent: plate.id, refs: [plate.name], tags: ['view'], ...pictureShot(plate) };
         return drawn(project, row, async () => {
           const instruction = await promptStep('scene-views', 'view', { place: base.name, landmarks: shot.sheet.landmarks, from: el.desc });
           const out = await plateEdit({ instruction, refs: [mediaOf(plate)], imageModel }, ctx);
@@ -806,7 +865,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const el = known || newElement({ kind, name: String(element).replace(/^@/, '').trim(), desc: description });
       const ref = { at: 'element', id: el.id };
       const made = Array.from({ length: count }, () => uid('v-'));
-      const row = (status, extra = {}) => ({ at: now(), by: BY, tags: ['variation'], kind: 'plate', label: `${el.name} variation`, status, ...(base ? { parent: base.id, refs: [base.name] } : {}), ...extra });
+      const row = (status, extra = {}) => ({ at: now(), by: BY, tags: ['variation'], kind: 'plate', label: `${el.name} variation`, status, ...(base ? { parent: base.id, refs: [base.name], ...pictureShot(base) } : {}), ...extra });
       await change(project, (film) => {
         const withEl = film.elements.some((e) => e.id === el.id) ? film : { ...film, elements: [...film.elements, el] };
         return [made.reduce((acc, id) => addVersion(acc, ref, row('running', { id, prompt: direction, server: SERVER })), withEl), null];
@@ -861,8 +920,9 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
 
     // A scene's layout → its computed facts → a prompt written from the facts, and the blockout video
     // drawn from the layout → a Seedance draft. The scene is kept as a plan, and the take hangs from it.
-    previz_video: async ({ project, scene: given, plan: planName, blockout: withBlockout = true, prompt: written = '', dry_run: dryRun = false, label = '', director_asked_retry = false }) => {
+    previz_video: async ({ project, scene: given, plan: planName, blockout: withBlockout = true, prompt: written = '', dry_run: dryRun = false, label = '', shot: asked, director_asked_retry = false }) => {
       if (!given === !planName) fail('Give either a layout (scene) or a plan that holds one.');
+      const named = asked === undefined ? null : codeNamed(asked);
       const { studio: s } = await load(project);
       let holder;
       if (planName) {
@@ -916,10 +976,10 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const planId = holder ? holder.id : uid('v-');
       const withPlan = holder ? undefined : (film) => {
         const cams = camerasOf(scene);
-        return addVersion(film, UNPLACED, { id: planId, at: now(), by: BY, kind: 'plan', status: 'review', label: scene.title || label || '', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], text: [scene.title, `${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ')}; ${cams.length} camera${cams.length > 1 ? 's' : ''}`].filter(Boolean).join(': ') });
+        return addVersion(film, UNPLACED, { id: planId, at: now(), by: BY, kind: 'plan', status: 'review', shot: named || openShot(film), label: scene.title || label || '', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], text: [scene.title, `${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ')}; ${cams.length} camera${cams.length > 1 ? 's' : ''}`].filter(Boolean).join(': ') });
       };
       let inPlan = holder?.name;
-      const base = { kind: 'take', label: label || scene.title || 'Previz', prompt, parent: planId, refs: [], video_refs: [], model, seconds, ratio: scene.ratio, res: DRAFT_RES, isDraft: true, tags: ['previz'], fingerprint, ...(video ? { blockout: video.url } : {}) };
+      const base = { kind: 'take', shot: named || shotOfSource(planId), label: label || scene.title || 'Previz', prompt, parent: planId, refs: [], video_refs: [], model, seconds, ratio: scene.ratio, res: DRAFT_RES, isDraft: true, tags: ['previz'], fingerprint, ...(video ? { blockout: video.url } : {}) };
       const out = await start(project, base, async (made) => {
         inPlan = inPlan || made.parent;
         const clip = video ? await (preserving || preserve(video, inPlan)) : null;
@@ -979,14 +1039,12 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
 
     // A blocked scene → its first layout, kept as a plan. The sheet is the shot list's (the 1st AD's
     // blocking); the people and props are the shot's own elements, each with its plate when it has one.
-    layout_scene: async ({ project, scene: which, note = '' }) => {
+    layout_scene: async ({ project, shot: asked, scene: which, note = '' }) => {
+      if ((asked === undefined) === (which === undefined)) fail('Say which shot: shot or scene, one of them.');
       const { studio: s } = await load(project);
-      const word = String(which ?? '').trim();
-      const called = s.scenes.filter((x) => String(x.title || '').trim().toLowerCase() === word.toLowerCase());
-      if (called.length > 1) fail(`${called.length} shots are called ${word}: say which by its number, ${called.map((x) => s.scenes.indexOf(x) + 1).join(' or ')}.`);
-      const sc = s.scenes.find((x) => x.id === word) || called[0] || s.scenes[Number(word) - 1] || fail(`No shot ${word}. Shots: ${s.scenes.map((x) => x.title).join(', ') || 'none yet'}.`);
-      const n = s.scenes.indexOf(sc) + 1;
-      const shot = sc.shots.find((sh) => sh.sheet?.beats?.length) || fail(`${sc.title || `Shot ${n}`} has no sheet yet: make the shot list first.`);
+      const hit = plannedShot(s, asked ?? which);
+      const sc = hit.record.sc;
+      const shot = (hit.exact ? [hit.record.sh] : sc.shots).find((sh) => sh.sheet?.beats?.length) || fail(`${[hit.code && `Shot ${hit.code}`, sc.title].filter(Boolean).join(', ') || 'That shot'} has no sheet yet: make the shot list first.`);
       // the shot's own people and props, and anyone of the cast its sheet lists by their exact name:
       // who a beat shows, what its eyes are on, the scene's people and the sheet's targets
       const exact = (n) => String(n ?? '').replace(/\s+/g, ' ').trim().normalize('NFC').toLowerCase();
@@ -1000,10 +1058,10 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const out = await layoutScene({ sheet: { ...shot.sheet, seconds: shot.seconds }, title, people: of('character'), props: of('prop'), note }, ctx);
       const cams = camerasOf(out.scene);
       const pic = await api.post('/api/film/scene-frames', { scene: out.scene, plan: true });
-      const made = await addNew(project, { kind: 'plan', status: 'review', label: title, scene: out.scene, shotId: shot.id, url: pic.url, width: pic.width, height: pic.height, tags: ['previz', 'layout'], text: `${title ? `${title}, laid out` : 'Laid out'} from its sheet: ${out.scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ') || 'nobody'}; ${cams.length} camera${cams.length > 1 ? 's' : ''}` });
+      const made = await addNew(project, { kind: 'plan', status: 'review', label: title, scene: out.scene, shot: shot.code, url: pic.url, width: pic.width, height: pic.height, tags: ['previz', 'layout'], text: `${title ? `${title}, laid out` : 'Laid out'} from its sheet: ${out.scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ') || 'nobody'}; ${cams.length} camera${cams.length > 1 ? 's' : ''}` });
       return {
         name: made.name,
-        shot: { n, title },
+        shot: { code: shot.code, title },
         cameras: out.shots.map((sh) => ({ n: sh.n, view: sh.view })),
         seconds: out.seconds,
         ...(out.sheetSeconds && out.sheetSeconds !== out.seconds ? { seconds_changed: `The sheet says ${out.sheetSeconds} s; a layout runs ${LAYOUT_MIN_SECONDS} to ${LAYOUT_MAX_SECONDS} s, so it is ${out.seconds} s.` } : {}),
@@ -1014,14 +1072,15 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
 
     // A layout drawn in FilmJam, kept as a plan of its own; a changed layout hangs from
     // the plan it was changed from, so takes made from the earlier one still show what they were.
-    save_scene: async ({ project, scene: given, from }) => {
+    save_scene: async ({ project, scene: given, from, shot: asked }) => {
       const scene = normalizeScene(given);
+      const named = asked === undefined ? null : codeNamed(asked);
       const { studio: s } = await load(project);
       const parent = from ? find(s, from).v : null;
       const cams = camerasOf(scene);
       const pic = await api.post('/api/film/scene-frames', { scene, plan: true });
-      const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || '', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], ...(parent ? { parent: parent.id } : {}), ...(parent?.shotId ? { shotId: parent.shotId } : {}), text: [scene.title, `${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ') || 'nobody'}; ${cams.length} camera${cams.length > 1 ? 's' : ''}`].filter(Boolean).join(': ') });
-      return { name: made.name };
+      const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || '', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], ...(parent ? { parent: parent.id } : {}), shot: named || (parent ? shotOfSource(parent.id) : openShot), text: [scene.title, `${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ') || 'nobody'}; ${cams.length} camera${cams.length > 1 ? 's' : ''}`].filter(Boolean).join(': ') });
+      return { name: made.name, shot: made.shot || '' };
     },
 
     // The rewrite works in the numbers the skill knows; the director reads names. Whatever the
@@ -1077,7 +1136,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const { frames } = await api.post('/api/film/frames', { url: mediaOf(v), timestamps: [t] });
       const url = frames?.[0]?.url || fail(`No frame came back from ${v.name}.`);
       const label = `${v.name} ${last ? 'last frame' : `at ${t.toFixed(1)} s`}`;
-      const added = await addNew(project, { kind: 'plate', status: 'kept', url, cacheUrl: url, label, parent: v.id, tags: ['frame'] });
+      const added = await addNew(project, { kind: 'plate', status: 'kept', url, cacheUrl: url, label, parent: v.id, tags: ['frame'], ...pictureShot(v) });
       await inLibrary({ url, kind: 'plate', label }, added.name, project);
       return added;
     },
@@ -1090,7 +1149,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const [marks] = marked ? pictures(s, [marked]) : [];
       const { ref } = find(s, source);
       const vid = uid('v-');
-      const base = { id: vid, at: now(), by: BY, tags: src.plan ? ['previz'] : [], kind: 'plate', label: label ?? src.label ?? '', prompt: instruction, refs: [src.name, ...(marks ? [marks.name] : [])], parent: src.id, edit: true, model: imageModel, ...(src.plan ? { plan: src.plan } : {}) };
+      const base = { id: vid, at: now(), by: BY, tags: src.plan ? ['previz'] : [], kind: 'plate', label: label ?? src.label ?? '', prompt: instruction, refs: [src.name, ...(marks ? [marks.name] : [])], parent: src.id, edit: true, model: imageModel, ...(src.plan ? { plan: src.plan } : {}), ...pictureShot(src) };
       await change(project, (film) => [addVersion(film, ref, { ...base, ...RUNNING() }), null]);
       const settle = (patch) => change(project, (film) => {
         const x = media(film).find((y) => y.v.id === vid);
@@ -1109,7 +1168,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       return added;
     },
 
-    generate_video: async ({ project, prompt, refs = [], video_refs = [], seconds, ratio = '16:9', model = defaultVideoModelKey(), quality, resolution = FINAL_RES, audio = true, label = '', shot_id, parent, director_asked_retry = false }) => {
+    generate_video: async ({ project, prompt, refs = [], video_refs = [], seconds, ratio = '16:9', model = defaultVideoModelKey(), quality, resolution = FINAL_RES, audio = true, label = '', shot: asked, shot_id, parent, director_asked_retry = false }) => {
       if (!String(prompt || '').trim()) fail('The prompt is empty.');
       if (!VIDEO_KEYS.includes(model)) fail(`No video model ${model}. Models: ${VIDEO_KEYS.join(', ')}.`);
       if (!['draft', 'final'].includes(quality)) fail('Say the quality: draft or final.');
@@ -1123,11 +1182,16 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const sent = citeNumbers(prompt, resolver(s), { images: list, videos: clips });
       const parentId = parent ? find(s, parent).v.id : null;
       const parentAt = parent ? find(s, parent).ref : null;
-      const where = shot_id ? shotRef(s, shot_id) : parentAt?.at === 'take' ? parentAt : UNPLACED;
+      // The shot it is for: the one named (a planned shot's takes sit on its record), else its parent's,
+      // else the next free one. Studio names a shot by its record's id.
+      const named = asked === undefined ? null : codeNamed(asked);
+      const record = named ? recordOf(s, named) : null;
+      const where = shot_id ? shotRef(s, shot_id) : record ? takesAt(record) : !named && parentAt?.at === 'take' ? parentAt : UNPLACED;
+      const shot = named || (shot_id ? (film) => findShot(film, where.sceneId, shot_id)?.code : parentId ? shotOfSource(parentId) : openShot);
       const fingerprint = fingerprintOf({ prompt, refs: list.map((v) => v.name), clips: clips.map((v) => v.name), seconds, ratio, model, quality, resolution });
       refuseFailed(s, fingerprint, director_asked_retry);
       const draft = quality === 'draft';
-      const base = { kind: 'take', label, prompt, refs: list.map((v) => v.name), video_refs: clips.map((v) => v.name), model, seconds, ratio, res: draft ? DRAFT_RES : resolution, isDraft: draft, fingerprint, ...(parentId ? { parent: parentId } : {}), ...(where.at === 'take' ? { used: usedOf(s, findShot(s, where.sceneId, where.shotId)) } : {}) };
+      const base = { kind: 'take', shot, label, prompt, refs: list.map((v) => v.name), video_refs: clips.map((v) => v.name), model, seconds, ratio, res: draft ? DRAFT_RES : resolution, isDraft: draft, fingerprint, ...(parentId ? { parent: parentId } : {}), ...(where.at === 'take' ? { used: usedOf(s, findShot(s, where.sceneId, where.shotId)) } : {}) };
       return start(project, base, async () => {
         const ids = await assetsOf(project, [...list, ...clips]);
         const assetIds = ids.slice(0, list.length);
@@ -1149,7 +1213,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       checkEditPrompt(sent);
       const fingerprint = fingerprintOf({ source: src.name, prompt, refs: list.map((v) => v.name), model });
       refuseFailed(s, fingerprint, director_asked_retry);
-      const base = { kind: 'take', edit: true, label, prompt, parent: src.id, refs: list.map((v) => v.name), model, seconds: src.seconds, res: FINAL_RES, fingerprint };
+      const base = { kind: 'take', edit: true, shot: shotOfSource(src.id), label, prompt, parent: src.id, refs: list.map((v) => v.name), model, seconds: src.seconds, res: FINAL_RES, fingerprint };
       return start(project, base, async () => {
         const [srcAsset, ...assetIds] = await assetsOf(project, [src, ...list]);
         return startTake({
@@ -1167,7 +1231,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       if (!finals.includes(resolution)) fail(`${d.model} finishes drafts at ${finals.join(' or ')}, not ${resolution}.`);
       const fingerprint = fingerprintOf({ finish: d.name, resolution });
       refuseFailed(s, fingerprint, false);
-      const base = { kind: 'take', final: true, label: d.label, prompt: d.prompt, parent: d.id, refs: d.refs, model: d.model, seconds: d.seconds, ratio: d.ratio, res: resolution, fingerprint, ...(d.used ? { used: d.used } : {}), ...(d.posterUrl ? { posterUrl: d.posterUrl } : {}) };
+      const base = { kind: 'take', final: true, shot: shotOfSource(d.id), label: d.label, prompt: d.prompt, parent: d.id, refs: d.refs, model: d.model, seconds: d.seconds, ratio: d.ratio, res: resolution, fingerprint, ...(d.used ? { used: d.used } : {}), ...(d.posterUrl ? { posterUrl: d.posterUrl } : {}) };
       return start(project, base, () => finishDraft({ draftTaskId: d.draft.taskId, modelKey: d.draft.modelKey, resolution, outputFormat: 'mov' }, ctx), onShot(find(s, d.name).ref));
     },
 
@@ -1224,12 +1288,14 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       return { ...brief(s, x), facts, video_url: url, frames, ...(moved ? { length_differs_from_source: `${v.name} is ${facts.seconds} s, ${source.name} is ${source.seconds} s.` } : {}) };
     },
 
-    label: ({ project, names: list = [], label, add_tags = [], remove_tags = [] }) => {
+    label: ({ project, names: list = [], label, shot, add_tags = [], remove_tags = [] }) => {
       if (!list.length) fail('Name the results.');
+      // An empty shot takes them out of theirs.
+      const moved = shot === undefined ? {} : { shot: String(shot).trim() ? codeNamed(shot) : '', shotAt: now() };
       return change(project, (s) => {
         const next = list.reduce((acc, n) => {
           const x = find(acc, n);
-          return patchVersion(acc, x.ref, x.v.id, { ...(label !== undefined ? { label } : {}), tags: [...new Set([...(x.v.tags || []), ...add_tags])].filter((t) => !remove_tags.includes(t)), labelAt: now() });
+          return patchVersion(acc, x.ref, x.v.id, { ...(label !== undefined ? { label } : {}), ...moved, tags: [...new Set([...(x.v.tags || []), ...add_tags])].filter((t) => !remove_tags.includes(t)), labelAt: now() });
         }, s);
         return [next, (n) => ({ results: list.map((name) => brief(n, find(n, name))) })];
       });
@@ -1282,21 +1348,14 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
 
     results: async ({ project }) => {
       const found = await peek(project);
-      if (!found) return { name: '', results: [], archived: [], archived_media: [], studio: emptyStudio() };
+      if (!found) return { name: '', results: [], shots: [], archived: [], archived_media: [], studio: emptyStudio() };
       const { project: p, studio: s } = found;
-      // The shot a result is for: the one its take sits on, else the one its FilmJam layout was made from.
-      const byId = new Map(media(s).map((x) => [x.v.id, x.v]));
-      const live = new Set(s.scenes.flatMap((sc) => sc.shots.map((sh) => sh.id)));
-      const shotOf = (x) => {
-        if (x.ref.at === 'take') return x.ref.shotId;
-        const seen = new Set();
-        for (let v = x.v; v && !seen.has(v.id); v = byId.get(v.parent)) { seen.add(v.id); if (v.shotId) return live.has(v.shotId) ? v.shotId : null; }
-        return null;
-      };
-      const row = (x) => ({ ...brief(s, x), ...describeAsset(s, x), ...(shotOf(x) ? { shot_id: shotOf(x) } : {}), at: x.v.at, id: x.v.id, url: mediaOf(x.v) || '', format: x.v.format || (/\.mov(\?|$)/i.test(mediaOf(x.v) || '') ? 'mov' : ''), prompt: x.v.prompt || '', tags: x.v.tags || [], poster: x.v.posterUrl || '', ...(x.v.text ? { text: x.v.text } : {}), ...(x.v.scene ? { scene: x.v.scene } : {}) });
+      const row = (x) => ({ ...brief(s, x), ...describeAsset(s, x), shot: x.v.shot || '', at: x.v.at, id: x.v.id, url: mediaOf(x.v) || '', format: x.v.format || (/\.mov(\?|$)/i.test(mediaOf(x.v) || '') ? 'mov' : ''), prompt: x.v.prompt || '', tags: x.v.tags || [], poster: x.v.posterUrl || '', ...(x.v.text ? { text: x.v.text } : {}), ...(x.v.scene ? { scene: x.v.scene } : {}) });
       return {
         name: p.title || p.name,
         results: media(s).filter((x) => !x.v.archived).map(row),
+        // the film's shots in order: the planned ones and the ones anything carries
+        shots: shotsOf(s).map(({ code, title, planned, sheet }) => ({ code, title, planned, sheet })),
         // out of sight until brought back or deleted
         archived: media(s).filter((x) => x.v.archived).map(row),
         archived_media: Object.entries(s.archivedMedia || {}).filter(([, n]) => n.archived).map(([u]) => u),

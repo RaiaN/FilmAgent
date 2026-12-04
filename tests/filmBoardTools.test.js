@@ -199,42 +199,58 @@ describe('shots', () => {
   test('a new shot shows in the film as Studio holds it', async () => {
     const s = setup();
     const added = await shot(s);
-    expect(added).toMatchObject({ title: 'Landing', seconds: 6, n: 1 });
-    const { scenes } = await s.tools.call('list_project', { project: 'film' });
-    expect(scenes).toHaveLength(1);
-    expect(scenes[0]).toMatchObject({ n: 1, title: 'Landing' });
-    expect(scenes[0].shots[0]).toMatchObject({ id: added.id, title: 'Landing', text: 'They land' });
+    expect(added).toEqual({ shot: '010', title: 'Landing', seconds: 6 });
+    const { shots } = await s.tools.call('list_project', { project: 'film' });
+    expect(shots).toEqual([{ shot: '010', title: 'Landing', planned: true, seconds: 6, text: 'They land', sheet: false, take: null }]);
+    expect(s.film().scenes[0]).toMatchObject({ title: 'Landing', shots: [{ code: '010', title: 'Landing' }] });
   });
 
-  test('a take with a shot_id lands on that shot, and wait still finds it', async () => {
+  test('a take for a shot of the shot list lands on that shot, and wait still finds it', async () => {
     const s = setup();
-    const { id } = await shot(s);
-    const out = await s.tools.call('generate_video', { project: 'film', prompt: 'They land', seconds: 6, quality: 'draft', shot_id: id });
+    const added = await shot(s);
+    const out = await s.tools.call('generate_video', { project: 'film', prompt: 'They land', seconds: 6, quality: 'draft', shot: added.shot });
+    expect(out).toMatchObject({ shot: '010' });
     expect(out.place).toMatch(/Landing/);
     const film = s.film();
     expect(film.scenes[0].shots[0].takes.versions.map((v) => v.name)).toEqual(['T1']);
     expect(film.unplaced?.versions || []).toEqual([]);
   });
 
-  test('a take without one still waits unplaced', async () => {
+  test('Studio names the shot by its record, and the take carries that shot', async () => {
     const s = setup();
-    await s.tools.call('generate_video', { project: 'film', prompt: 'A test', seconds: 6, quality: 'draft' });
-    expect(s.film().unplaced.versions.map((v) => v.name)).toEqual(['T1']);
+    await shot(s);
+    const { id } = s.film().scenes[0].shots[0];
+    const out = await s.tools.call('generate_video', { project: 'film', prompt: 'They land', seconds: 6, quality: 'draft', shot_id: id });
+    expect(out).toMatchObject({ shot: '010' });
+    expect(s.film().scenes[0].shots[0].takes.versions.map((v) => v.shot)).toEqual(['010']);
+  });
+
+  test('a take made from scratch opens the next free shot, and waits unplaced', async () => {
+    const s = setup();
+    await shot(s);
+    const out = await s.tools.call('generate_video', { project: 'film', prompt: 'A test', seconds: 6, quality: 'draft' });
+    expect(out).toMatchObject({ name: 'T1', shot: '020' });
+    expect(s.film().unplaced.versions.map((v) => [v.name, v.shot])).toEqual([['T1', '020']]);
+    expect((await s.tools.call('generate_video', { project: 'film', prompt: 'Another', seconds: 6, quality: 'draft' })).shot).toBe('030');
   });
 
   test('a refused render stays on the shot it was for', async () => {
     const s = setup();
-    const { id } = await shot(s);
+    const added = await shot(s);
     s.client.startVideo.mockRejectedValueOnce(new Error('refused'));
-    const out = await s.tools.call('generate_video', { project: 'film', prompt: 'They land', seconds: 6, quality: 'draft', shot_id: id });
+    const out = await s.tools.call('generate_video', { project: 'film', prompt: 'They land', seconds: 6, quality: 'draft', shot: added.shot });
     expect(out).toMatchObject({ status: 'failed', refused_by_model: true });
     expect(s.film().scenes[0].shots[0].takes.versions).toHaveLength(1);
   });
 
-  test('an unknown shot is refused before anything renders', async () => {
+  test('a shot the director names need not be in the shot list: the take carries it', async () => {
     const s = setup();
-    await expect(s.tools.call('generate_video', { project: 'film', prompt: 'A', seconds: 6, quality: 'draft', shot_id: 'nope' })).rejects.toThrow(/No shot nope/);
-    expect(s.client.startVideo).not.toHaveBeenCalled();
+    const out = await s.tools.call('generate_video', { project: 'film', prompt: 'A', seconds: 6, quality: 'draft', shot: '25' });
+    expect(out).toMatchObject({ shot: '025', place: 'Unplaced' });
+    expect((await s.tools.call('generate_video', { project: 'film', prompt: 'B', seconds: 6, quality: 'draft', shot: 'A12' })).shot).toBe('A12');
+    await expect(s.tools.call('generate_video', { project: 'film', prompt: 'C', seconds: 6, quality: 'draft', shot: 'not a shot' })).rejects.toThrow(/A shot is a short number or name/);
+    await expect(s.tools.call('generate_video', { project: 'film', prompt: 'C', seconds: 6, quality: 'draft', shot_id: 'nope' })).rejects.toThrow(/No shot nope/);
+    expect(s.client.startVideo).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -385,7 +401,7 @@ describe('script to film', () => {
   });
   test('breaking down again needs the director to agree', async () => {
     const s = setup({ studio: laidOut() });
-    await expect(s.tools.call('shot_list', { project: 'film', script: SCREENPLAY })).rejects.toThrow(/replaces them/);
+    await expect(s.tools.call('shot_list', { project: 'film', script: SCREENPLAY })).rejects.toThrow(/rebuilds the shot list[\s\S]*nothing made is deleted/);
     expect(s.client.reason).not.toHaveBeenCalled();
   });
   test('a screenplay replaces the earlier text, which stays as a version', async () => {
@@ -464,7 +480,7 @@ describe('script to film', () => {
   test('a shot whose text names someone no longer in Cast & World says so in the film\'s listing', async () => {
     const { newScene, newShot } = require('../utils/film/studio/model');
     const s = setup({ studio: { ...emptyStudio(), scenes: [{ ...newScene('One'), shots: [newShot({ title: 'One', motion: '{{el:el-gone}} waits.' })] }] } });
-    const [shot] = (await s.tools.call('list_project', { project: 'film' })).scenes[0].shots;
+    const [shot] = (await s.tools.call('list_project', { project: 'film' })).shots;
     expect(shot.gone_from_cast_and_world).toMatch(/names \{\{el:el-gone\}\}, which is no longer in Cast & World/);
   });
   test('a tab\'s copy merges in, and a new film is created', async () => {
@@ -535,8 +551,8 @@ describe('previz from a scene layout', () => {
   test('FilmJam keeps each layout as a plan, a changed one hanging from the one before', async () => {
     const s = setup();
     s.client.reason.mockImplementation(async () => say(FULL));
-    expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE })).toEqual({ name: 'P1' });
-    expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE, from: 'P1' })).toEqual({ name: 'P2' });
+    expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE })).toEqual({ name: 'P1', shot: '010' });
+    expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE, from: 'P1' })).toEqual({ name: 'P2', shot: '010' });
     const { results } = await s.tools.call('results', { project: 'film' });
     expect(results.find((r) => r.name === 'P2')).toMatchObject({ parent: 'P1', type: 'plan', url: 'plan.png', scene: { ratio: '16:9' } });
     const out = await s.tools.call('previz_video', { project: 'film', plan: 'P2' });
@@ -662,7 +678,7 @@ describe('layout: a blocked scene staged on FilmJam from its sheet', () => {
     const s = setup({ studio: film() });
     s.client.reason.mockImplementation(async () => answer(LAYOUT));
     const out = await s.tools.call('layout_scene', { project: 'film', scene: '1' });
-    expect(out).toMatchObject({ name: 'P1', shot: { n: 1, title: 'The hill' }, cameras: [{ n: 1, view: 'Wide' }, { n: 2, view: 'Close' }], seconds: 12, plated: ['Ines'] });
+    expect(out).toMatchObject({ name: 'P1', shot: { code: '010', title: 'The hill' }, cameras: [{ n: 1, view: 'Wide' }, { n: 2, view: 'Close' }], seconds: 12, plated: ['Ines'] });
     expect(out.out_of_frame).toBeUndefined();
     const { scene } = (await s.tools.call('results', { project: 'film' })).results.find((r) => r.name === 'P1');
     const ines = scene.elements.find((e) => e.name === 'Ines');
@@ -680,7 +696,7 @@ describe('layout: a blocked scene staged on FilmJam from its sheet', () => {
     const s = setup({ studio: untitled });
     s.client.reason.mockImplementation(async () => answer(LAYOUT));
     const out = await s.tools.call('layout_scene', { project: 'film', scene: '1' });
-    expect(out.shot).toEqual({ n: 1, title: '' });
+    expect(out.shot).toEqual({ code: '010', title: '' });
     const plan = (await s.tools.call('results', { project: 'film' })).results.find((r) => r.name === 'P1');
     expect(plan.label).toBeUndefined();
     expect(plan.scene.title).toBe('');
@@ -716,37 +732,45 @@ describe('layout: a blocked scene staged on FilmJam from its sheet', () => {
     const plan = (await s.tools.call('results', { project: 'film' })).results.find((r) => r.name === out.name);
     expect(plan.scene.title).toBe('The hill');
   });
-  test('a layout knows its shot, and so does everything made from it; the shot gets no take from FilmJam', async () => {
-    const f = film();
-    const shotId = f.scenes[0].shots[0].id;
-    const s = setup({ studio: f });
+  test('a layout carries its shot, and so does everything made from it; the shot gets no take from FilmJam', async () => {
+    const s = setup({ studio: film() });
     s.client.reason.mockImplementation(async () => answer(LAYOUT));
-    await s.tools.call('layout_scene', { project: 'film', scene: 'The hill' });
+    expect((await s.tools.call('layout_scene', { project: 'film', shot: '10' })).shot).toEqual({ code: '010', title: 'The hill' });
     const rows = async () => (await s.tools.call('results', { project: 'film' })).results;
-    const p1 = (await rows()).find((r) => r.name === 'P1');
-    expect(p1.shot_id).toBe(shotId);
+    expect((await rows()).find((r) => r.name === 'P1').shot).toBe('010');
     const walk = require('../tools/scene_test/scenes/a_one_walk.json');
     await s.tools.call('save_scene', { project: 'film', scene: walk, from: 'P1' });
     await s.tools.call('save_scene', { project: 'film', scene: walk });
     s.client.reason.mockImplementation(async () => ({ content: JSON.stringify({ action: 'Shot 1 (8 s): the red figure walks from left of frame to the blue car at right; the green tree and the white building stand behind. Silent grey blockout.', audio: '', dropped: [], toCamera: [] }) }));
-    expect(await s.tools.call('previz_video', { project: 'film', plan: 'P2' })).toMatchObject({ name: 'T1', scene: 'P2' });
+    expect(await s.tools.call('previz_video', { project: 'film', plan: 'P2' })).toMatchObject({ name: 'T1', scene: 'P2', shot: '010' });
     const now = await rows();
-    expect(now.find((r) => r.name === 'P2').shot_id).toBe(shotId);
-    expect(now.find((r) => r.name === 'P3').shot_id).toBeUndefined();
-    expect(now.find((r) => r.name === 'T1').shot_id).toBe(shotId);
+    expect(now.find((r) => r.name === 'P2').shot).toBe('010');
+    expect(now.find((r) => r.name === 'P3').shot).toBe('020');
+    expect(now.find((r) => r.name === 'T1').shot).toBe('010');
     expect(s.film().scenes[0].shots[0].takes.versions).toEqual([]);
   });
-  test('a layout of a shot the film no longer has belongs to no shot', async () => {
+  test('a layout of a shot the shot list no longer has keeps its shot', async () => {
     const s = setup({ studio: film() });
     s.client.reason.mockImplementation(async () => answer(LAYOUT));
     await s.tools.call('layout_scene', { project: 'film', scene: 'The hill' });
     s.film().scenes = [];
-    expect((await s.tools.call('results', { project: 'film' })).results.find((r) => r.name === 'P1').shot_id).toBeUndefined();
+    const out = await s.tools.call('results', { project: 'film' });
+    expect(out.results.find((r) => r.name === 'P1').shot).toBe('010');
+    expect(out.shots).toEqual([{ code: '010', title: '', planned: false, sheet: false }]);
+  });
+  test('a shot is named one way, and a shot with no sheet says so by its number', async () => {
+    const s = setup({ studio: film() });
+    await expect(s.tools.call('layout_scene', { project: 'film' })).rejects.toThrow(/Say which shot/);
+    await expect(s.tools.call('layout_scene', { project: 'film', shot: '010', scene: 'The hill' })).rejects.toThrow(/Say which shot/);
+    await s.tools.call('add_shot', { project: 'film', title: 'Bare' });
+    await expect(s.tools.call('layout_scene', { project: 'film', shot: '020' })).rejects.toThrow(/Shot 020, Bare has no sheet yet/);
+    await expect(s.tools.call('layout_scene', { project: 'film', shot: '030' })).rejects.toThrow(/No shot 030\. Shots: 010 Hilltop, 020 Bare/);
+    expect(s.client.reason).not.toHaveBeenCalled();
   });
   test('two scenes with one title are not guessed between', async () => {
     const twice = { ...film(), scenes: [...film().scenes, ...film().scenes.map((sc) => ({ ...sc, id: 'sc-again' }))] };
     const s = setup({ studio: twice });
-    await expect(s.tools.call('layout_scene', { project: 'film', scene: 'The hill' })).rejects.toThrow(/2 shots are called The hill: say which by its number, 1 or 2/);
+    await expect(s.tools.call('layout_scene', { project: 'film', scene: 'The hill' })).rejects.toThrow(/2 shots are called The hill: say which, 010 or 020/);
     expect(s.client.reason).not.toHaveBeenCalled();
   });
   test('a sheet shorter than a layout runs is lengthened, and the answer says so', async () => {
@@ -845,7 +869,7 @@ describe('the cut uses the picked take, and says the order', () => {
     const s = setup({ studio: { ...emptyStudio(), scenes: [{ ...newScene('Farm'), shots: [one, two] }] } });
     const out = await s.tools.call('assemble', { project: 'film' });
     expect(s.seen.stitch.shots).toEqual(['https://x/T3.mp4', 'https://x/T6.mp4']);
-    expect(out.order).toEqual([{ shot: '1A', take: 'T3', picked: true }, { shot: '1B', take: 'T6', picked: false }]);
+    expect(out.order).toEqual([{ shot: '010', take: 'T3', picked: true }, { shot: '020', take: 'T6', picked: false }]);
   });
 });
 

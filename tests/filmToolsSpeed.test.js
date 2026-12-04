@@ -97,7 +97,7 @@ describe('changes to one film go out as one save', () => {
     const titles = ['one', 'two', 'three', 'four', 'five', 'six'];
     const out = await Promise.all(titles.map((title) => s.tools.call('add_shot', { project: PROJECT, title })));
     expect(out.map((o) => o.title)).toEqual(titles);
-    expect(out.map((o) => o.n)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(out.map((o) => o.shot)).toEqual(['010', '020', '030', '040', '050', '060']);
     expect(s.seen.saves).toHaveLength(1);
     // each call's own read for its settings, and the one read the save is based on
     expect(s.seen.loads).toBe(titles.length + 1);
@@ -118,7 +118,7 @@ describe('changes to one film go out as one save', () => {
   test('a save someone else got in ahead of is made again on the newer copy', async () => {
     const s = server({ conflicts: 1 });
     const out = await Promise.all(['one', 'two'].map((title) => s.tools.call('add_shot', { project: PROJECT, title })));
-    expect(out.map((o) => o.n)).toEqual([1, 2]);
+    expect(out.map((o) => o.shot)).toEqual(['010', '020']);
     expect(s.seen.posts.filter((r) => r === '/api/film/cloud')).toHaveLength(2);
     expect(s.seen.saves).toHaveLength(1);
     expect(s.film().scenes.map((sc) => sc.title)).toEqual(['one', 'two']);

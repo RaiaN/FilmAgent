@@ -12,6 +12,7 @@ import { EditVideo } from '../components/film/EditVideo';
 import { DRAWER_TABS, RefField, drawerItemsOf, resultOf } from '../components/film/RefPicker';
 import RefDrawer from '../components/film/canvas/RefDrawer';
 import { ScriptView } from '../components/film/ScriptView';
+import { labelled } from '../components/film/FilmAgentPlayground';
 import { sameLayout } from '../components/film/SceneBoard';
 import { FILM_TOOLS } from '../utils/film/tools';
 import { normalizeScene } from '../utils/film/scene/format';
@@ -48,14 +49,63 @@ describe('the preview', () => {
     expect(arrange(R, { tag: 'scene 2', sort: 'old' }).map((r) => r.name)).toEqual(['R1', 'T2']);
     expect(arrange(R, { kind: 'failed' }).map((r) => r.name)).toEqual(['T10']);
     expect(arrange(R, { kind: 'running' }).map((r) => r.name)).toEqual(['T11']);
-    expect(arrange([...R, { name: 'T12', type: 'video', by: 'generated', status: 'done', shot_id: 'sh1', at: 6, tags: [] }], { shot: 'sh1' }).map((r) => r.name)).toEqual(['T12']);
+    expect(arrange([...R, { name: 'T12', type: 'video', by: 'generated', status: 'done', shot: '020', at: 6, tags: [] }], { shot: '020' }).map((r) => r.name)).toEqual(['T12']);
   });
-  test('Shot shows only when the film has shots, and counts each shot\'s takes', async () => {
-    expect((await mount(<Preview results={R} onLabel={() => {}} />)).box.querySelector('[aria-label="Shot"]')).toBeNull();
-    const made = [...R, { name: 'T12', type: 'video', by: 'generated', status: 'done', url: 'd.mp4', shot_id: 'sh1', at: 6, tags: [] }];
-    const { box } = await mount(<Preview results={made} onLabel={() => {}} shots={[{ id: 'sh1', label: 'Scene 1' }, { id: 'sh2', label: 'Scene 2' }]} />);
-    expect(box.querySelector('[aria-label="Shot"]')).toBeTruthy();
-    expect(box.textContent).toContain('Every shot');
+  describe('shots', () => {
+    const SHOTS = [{ code: '010', title: 'First title', planned: true, sheet: true }, { code: '020', title: '', planned: false, sheet: false }];
+    const made = [...R, { name: 'T12', type: 'video', by: 'generated', status: 'done', url: 'd.mp4', shot: '020', at: 6, tags: [] }, { name: 'R13', type: 'image', by: 'generated', status: 'done', url: 'e.png', shot: '', at: 7, tags: [] }];
+    const tiles = (box) => [...box.querySelectorAll('.st-tile')].map((t) => t.getAttribute('title'));
+    // an open filter list lives outside its box until the view is taken down
+    const up = [];
+    const view = async (el) => { const made = await mount(el); up.push(made.root); return made; };
+    afterEach(async () => { await act(async () => { up.splice(0).forEach((root) => root.unmount()); }); });
+    const typeShot = async (box, text) => {
+      const field = box.querySelector('input[aria-label="Shot"]');
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, text);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await act(async () => { field.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+    };
+    test('the Shot filter shows when the film has shots, script or not, and counts what each shot holds', async () => {
+      expect((await mount(<Preview results={R} onLabel={() => {}} />)).box.querySelector('[aria-label="Shot filter"]')).toBeNull();
+      const { box } = await view(<Preview results={made} onLabel={() => {}} shots={SHOTS} />);
+      const filter = box.querySelector('[aria-label="Shot filter"]');
+      expect(filter.textContent).toContain('Every shot');
+      await act(async () => { filter.querySelector('.arco-select-view').click(); });
+      expect([...document.querySelectorAll('.arco-select-option')].map((o) => o.textContent).filter((t) => /^(Every shot|0\d0)/.test(t))).toEqual(['Every shot', '010 First title · 0', '020 · 1']);
+    });
+    test('choosing a shot lists only the results that carry it', async () => {
+      const { box } = await view(<Preview results={made} onLabel={() => {}} shots={SHOTS} />);
+      expect(tiles(box)).toContain('R13');
+      await act(async () => { box.querySelector('[aria-label="Shot filter"] .arco-select-view').click(); });
+      await act(async () => { [...document.querySelectorAll('.arco-select-option')].find((o) => o.textContent === '020 · 1').click(); });
+      expect(tiles(box)).toEqual(['T12']);
+    });
+    test('the Shot field shows the result\'s shot, offers the shots in use, and sets, changes or clears it', async () => {
+      const onLabel = jest.fn();
+      const { box } = await mount(<Preview results={made} onLabel={onLabel} shots={SHOTS} focus={{ name: 'T12', at: 1 }} />);
+      const field = box.querySelector('input[aria-label="Shot"]');
+      expect(field.value).toBe('020');
+      expect([...box.querySelectorAll('#film-shots option')].map((o) => o.value)).toEqual(['010', '020']);
+      await typeShot(box, '020');
+      expect(onLabel).not.toHaveBeenCalled();
+      await typeShot(box, ' 025 ');
+      expect(onLabel).toHaveBeenLastCalledWith('T12', { shot: '025' });
+      await typeShot(box, '');
+      expect(onLabel).toHaveBeenLastCalledWith('T12', { shot: '' });
+      const none = (await mount(<Preview results={made} onLabel={onLabel} shots={SHOTS} focus={{ name: 'R13', at: 1 }} />)).box;
+      expect(none.querySelector('input[aria-label="Shot"]').value).toBe('');
+      await typeShot(none, '010');
+      expect(onLabel).toHaveBeenLastCalledWith('R13', { shot: '010' });
+    });
+    test('a label change shows at once: name, tags and shot', () => {
+      const row = { name: 'T12', label: '', tags: ['a', 'b'], shot: '020' };
+      expect(labelled(row, { shot: '025' })).toEqual({ ...row, shot: '025' });
+      expect(labelled(row, { shot: '' }).shot).toBe('');
+      expect(labelled(row, { add_tags: ['c', 'a'], remove_tags: ['b'] }).tags).toEqual(['a', 'c']);
+      expect(labelled(row, { label: 'x' })).toEqual({ ...row, label: 'x' });
+    });
   });
   test('a FilmJam layout is not listed; a take made from it still says so', async () => {
     const made = [
@@ -492,58 +542,78 @@ describe('the script tab', () => {
     jest.useRealTimers();
   });
   describe('its shots', () => {
-    const shot = (id, extra = {}) => ({ id, title: '', takes: { versions: [], picked: null }, ...extra });
-    const blocked = { sheet: { beats: [{ action: 'Mia runs.' }] } };
-    const film = { ...emptyStudio(), script: 'EXT. FARM – DAY', scenes: [
-      { id: 'sc1', title: 'Farm · Day', shots: [shot('a', blocked)] },
-      { id: 'sc2', title: 'Kitchen · Night', shots: [shot('b', { ...blocked, takes: { versions: [{ id: 'v-old', kind: 'take', status: 'picked', at: 1 }, { id: 'v-new', kind: 'take', status: 'review', at: 9 }], picked: null } })] },
-      { id: 'sc3', title: 'Farm · Day', shots: [shot('c', blocked)] },
-      { id: 'sc4', title: 'Road · Dusk', shots: [shot('d')] },
-    ] };
-    const results = [
-      { name: 'P1', id: 'p1', type: 'plan', status: 'review', scene: {}, url: 'p1.png', shot_id: 'a', at: 2 },
-      { name: 'P2', id: 'p2', type: 'plan', status: 'review', scene: {}, url: 'p2.png', shot_id: 'a', at: 3 },
-      { name: 'T1', id: 't1', type: 'video', status: 'review', poster: 't1.jpg', shot_id: 'a', at: 4 },
-      { name: 'T2', id: 't2', type: 'video', status: 'failed', poster: 't2.jpg', shot_id: 'a', at: 5 },
-      { name: 'T3', id: 'v-old', type: 'video', status: 'picked', poster: 'old.jpg', shot_id: 'b', at: 1 },
-      { name: 'T4', id: 'v-new', type: 'video', status: 'review', poster: 'new.jpg', shot_id: 'b', at: 9 },
+    // 010 planned with a sheet, two layouts and takes; 020 planned with a sheet and a picked take;
+    // 025 not planned, one take; 030 planned with a sheet and nothing made; 040 planned, no sheet
+    const SHOTS = [
+      { code: '010', title: 'First title', planned: true, sheet: true },
+      { code: '020', title: 'Second title', planned: true, sheet: true },
+      { code: '025', title: '', planned: false, sheet: false },
+      { code: '030', title: 'Third title', planned: true, sheet: true },
+      { code: '040', title: 'Fourth title', planned: true, sheet: false },
     ];
-    const open = async (studio = film, more = {}) => {
+    const film = { ...emptyStudio(), script: 'INT. ROOM – DAY' };
+    const results = [
+      { name: 'P1', type: 'plan', status: 'review', scene: {}, url: 'p1.png', shot: '010', at: 2 },
+      { name: 'P2', type: 'plan', status: 'review', scene: {}, url: 'p2.png', shot: '010', at: 3 },
+      { name: 'T1', type: 'video', status: 'review', poster: 't1.jpg', shot: '010', at: 4 },
+      { name: 'T2', type: 'video', status: 'failed', poster: 't2.jpg', shot: '010', at: 5 },
+      { name: 'T3', type: 'video', status: 'picked', poster: 'old.jpg', shot: '020', at: 1 },
+      { name: 'T4', type: 'video', status: 'review', poster: 'new.jpg', shot: '020', at: 9 },
+      { name: 'T5', type: 'video', status: 'review', poster: 't5.jpg', shot: '025', at: 6 },
+      { name: 'R6', type: 'image', status: 'review', url: 'r6.png', shot: '', at: 7 },
+    ];
+    const open = async (studio = film, shots = SHOTS, rows = results) => {
       const said = []; const shown = [];
-      const Both = () => { const [on, setOn] = React.useState(false); return <ScriptView studio={studio} onSave={async () => {}} results={results} say={(x) => said.push(x)} show={(x) => shown.push(x)} shots={on} onShots={setOn} {...more} />; };
+      const Both = () => { const [on, setOn] = React.useState(false); return <ScriptView studio={studio} onSave={async () => {}} results={rows} say={(x) => said.push(x)} show={(x) => shown.push(x)} shots={shots} list={on} onList={setOn} />; };
       const { box } = await mount(<Both />);
       const to = async (label) => act(async () => { box.querySelector(`[data-way="${label}"]`).click(); });
       return { box, said, shown, to };
     };
+    const rowsOf = (box) => [...box.querySelectorAll('[data-shot]')].map((r) => [r.querySelector('[data-code]').textContent, r.querySelector('[data-title]')?.textContent || '']);
     test('a film with a script switches between the script and its shots; a film with neither has no switch', async () => {
       const { box, to } = await open();
       expect(box.querySelector('textarea')).not.toBeNull();
       await to('Shots');
       expect(box.querySelector('textarea')).toBeNull();
-      expect([...box.querySelectorAll('[data-shot]')].map((r) => r.textContent)).toEqual(['Farm · Day', 'Kitchen · Night', 'Farm · Day', 'Road · Dusk']);
+      expect(rowsOf(box)).toEqual([['010', 'First title'], ['020', 'Second title'], ['025', ''], ['030', 'Third title'], ['040', 'Fourth title']]);
       await to('Script');
       expect(box.querySelector('textarea')).not.toBeNull();
-      expect((await open(emptyStudio())).box.querySelector('[data-way]')).toBeNull();
+      expect((await open(emptyStudio(), [])).box.querySelector('[data-way]')).toBeNull();
     });
-    test('a row shows one picture: the take the cut uses, else the newest take of its layout, else nothing', async () => {
-      const { box, to } = await open();
+    test('a film with no script but with shots lists them', async () => {
+      const { box, to } = await open(emptyStudio(), [SHOTS[2]]);
       await to('Shots');
-      const picture = (id) => box.querySelector(`[data-shot="${id}"] img`)?.getAttribute('src') || '';
-      expect(['a', 'b', 'c', 'd'].map(picture)).toEqual(['t1.jpg', 'old.jpg', '', '']);
+      expect(rowsOf(box)).toEqual([['025', '']]);
+      expect(box.querySelector('[data-shot="025"] img').getAttribute('src')).toContain('t5.jpg');
+      expect(box.querySelector('button')).toBeNull();
     });
-    test('a click opens the shot’s newest layout, asks for one, or does nothing when the shot has no sheet', async () => {
+    test('a row shows one picture: the picked take, else the newest finished take, else the newest layout, else nothing', async () => {
+      const { box, to } = await open(film, SHOTS, [...results, { name: 'P7', type: 'plan', status: 'review', scene: {}, url: 'p7.png', shot: '040', at: 8 }]);
+      await to('Shots');
+      const picture = (code) => box.querySelector(`[data-shot="${code}"] img`)?.getAttribute('src') || '';
+      expect(['010', '020', '025', '030', '040'].map(picture)).toEqual(['t1.jpg', 'old.jpg', 't5.jpg', '', 'p7.png']);
+      expect(box.querySelectorAll('[data-shot] img').length).toBe(4);
+    });
+    test('a click opens the shot’s newest layout, asks for one by its number, or does nothing when the shot has no sheet', async () => {
       const { box, to, said, shown } = await open();
       await to('Shots');
-      for (const id of ['a', 'b', 'c', 'd']) await act(async () => { box.querySelector(`[data-shot="${id}"]`).click(); });
+      for (const code of ['010', '020', '025', '030', '040']) await act(async () => { box.querySelector(`[data-shot="${code}"]`).click(); });
       expect(shown).toEqual(['P2']);
-      expect(said).toEqual(['Lay out the shot “Kitchen · Night”', 'Lay out shot 3, “Farm · Day”']);
+      expect(said).toEqual(['Lay out shot 020', 'Lay out shot 030']);
     });
     test('a script with no shots yet offers its breakdown, said to the agent', async () => {
-      const { box, to, said } = await open({ ...emptyStudio(), script: 'EXT. FARM – DAY' });
+      const { box, to, said } = await open(film, []);
       await to('Shots');
       expect(box.querySelector('[data-shot]')).toBeNull();
       await act(async () => { box.querySelector('button').click(); });
       expect(said).toEqual(['Break down the script']);
+    });
+    test('the shots come from the film\'s own answer: no reading of the script records, one sentence form', () => {
+      const dir = path.join(__dirname, '..', 'components', 'film');
+      const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
+      ['ShotsView.js', 'Preview.js', 'ScriptView.js', 'FilmAgentPlayground.js'].forEach((f) => ['shot_id', 'shotsOf', 'Lay out the shot'].forEach((word) => expect(read(f)).not.toContain(word)));
+      expect(read('ShotsView.js').match(/say\(/g).length).toBe(2);
+      expect(read('FilmAgentPlayground.js')).toContain('setShots(out.shots || []);');
     });
   });
   test('a script edited after its shots were made says so', async () => {

@@ -8,7 +8,6 @@ import { deleteFromLibrary, listLibrary } from '../../utils/film/libraryStore';
 import { Session } from './Session';
 import { Preview } from './Preview';
 import { ScriptView } from './ScriptView';
-import { shotsOf } from './ShotsView';
 import { EditImage } from './EditImage';
 import { EditVideo } from './EditVideo';
 import { SceneBoard } from './SceneBoard';
@@ -29,6 +28,14 @@ const SESSION_POLL_MS = 700;
 const FILM_POLL_MS = 1500;
 const SESSION_WIDTH = 460;
 const VIEWS = [['preview', 'Generations'], ['script', 'Script'], ['scene', 'FilmJam']];
+
+// A result as a label change leaves it: its name, its tags, its shot.
+export const labelled = (r, { label, add_tags: add = [], remove_tags: remove = [], shot }) => ({
+  ...r,
+  ...(label !== undefined ? { label } : {}),
+  ...(shot !== undefined ? { shot } : {}),
+  tags: [...new Set([...(r.tags || []), ...add])].filter((t) => !remove.includes(t)),
+});
 
 // The film's title, click to rename, and the same project menu Studio has.
 const Head = ({ project }) => {
@@ -78,6 +85,8 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
   // the Script tab shows the script, or the film's shots
   const [onShots, setOnShots] = useState(false);
   const [studio, setStudio] = useState(emptyStudio());
+  // the film's shots in order, each { code, title, planned, sheet }
+  const [shots, setShots] = useState([]);
   const [view, setView] = useState('preview');
   const jamOpen = useRef(false);
   if (view === 'scene') jamOpen.current = true;
@@ -92,6 +101,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     setResults(out.results);
     setAway({ archived: out.archived || [], archivedMedia: out.archived_media || [] });
     setStudio(out.studio);
+    setShots(out.shots || []);
     return out.results;
   }, [id]);
 
@@ -107,6 +117,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     setResults([]);
     setAway({ archived: [], archivedMedia: [] });
     setStudio(emptyStudio());
+    setShots([]);
     setBusy(false);
     setLoaded(false);
     setAnswered(null); // workbench ids start over in each film's session
@@ -164,7 +175,12 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
   const stop = () => postJson('/api/film/session', { action: 'stop', project: id }).catch((e) => Message.error(e.message));
   const [library, setLibrary] = useState([]);
   const loadLibrary = () => { if (id) listLibrary(id).then(setLibrary); };
-  const onLabel = (name, change) => tool('label', { project: id, names: [name], ...change }).then(refresh).catch((e) => Message.error(e.message));
+  // a name, a tag or a shot shows at once; the film's own answer follows
+  const onLabel = (name, change) => {
+    setResults((rs) => rs.map((r) => (r.name === name ? labelled(r, change) : r)));
+    if (change.shot) setShots((all) => (all.some((x) => x.code === change.shot) ? all : [...all, { code: change.shot, title: '', planned: false, sheet: false }].sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }))));
+    return tool('label', { project: id, names: [name], ...change }).catch((e) => Message.error(e.message)).then(refresh).catch((e) => Message.error(e.message));
+  };
   const cancel = (name) => tool('cancel', { project: id, names: [name] }).then(refresh).catch((e) => Message.error(e.message));
   // one change to the film at a time, in the order they were asked for
   const line = useRef(Promise.resolve());
@@ -250,9 +266,6 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     await tool('set_script', { project: id, script });
     await refresh();
   };
-  // The film's shots, once its script has been broken down: Generations shows what was made for one.
-  const shots = String(studio.script || '').trim() ? shotsOf(studio) : [];
-
   return (
     <div className="studio" style={{ position: 'relative', height: 'calc(100vh - 84px)', background: C.bg, border: '1px solid #000', borderRadius: 14, overflow: 'hidden', color: C.ink, textAlign: 'left' }}>
       <style dangerouslySetInnerHTML={{ __html: STUDIO_CSS }} />
@@ -273,7 +286,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
           <div style={{ minHeight: 0, minWidth: 0, overflow: 'hidden', display: 'grid' }}>
             {workbench && workbench.type === 'video' && <EditVideo key={open.id} result={workbench} words={open.words} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onCancel={cancelEdit} onUse={useVideoEdit} />}
             {workbench && workbench.type !== 'video' && <EditImage key={open.id} result={workbench} words={open.words} onCancel={cancelEdit} onUse={useEdit} />}
-            {!workbench && view === 'script' && <ScriptView key={id || 'none'} studio={studio} onSave={saveScript} loading={!!id && !loaded} results={results} say={ask} show={show} shots={onShots} onShots={setOnShots} />}
+            {!workbench && view === 'script' && <ScriptView key={id || 'none'} studio={studio} onSave={saveScript} loading={!!id && !loaded} results={results} say={ask} show={show} shots={shots} list={onShots} onList={setOnShots} />}
             {!workbench && view === 'preview' && <Preview results={results} onLabel={onLabel} onEdit={(name) => say(`/edit @${name}`)} onFinal={(name) => say(`Make @${name} final`)} shots={shots} focus={focus} kindFocus={kindFocus} loading={!!id && !loaded} />}
             {/* FilmJam stays mounted once opened, so its board and blockout survive a look at another view */}
             {jamOpen.current && <div style={{ display: !workbench && view === 'scene' ? 'grid' : 'none', minHeight: 0, minWidth: 0 }}><SceneBoard key={id || 'none'} project={id} plans={results.filter((r) => r.scene)} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} say={ask} tool={tool} open={jamPlan} active={!workbench && view === 'scene'} /></div>}

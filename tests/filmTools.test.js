@@ -327,12 +327,14 @@ describe('placing and choosing', () => {
     m.project.studio = { ...m.project.studio, scenes: [sc] };
     await s.tools.call('generate_video', { project, prompt: 'A', seconds: 8, quality: 'draft' });
     await s.tools.call('wait', { project, names: ['T1'] });
-    await expect(s.tools.call('pick', { project, name: 'T1' })).rejects.toThrow('no place yet');
-    await expect(s.tools.call('place', { project, name: 'R1', shot_id: sh.id })).rejects.toThrow('a shot takes videos');
-    await s.tools.call('place', { project, name: 'T1', shot_id: sh.id });
+    await expect(s.tools.call('pick', { project, name: 'R1' })).rejects.toThrow('no place yet');
+    await expect(s.tools.call('place', { project, name: 'R1', shot: '010' })).rejects.toThrow('a shot takes videos');
+    expect(await s.tools.call('place', { project, name: 'T1', shot: '010' })).toMatchObject({ name: 'T1', shot: '010' });
+    expect(film(s).scenes[0].shots[0].takes.versions.map((v) => v.name)).toEqual(['T1']);
+    expect(film(s).unplaced.versions.map((v) => v.name)).toEqual(['R1']);
     expect(await s.tools.call('pick', { project, name: 'T1' })).toMatchObject({ name: 'T1', status: 'picked' });
     const list = await s.tools.call('list_project', { project });
-    expect(list.scenes[0].shots[0]).toMatchObject({ id: sh.id, text: 'she walks', take: 'T1' });
+    expect(list.shots).toEqual([{ shot: '010', title: 'One', planned: true, seconds: sh.seconds, text: 'she walks', sheet: false, take: 'T1', picked: true }]);
   });
   test('@Morwen means her current plate, and two of a name is a question', async () => {
     const s = studio();

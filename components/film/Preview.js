@@ -25,7 +25,7 @@ const ofKind = (r, kind) => {
   return kind === 'you' ? r.by === 'you' : r.type === kind;
 };
 export const arrange = (results, { sort = 'new', kind = '', tag = '', shot = '' } = {}) => {
-  const kept = results.filter((r) => ofKind(r, kind) && (!tag || (r.tags || []).includes(tag)) && (!shot || r.shot_id === shot));
+  const kept = results.filter((r) => ofKind(r, kind) && (!tag || (r.tags || []).includes(tag)) && (!shot || (r.shot || '') === shot));
   if (sort === 'name') return [...kept].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
   return [...kept].sort((a, b) => (sort === 'old' ? a.at - b.at : b.at - a.at));
 };
@@ -87,14 +87,18 @@ const ThumbVideo = ({ r }) => {
   return url ? <video src={`${url}#t=0.5`} preload="none" muted style={THUMB_FILL} /> : null;
 };
 
-// Its name and tags, for your own convenience, and the agent can read them. Click the name to change it.
-const Organise = ({ r, onLabel, allTags }) => {
+// Its name, tags and shot, for your own convenience, and the agent can read them. Click the name to
+// change it. Shot takes a new one or one in use; emptied, the result has none.
+const Organise = ({ r, onLabel, allTags, shots }) => {
   const [editing, setEditing] = useState(false);
   const [label, setLabel] = useState(r.label || '');
   const [adding, setAdding] = useState(false);
   const [tag, setTag] = useState('');
+  const [shot, setShot] = useState(r.shot || '');
   useEffect(() => { setLabel(r.label || ''); setEditing(false); setAdding(false); setTag(''); }, [r.name, r.label]);
+  useEffect(() => { setShot(r.shot || ''); }, [r.name, r.shot]);
   const saveLabel = () => { setEditing(false); if (label !== (r.label || '')) onLabel(r.name, { label }); };
+  const saveShot = () => { const s = shot.trim(); setShot(s); if (s !== (r.shot || '')) onLabel(r.name, { shot: s }); };
   const addTag = () => { const t = tag.trim(); setTag(''); setAdding(false); if (t) onLabel(r.name, { add_tags: [t] }); };
   return (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', minHeight: 30 }}>
@@ -114,6 +118,10 @@ const Organise = ({ r, onLabel, allTags }) => {
           </span>
         )
         : <span role="button" className="st-ghost" onClick={() => setAdding(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12.5, color: C.text, cursor: 'pointer' }}><IconPlus style={{ fontSize: 11 }} />Tag</span>}
+      <span style={{ width: 90 }}>
+        <Input aria-label="Shot" size="small" value={shot} onChange={setShot} onBlur={saveShot} onPressEnter={saveShot} placeholder="Shot" list="film-shots" />
+        <datalist id="film-shots">{shots.map((x) => <option key={x.code} value={x.code} label={x.title || undefined} />)}</datalist>
+      </span>
     </div>
   );
 };
@@ -121,8 +129,7 @@ const Organise = ({ r, onLabel, allTags }) => {
 // A result ready to edit: finished, not failed and not still rendering.
 const DONE = { done: 1, review: 1, picked: 1, kept: 1 };
 
-// `shots` are the film's shots in order, each { id, label }, when its script has been broken down:
-// Shot then shows one shot's takes.
+// `shots` are the film's shots in order, each { code, title }: Shot then shows one shot's results.
 // A FilmJam layout is not shown: it opens in FilmJam. A take made from one still says so.
 export const Preview = ({ results: all, onLabel, onEdit, onFinal, shots = [], focus = null, kindFocus = null, loading = false }) => {
   const results = useMemo(() => all.filter((r) => r.type !== 'plan'), [all]);
@@ -134,8 +141,8 @@ export const Preview = ({ results: all, onLabel, onEdit, onFinal, shots = [], fo
   useEffect(() => { if (kindFocus) setKind(kindFocus.kind); }, [kindFocus]);
   const [tag, setTag] = useState('');
   const [shot, setShot] = useState('');
-  const onShot = shots.some((x) => x.id === shot) ? shot : '';
-  const takesOn = (id) => results.filter((r) => r.shot_id === id && r.status !== 'failed').length;
+  const onShot = shots.some((x) => x.code === shot) ? shot : '';
+  const madeOn = (code) => results.filter((r) => (r.shot || '') === code && r.status !== 'failed').length;
   const running = results.filter((r) => r.status === 'running');
   useTicking(running.length > 0);
   const allTags = useMemo(() => [...new Set(results.flatMap((r) => r.tags || []))].sort(), [results]);
@@ -183,7 +190,7 @@ export const Preview = ({ results: all, onLabel, onEdit, onFinal, shots = [], fo
             {parent && <span role="button" className="st-ghost" onClick={() => setCompare((c) => !c)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>{compare ? 'Show alone' : `Compare with ${parent.name}`}</span>}
             {chosen && shown.name !== newest?.name && <span role="button" className="st-ghost" onClick={() => setChosen(null)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Back to latest</span>}
           </div>
-          <Organise r={shown} onLabel={onLabel} allTags={allTags} />
+          <Organise r={shown} onLabel={onLabel} allTags={allTags} shots={shots} />
           {shown.prompt && <details style={{ fontSize: 13, color: C.text }}><summary style={{ cursor: 'pointer' }}>Prompt</summary><div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.55, marginTop: 8 }}>{shown.prompt}</div></details>}
         </div>
       )}
@@ -191,7 +198,7 @@ export const Preview = ({ results: all, onLabel, onEdit, onFinal, shots = [], fo
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', flex: '0 0 auto' }}>
           <span style={{ width: 150 }}><Select aria-label="Sort" value={sort} onChange={setSort} options={SORTS} /></span>
           <span style={{ width: 140 }}><Select aria-label="Kind" value={kind} onChange={setKind} options={KINDS} /></span>
-          {shots.length > 0 && <span style={{ width: 220 }}><Select aria-label="Shot" value={onShot} onChange={setShot} options={[{ label: 'Every shot', value: '' }, ...shots.map((x) => ({ label: `${x.label} · ${takesOn(x.id)}`, value: x.id }))]} /></span>}
+          {shots.length > 0 && <span style={{ width: 220 }}><Select aria-label="Shot filter" value={onShot} onChange={setShot} options={[{ label: 'Every shot', value: '' }, ...shots.map((x) => ({ label: `${[x.code, x.title].filter(Boolean).join(' ')} · ${madeOn(x.code)}`, value: x.code }))]} /></span>}
           {allTags.length > 0 && <span style={{ width: 160 }}><Select aria-label="Tag" value={tag} onChange={setTag} options={[{ label: 'Every tag', value: '' }, ...allTags.map((t) => ({ label: t, value: t }))]} /></span>}
           <span style={{ fontSize: 13, color: C.muted }}>{list.length} of {kind === 'failed' ? results.filter((r) => r.status === 'failed').length : results.filter((r) => r.status !== 'failed').length}</span>
         </div>

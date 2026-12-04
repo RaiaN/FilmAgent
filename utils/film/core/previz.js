@@ -1,5 +1,5 @@
 import { getModel, getRuntime, keyframeImageSize, defaultImageModelKey, defaultVideoModelKey, imageModelKeyOf, maxShotSeconds } from '../suiteConfig';
-import { promptStep, promptStepNow } from '../skills';
+import { promptStep } from '../skills';
 import { blockMark, blockName, blockToken, factsText } from '../scene/geometry';
 import { PLATED } from '../scene/format';
 import { parseJson } from './director';
@@ -14,8 +14,6 @@ import { composeShotAction } from './shot';
 
 // The model an animatic, a previz and its look pass render on: the film's video model.
 export const animaticModel = () => defaultVideoModelKey();
-// A fixed slot for the callers that read a constant.
-export const ANIMATIC_MODEL = 'seedance25';
 export const ANIMATIC_RATIO = '16:9';
 
 // How the ANIMATIC looks: a hard blockout — each character one rigid colour block that
@@ -28,9 +26,10 @@ export const BLOCKOUT_COLORS = ['BLUE', 'GREEN', 'YELLOW', 'RED', 'PURPLE', 'ORA
 export const blockoutColorOf = (i) => BLOCKOUT_COLORS[i % BLOCKOUT_COLORS.length];
 
 // What an edit of the schematic must restate, or the frame editor's photoreal default
-// turns the diagram into a photograph: the previz file's schematic-style-lock step. It reads as
-// that text wherever a string is built from it; the prompt files must have been read by then.
-export const SCHEMATIC_STYLE_LOCK = { toString: () => promptStepNow('previz', 'schematic-style-lock') };
+// turns the diagram into a photograph: the previz file's schematic-style-lock step.
+export const schematicStyleLock = () => promptStep('previz', 'schematic-style-lock');
+// The line an edit of a schematic adds to the director's words, so it stays that diagram.
+export const schematicStays = async () => promptStep('previz', 'schematic-stays', { style: await schematicStyleLock() });
 
 const P = (step, vars) => promptStep('previz', step, vars);
 const each = (list, line) => Promise.all(list.map(line));
@@ -202,8 +201,9 @@ export const scenePrompt = async ({ facts, blockout = false, modelKey = animatic
   const brief = (await promptStep('scene', 'brief', { reference, facts: SLOT })).split(SLOT).join(factsText(facts));
   const style = await promptStep('scene', 'look', {});
   const authority = await promptStep('scene', 'facts-authority', {});
+  // the brief is computed facts, not a script: a quoted run in it is a name or a move, never a spoken line
   const run = async (extra) => {
-    const out = await composeShotAction({ text: brief + extra, references: [], roster: [], modelKey, style, authority, derive: false, config }, ctx);
+    const out = await composeShotAction({ text: brief + extra, references: [], roster: [], modelKey, style, authority, derive: false, dialogue: false, config }, ctx);
     return String(out.action || '').trim();
   };
   let prompt = await run('');

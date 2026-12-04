@@ -48,7 +48,7 @@ const kfLineOf = async (kfIndices, modelKey) => {
 // shot FEELS and READS (tone, pacing, emphasis, atmosphere, wording); events, order,
 // [Image N] tags, dialogue, references and keyframes all stay. The note wins over the
 // old text where they disagree.
-export const directShotAction = async ({ text = '', note = '', references = [], roster = [], kfIndices = [], modelKey = defaultVideoModelKey(), camera = null, job = '', config } = {}, ctx) => {
+export const directShotAction = async ({ text = '', note = '', references = [], roster = [], kfIndices = [], modelKey = defaultVideoModelKey(), camera = null, job = '', people = [], config } = {}, ctx) => {
   const material = String(text || '').trim();
   const theNote = String(note || '').trim();
   if (!material) throw new Error('Direct needs the shot prompt — write it or Compose first.');
@@ -67,7 +67,7 @@ export const directShotAction = async ({ text = '', note = '', references = [], 
     const raw = parseJson(content) || {};
     return { action: String(raw.action || '').trim(), audio: String(raw.audio || '').trim() };
   };
-  const out = await withDialogueGate(material, 'action', run);
+  const out = await withDialogueGate(material, 'action', run, people);
   if (!out.action) throw new Error('Direct came back empty.');
   return out;
 };
@@ -82,7 +82,9 @@ export const directShotAction = async ({ text = '', note = '', references = [], 
 // start frame only fixes the opening, nothing is re-read from it.
 // authority: what the text is, when it is not the director's own words (e.g. computed scene facts
 // to be translated, not carried); it replaces the line that says the text's wording is kept.
-export const composeShotAction = async ({ text = '', references = [], roster = [], kfIndices = [], modelKey = defaultVideoModelKey(), job = '', style = '', audio = '', authority = '', derive: deriveEvents = true, config } = {}, ctx) => {
+// people: the film's people ({ name, aka }), for telling a character cue in the text.
+// dialogue = false: the text holds no spoken lines (computed facts), so none are looked for.
+export const composeShotAction = async ({ text = '', references = [], roster = [], kfIndices = [], modelKey = defaultVideoModelKey(), job = '', style = '', audio = '', authority = '', derive: deriveEvents = true, people = [], dialogue = true, config } = {}, ctx) => {
   const material = String(text || '').trim();
   if (!material && !references.length) throw new Error('Compose needs a prompt, keyframes or references to work from.');
   // ---- STEP 1 · DERIVE (keyframes only — deliberately blind to text and refs, so the
@@ -129,7 +131,7 @@ export const composeShotAction = async ({ text = '', references = [], roster = [
   const cited = (t) => [...String(t || '').matchAll(/(?:@\s*Image\s*|\[\s*Image\s+)(\d+)/gi)].map((m) => Number(m[1]));
   const strays = (t) => [...new Set(cited(t).filter((n) => n < 1 || n > references.length))];
   const Q = '@@SENTENCES@@';
-  let out = await withDialogueGate(material, 'action', run);
+  let out = dialogue ? await withDialogueGate(material, 'action', run, people) : await run('');
   if (!out.action) throw new Error('Compose came back empty.');
   const bad = strays(out.action);
   if (bad.length) out = { ...out, ...(await run(`\n${await S(bad.length === 1 ? 'retry-stray-one' : 'retry-stray-many', { images: imagesOf(bad), refCount: String(references.length) })}`)) };

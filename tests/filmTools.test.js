@@ -374,10 +374,10 @@ describe('what code holds', () => {
     expect(() => checkEditPrompt('A witch at dusk')).toThrow('cite its source');
     expect(() => checkEditPrompt('An additional address at dusk')).toThrow('cite its source');
   });
-  test("a vendor spec's self-update section stays on disk and never rides in a planner call", () => {
+  test("a vendor spec's self-update section is not in the file and never rides in a planner call", () => {
     const { skillById, skillLineOf, specText } = require('../utils/film/skills');
     const HEAD = '## Self-update before triggering';
-    expect(skillById('sd25-pe').text).toContain(HEAD);
+    expect(skillById('sd25-pe').text).not.toContain(HEAD);
     const line = skillLineOf('seedance25');
     expect(line).toMatch(/^THE OFFICIAL PROMPT SPEC for this model follows, verbatim\. It OUTRANKS/);
     expect(line).toContain('<<<SPEC name: ');

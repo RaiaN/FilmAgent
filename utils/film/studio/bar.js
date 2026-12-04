@@ -1,11 +1,11 @@
 // THE GENERATE BAR, as data: what it holds, what it starts from on a shot, and the one request it
 // makes. What the prompt says is what is sent.
-import { DRAFT_MODE, filmModelOf, videoTraits } from '../suiteConfig';
+import { DRAFT_MODE, MIN_SHOT_SECONDS, filmModelOf, videoTraits } from '../suiteConfig';
 import { DEFAULT_SHOT_SECONDS, allVersions, findElement, goneRefs, modelOfShot, plateOf } from './model';
 import { mentionSlug, resolveMention } from './assets';
 
 export const RATIOS = ['16:9', '9:16', '1:1', '21:9', 'adaptive'];
-export const MIN_SECONDS = 5;
+export const MIN_SECONDS = MIN_SHOT_SECONDS;
 export const MAX_TAKES = 4;
 const TOKEN = /\{\{el:([a-z0-9-]+)\}\}/g;
 const CITATION = /@([\p{L}\p{N}_]+(?:-[\p{L}\p{N}_]+)*)/gu;

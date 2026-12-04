@@ -88,6 +88,18 @@ describe('the 1st AD blocks one scene', () => {
     expect(retry).toMatch(/"Overhead" is not one of the scene's views/);
     expect(out.seconds).toBe(12);
   });
+  test('a scene is one take on the film\'s video model: its longest take is the scene\'s longest', async () => {
+    const { applyFilmModels } = require('../utils/film/suiteConfig');
+    const long = sheet({ seconds: 20, beats: [{ view: 'Doorway', seconds: 20, size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan walks.', looksAt: 'the front door' }] });
+    const ctx = reasoner(long, sheet());
+    applyFilmModels({ video: 'seedance' });
+    try {
+      await blockScene(ARGS, ctx);
+    } finally { applyFilmModels({}); }
+    expect(ctx.client.reason.mock.calls[0][0].systemPrompt).toMatch(/an integer 4–15:/);
+    expect(ctx.client.reason.mock.calls[1][0].prompt).toMatch(/seconds must be 4–15/);
+    expect((await blockScene(ARGS, reasoner(long))).seconds).toBe(20);
+  });
   test('every beat is one shot with its length, size, move and people, and the lengths add up', async () => {
     const off = sheet({ beats: [
       { view: 'Doorway', seconds: 4, size: 'Medium', move: 'Zoom', who: ['Dan', 'Mia'], action: 'Dan walks.', looksAt: 'the hall' },
@@ -221,6 +233,14 @@ describe('Camera never sends anyone toward the lens', () => {
     const out = await composeShotAction({ text, ...SHOT }, ctx);
     expect(out.action).toBe(action);
     expect(ctx.client.reason).toHaveBeenCalledTimes(1);
+  });
+  test('an answer with no prompt in it is asked for once more, then refused with what came back', async () => {
+    const ok = reasoner({}, reply('He walks down the hall.'));
+    expect((await composeShotAction({ text: 'He walks down the hall.', ...SHOT }, ok)).action).toBe('He walks down the hall.');
+    expect(ok.client.reason).toHaveBeenCalledTimes(2);
+    expect(ok.client.reason.mock.calls[1][0].prompt).toMatch(/RETRY — your last answer held no prompt\./);
+    const bad = reasoner({}, {});
+    await expect(composeShotAction({ text: 'He walks down the hall.', ...SHOT }, bad)).rejects.toThrow(/came back empty twice\. The planner answered: \{\}/);
   });
   test('a reply with no report at all passes', async () => {
     const ctx = reasoner({ action: 'He walks down the hall, eyes on the door.', audio: '' });

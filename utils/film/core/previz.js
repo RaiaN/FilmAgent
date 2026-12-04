@@ -1,4 +1,4 @@
-import { getModel, getRuntime, keyframeImageSize, defaultImageModelKey, defaultVideoModelKey, imageModelKeyOf, maxShotSeconds } from '../suiteConfig';
+import { getModel, getRuntime, keyframeImageSize, defaultImageModelKey, defaultVideoModelKey, imageModelKeyOf, maxShotSeconds, requireDraftMode } from '../suiteConfig';
 import { promptStep } from '../skills';
 import { blockMark, blockName, blockToken, factsText } from '../scene/geometry';
 import { PLATED } from '../scene/format';
@@ -14,6 +14,8 @@ import { composeShotAction } from './shot';
 
 // The model an animatic, a previz and its look pass render on: the film's video model.
 export const animaticModel = () => defaultVideoModelKey();
+// The same model for a render: an animatic and a previz are drafts, so it must have a draft mode.
+export const previzRenderModel = () => requireDraftMode(animaticModel());
 export const ANIMATIC_RATIO = '16:9';
 
 // How the ANIMATIC looks: a hard blockout — each character one rigid colour block that

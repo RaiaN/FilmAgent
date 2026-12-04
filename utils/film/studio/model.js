@@ -13,6 +13,7 @@
 // next version (parent + note).
 // Pure functions only — the React shell owns state, the runners own the calls.
 import { DRAFT_MODE, defaultVideoModelKey } from '../suiteConfig';
+import { promptStepNow } from '../skills';
 
 // A new shot's length, in seconds, until the director or the shot list says otherwise.
 export const DEFAULT_SHOT_SECONDS = 8;
@@ -169,9 +170,10 @@ const TOKEN = /\{\{el:([a-z0-9-]+)\}\}/g;
 export const namedText = (s, text) => String(text || '').replace(TOKEN, (m, id) => findElement(s, id)?.name || m);
 // The tokens in a text that point at nothing in Cast & World.
 export const goneRefs = (s, text) => [...new Set([...String(text || '').matchAll(TOKEN)].filter((m) => !findElement(s, m[1])).map((m) => m[0]))];
+export const goneRefsMessage = (gone) => `This text names ${gone.join(', ')}, which ${gone.length === 1 ? 'is' : 'are'} no longer in Cast & World. Reword it or put them back.`;
 const refuseGone = (s, text) => {
   const gone = goneRefs(s, text);
-  if (gone.length) throw new Error(`This text names ${gone.join(', ')}, which ${gone.length === 1 ? 'is' : 'are'} no longer in Cast & World. Reword it or put them back.`);
+  if (gone.length) throw new Error(goneRefsMessage(gone));
 };
 const KIND_ORDER = { character: 0, prop: 1, location: 2 };
 // The plates a shot attaches, in send order: characters (face, then body sheet), props, places.
@@ -438,10 +440,13 @@ export const shotListFresh = (s) => !!s.shotList && s.shotList.scriptHash === sc
 // What the Style menu offers; anything else the director types is the style as written. The value
 // goes to the crew word for word.
 export const STYLES = ['Watercolor storybook animation', '3D animated feature film', 'Hand-drawn 2D animation', 'Stop-motion clay animation', 'Anime', 'Photoreal live action', 'Black-and-white film'];
-// A prompt that carries the film's style: added by code when the writer left it out.
+// A prompt that carries the film's style: added by code when the writer left it out, in the words of
+// the variations file's film-style step. The prompt files must have been read already.
 export const withFilmStyle = (s, prompt) => {
   const style = String(s?.style || '').trim();
-  return !style || String(prompt || '').toLowerCase().includes(style.toLowerCase()) ? prompt : [prompt, `Visual style: ${style}.`].filter(Boolean).join('\n');
+  if (!style || String(prompt || '').toLowerCase().includes(style.toLowerCase())) return prompt;
+  const SLOT = '@@STYLE@@';
+  return [prompt, promptStepNow('variations', 'film-style', { style: SLOT }).split(SLOT).join(style)].filter(Boolean).join('\n');
 };
 
 // ---- video models -------------------------------------------------------------------------

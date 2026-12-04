@@ -3,7 +3,7 @@
 // The canvas and the headless SDK both call these; only the injected `client`
 // differs. Prompts/models resolve through suiteConfig (root ← client ← per-call).
 
-import { getModel, getRuntime, getAgentDefaults, clampSizeForModel, clampShotSeconds, videoModelKeyOf, videoTraits, defaultImageModelKey } from '../suiteConfig';
+import { getModel, getRuntime, getAgentDefaults, clampSizeForModel, clampShotSeconds, videoModelKeyOf, videoTraits, defaultImageModelKey, requireDraftMode } from '../suiteConfig';
 import { fitList, fitText } from './limits';
 import { promptStep, requireSkillLine } from '../skills';
 
@@ -185,6 +185,7 @@ export const buildAnimatePrompt = async ({ motion, camera, lens, focalLength, ap
 // cast/place assets, untouched, so the video model preserves the subjects itself).
 export const animate = async ({ imageUrl, assetId, refUrls = [], refAssetIds = [], refRoles = [], firstFrameUrl = null, lastFrameUrl = null, audioRefUrls = [], videoRefUrls = [], motion, camera, lens, focalLength, aperture, duration, resolution, ratio, generateAudio, modelKey = null, draft = false, outputFormat = null, config } = {}, ctx) => {
   modelKey = videoModelKeyOf(modelKey); // env-driven default — first CONFIGURED video slot, never a literal
+  if (draft) requireDraftMode(modelKey);
   // What the caller leaves out is the suite's animate default.
   const base = getAgentDefaults('animate', config);
   if (duration === undefined) duration = base.duration;

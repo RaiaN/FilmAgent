@@ -1,7 +1,7 @@
 import { getModel, getRuntime } from '../suiteConfig';
 import { promptStep } from '../skills';
 import { parseJson } from './director';
-import { MOVES, PALETTE, PRESETS, RATIOS, camerasOf, normalizeScene, sceneProblems } from '../scene/format';
+import { MAX_SECONDS, MIN_SECONDS, MOVES, PALETTE, PRESETS, RATIOS, camerasOf, normalizeScene, sceneProblems } from '../scene/format';
 // A prop's colour, from the far end of the palette: never grey (set pieces) or white.
 const PROP_COLORS = PALETTE.filter((c) => c !== 'grey' && c !== 'white');
 import { hfovOf, placeAt, pose, shotFacts } from '../scene/geometry';
@@ -30,10 +30,6 @@ export const shotsOfSheet = (sheet) => (sheet?.beats || []).reduce((out, b) => {
   if (last && key(last.view) === key(b.view)) { last.beats.push(b); return out; }
   return [...out, { n: out.length + 1, view: clean(b.view), beats: [b] }];
 }, []);
-
-// A text holds a name when the whole name stands in it, letter for letter, whatever its case or script.
-const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-export const mentions = (text, name) => !!key(name) && new RegExp(`(?<![\\p{L}\\p{N}])${esc(key(name))}(?![\\p{L}\\p{N}])`, 'u').test(key(text));
 
 // Who a shot shows: the people its beats list as seen (`who`), by the names the sheet was blocked with.
 // Where eyes go is not who is seen: a close shot looks at someone out of frame.
@@ -130,8 +126,9 @@ export const layoutScene = async ({ sheet, title = '', people = [], props = [], 
   const strangers = [...new Set(who.flat().map(clean))].filter((n) => !people.some((p) => key(p.name) === key(n)));
   if (strangers.length) throw new Error(`The sheet shows ${strangers.join(', ')}, not among the people of this shot (${people.map((p) => p.name).join(', ') || 'nobody'}).`);
   if (!(Number(sheet.seconds) > 0)) throw new Error("The shot's sheet has no length in seconds.");
-  // a FilmJam layout is one take of 5–30 s; the sheet's own length, said back when it had to change
-  const seconds = Math.min(30, Math.max(5, Math.round(Number(sheet.seconds))));
+  // a FilmJam layout is one take, within the layout format's own lengths; the sheet's own length,
+  // said back when it had to change
+  const seconds = Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, Math.round(Number(sheet.seconds))));
   const step = (name, vars) => promptStep('layout', name, vars);
   const [none, unstated, shotAdvice, cameraAdvice, notJson] = await Promise.all(['none', 'not-stated', 'reframe-shot', 'reframe-camera', 'not-json'].map((n) => step(n)));
   const stranger = await step('unknown-person', { name: '@@NAME@@' });

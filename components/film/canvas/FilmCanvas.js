@@ -52,7 +52,7 @@ import { AGENT_MAP, AGENTS, castAgent, createBrowserTransport, classifyAssets } 
 import { createProduction } from '../../../utils/film/core/production';
 import { animate as animateOp, finishDraft, generateFilmAudio } from '../../../utils/film/core/operations';
 import { startTake } from '../../../utils/film/core/shoot';
-import { previzPlan, previzSchematic, previzAnimaticPrompt, previzCutPrompt, totalSecondsOf, ANIMATIC_MODEL, ANIMATIC_RATIO, SCHEMATIC_STYLE_LOCK } from '../../../utils/film/core/previz';
+import { previzPlan, previzSchematic, previzAnimaticPrompt, previzCutPrompt, totalSecondsOf, animaticModel, previzRenderModel, ANIMATIC_RATIO, schematicStyleLock } from '../../../utils/film/core/previz';
 import { describeFrame, localToPoolTags, storyboardMoments, storyboardAuthor, storyboardKeyframe, storyboardSheet, storyboardShotBody, enhanceStill, maskFrame } from '../../../utils/film/core/storyboard';
 import { runWithConcurrency } from '../../../utils/film/core/parallel';
 import { promptStepNow, promptsReady } from '../../../utils/film/skills';
@@ -120,8 +120,8 @@ const anchorBindingLine = (plateNum, { mask = true, cast = [] } = {}) => {
   }
   return `${lock}${bind}`;
 };
-// A prompt already carrying a lock (old wording said 'silhouette') never gets a second one.
-const hasFrameLock = (prompt) => /FIRST FRAME:|silhouette/.test(String(prompt || ''));
+// A prompt already carrying a lock, found by the lock's own opening token, never gets a second one.
+const hasFrameLock = (prompt) => String(prompt || '').includes('FIRST FRAME:');
 
 // Asset-plate tiling pitch (image node ≈ 220×280).
 const PLATE_COL_W = 260;
@@ -3183,8 +3183,8 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
   // ---- PREVIZ dispatch (declared here: these close over addLoadingTake, onPatchCut,
   // storyboardPanelRef and laySeqRef, all defined above this point) ----------------------
 
-  // THE ANIMATIC: the schematic in, a moving blockout out. A cheap 480p Seedance 2.5
-  // Draft (no audio), cut by the planned cameras; each run stacks as a take on the
+  // THE ANIMATIC: the schematic in, a moving blockout out. A cheap 480p draft on the film's
+  // video model (no audio), cut by the planned cameras; each run stacks as a take on the
   // Previz card and becomes the chosen one.
   const makePrevizAnimatic = useCallback((cardId) => {
     const card = nodesRef.current.find((n) => n.id === cardId);
@@ -3192,7 +3192,9 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
     const schem = card?.data?.schematic;
     const src = schem?.cacheUrl || schem?.url;
     if (!Array.isArray(plan?.shots) || !src) { Message.warning('Block the scene and draw the schematic first.'); return; }
-    const draftMeta = { draft: { modelKey: ANIMATIC_MODEL, createdAt: Date.now() } };
+    let model;
+    try { model = previzRenderModel(); } catch (e) { Message.error(e.message); return; }
+    const draftMeta = { draft: { modelKey: model, createdAt: Date.now() } };
     const { takeId, takeNo } = addLoadingTake(card, 'Animatic', draftMeta);
     flight(cardId, 'animatic', true);
     patchPreviz(cardId, { animaticBusy: true, animaticStep: 'rendering the animatic', animaticError: '' });
@@ -3203,12 +3205,12 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
         const shot = {
           motion: await previzAnimaticPrompt({ plan }),
           refUrls: [src], refAssetIds: [null], refRoles: [],
-          durationSec: clampShotSeconds(ANIMATIC_MODEL, totalSecondsOf(plan)),
+          durationSec: clampShotSeconds(model, totalSecondsOf(plan)),
           resolution: DRAFT_MODE.resolution, ratio: ANIMATIC_RATIO,
-          generateAudio: false, modelKey: ANIMATIC_MODEL, draft: true,
+          generateAudio: false, modelKey: model, draft: true,
         };
         // No ref-dropping retries: the schematic rides, or the render fails.
-        const { taskId } = await animateOp({ motion: shot.motion, camera: 'auto', refUrls: shot.refUrls, refAssetIds: shot.refAssetIds, refRoles: shot.refRoles, duration: shot.durationSec, resolution: shot.resolution, ratio: shot.ratio, generateAudio: false, modelKey: ANIMATIC_MODEL, draft: true }, ctx);
+        const { taskId } = await animateOp({ motion: shot.motion, camera: 'auto', refUrls: shot.refUrls, refAssetIds: shot.refAssetIds, refRoles: shot.refRoles, duration: shot.durationSec, resolution: shot.resolution, ratio: shot.ratio, generateAudio: false, modelKey: model, draft: true }, ctx);
         resumedTakesRef.current.add(takeId);
         setNodes((ns) => ns.map((n) => (n.id === takeId ? { ...n, data: { ...n.data, taskId, cutId: cardId } } : n)));
         const { videoUrl, videoCacheUrl } = await ctx.client.pollVideo({ taskId });
@@ -3247,17 +3249,18 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
     traceRef.current.startRun({ note: `Agent · Previz · correct ${anim.label} (edit)` });
     const ctx = { client: traceRef.current.wrapClient(createBrowserClient()) };
     try {
+      const model = animaticModel();
       const master = { url: masterUrl, label: anim.label, duration: meta.duration, ratio: meta.ratio };
       const { text: analysis } = await analyzeEditMaster({ videoUrl: masterUrl, seconds: meta.duration }, ctx);
       patchPreviz(cardId, { animaticStep: 'writing the edit' });
-      const out = await editShotAction({ text: note, master, analysis, references: [], roster: [], modelKey: ANIMATIC_MODEL }, ctx);
+      const out = await editShotAction({ text: note, master, analysis, references: [], roster: [], modelKey: model }, ctx);
       patchPreviz(cardId, { animaticStep: 'rendering the edit' });
       // No ref-dropping retries: the source rides as @video1, or the edit fails — it never
       // degrades into a fresh generation.
       const { taskId } = await animateOp({
         motion: out.action, camera: 'auto', videoRefUrls: [masterUrl],
-        duration: AUTO_SECONDS, resolution: clampResolution(ANIMATIC_MODEL, DRAFT_MODE.resolution), ratio: null,
-        generateAudio: false, modelKey: ANIMATIC_MODEL, draft: false,
+        duration: AUTO_SECONDS, resolution: clampResolution(model, DRAFT_MODE.resolution), ratio: null,
+        generateAudio: false, modelKey: model, draft: false,
       }, ctx);
       resumedTakesRef.current.add(takeId);
       setNodes((ns) => ns.map((n) => (n.id === takeId ? { ...n, data: { ...n.data, taskId, cutId: cardId } } : n)));
@@ -3320,7 +3323,7 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
       storyboardPanelRef.current({
         index: 0, cut, idPrefix, cols: 1,
         title: 'Previz', action: '', promptOverride: prompt,
-        framing: '', durationSec: clampShotSeconds(ANIMATIC_MODEL, Math.round(meta.duration)), refEntryIds: [], audio: '', videoModel: ANIMATIC_MODEL,
+        framing: '', durationSec: clampShotSeconds(animaticModel(), Math.round(meta.duration)), refEntryIds: [], audio: '', videoModel: animaticModel(),
       }, base);
       onPatchCut(`${idPrefix}-0`, { videoRefs: [{ nodeId: anim.takeId, url: animUrl, label: anim.label }] });
       Message.success('CUT card laid — it rides the animatic as its motion reference. Add plates for the faces and the place.');
@@ -3362,7 +3365,7 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
     traceRef.current.startRun({ note: 'Agent · Previz · edit schematic' });
     try {
       const out = await storyboardKeyframe({
-        body: text, shotTemplate: '', style: SCHEMATIC_STYLE_LOCK, expression: '', refs: ordered,
+        body: text, shotTemplate: '', style: await schematicStyleLock(), expression: '', refs: ordered,
         imageModel: imageModelKeyOf(card.data.imageModel), frameEdit, composeEdit: true, camera: null,
         frameEditAnnotated: !!edits.annotatedFrame,
       }, previzCtxOf());

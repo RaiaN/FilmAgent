@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 // THE RUN'S LIMITS: what holds whatever the model decides.
-import { agentSkill, createRunRules } from '../utils/film/agentRules.mjs';
+import { STATE_CAPS, agentSkill, createRunRules, filmStateLines } from '../utils/film/agentRules.mjs';
 
 const { method, say } = agentSkill(require('fs').readFileSync(require('path').join(__dirname, '..', 'skills', 'agent', 'film-agent', 'SKILL.md'), 'utf8'));
 
@@ -14,6 +14,74 @@ describe("the agent's skill file", () => {
     expect(method).not.toContain('## step:');
     expect(say('edit-picture', { mention: 'R1', words: 'make {mention} red' })).toBe('Edit @R1: make {mention} red');
     expect(() => say('no-such-step')).toThrow(/no "## step: no-such-step" section/);
+  });
+});
+
+describe("the film's state with a message", () => {
+  const film = {
+    name: 'A film',
+    script: 'SCRIPTWORD one two three',
+    cast_and_world: [{ id: 'e1', name: 'First', kind: 'character', description: 'DESCWORD', plate: 'R3' }, { id: 'e2', name: 'Second', kind: 'location', description: '', plate: null }],
+    scenes: [
+      { id: 'sc1', n: 1, title: 'Opening', text: 'SCENEWORD', shots: [{ id: 'sh1', title: 'Opening', seconds: 8, text: 'SHOTWORD', sheet: true, take: 'T2' }] },
+      { id: 'sc2', n: 2, title: 'Second shot', text: '', shots: [{ id: 'sh2', title: 'Second shot', seconds: 10, text: '', sheet: false, take: null, gone_from_cast_and_world: 'This text names @Third.' }] },
+    ],
+    results: [
+      { name: 'T3', type: 'video', status: 'running', about: 'ABOUTWORD' },
+      { name: 'P1', type: 'plan', status: 'review', label: 'a label', shot_id: 'sh1' },
+      { name: 'T2', type: 'video', status: 'review' },
+      { name: 'R4', type: 'image', status: 'failed', error: 'ERRORWORD' },
+      { name: 'R3', type: 'image', status: 'review' },
+    ],
+  };
+  test('names, ids, numbers and statuses, and none of the film\'s text', () => {
+    const state = filmStateLines(film).join('\n');
+    expect(state).toBe([
+      'film: A film',
+      'script: 4 words',
+      'cast_and_world: 2',
+      '- First | character | plate R3',
+      '- Second | location | plate none',
+      'shots: 2',
+      '- 1 | scene_id sc1 | shot_id sh1 | Opening | 8 s | sheet yes | take T2',
+      '- 2 | scene_id sc2 | shot_id sh2 | Second shot | 10 s | sheet no | take none',
+      'gone_from_cast_and_world, shot 2: This text names @Third.',
+      'results: 5',
+      '- image: R3',
+      '- video: T2',
+      '- plan: P1 (Opening)',
+      '- running: T3 (video)',
+      '- failed: R4 (image)',
+    ].join('\n'));
+    ['SCRIPTWORD', 'DESCWORD', 'SCENEWORD', 'SHOTWORD', 'ABOUTWORD', 'ERRORWORD'].forEach((word) => expect(state).not.toContain(word));
+    expect(filmStateLines({ name: 'Empty' })).toEqual(['film: Empty', 'script: none', 'cast_and_world: 0', 'shots: 0', 'results: 0']);
+  });
+  test('a big film stays bounded: long lists keep their first entries and count the rest', () => {
+    const many = (n, make) => Array.from({ length: n }, (x, i) => make(i + 1));
+    const big = {
+      name: 'Big',
+      script: 'word '.repeat(50000),
+      cast_and_world: many(200, (i) => ({ id: `e${i}`, name: `Element ${i}`, kind: 'prop', plate: `R${i}` })),
+      scenes: many(300, (i) => ({ id: `sc${i}`, n: i, title: `Shot title ${i} ${'x'.repeat(400)}`, shots: [{ id: `sh${i}`, title: '', seconds: 8, text: 'y'.repeat(2000), sheet: true, take: `T${i}`, gone_from_cast_and_world: 'z'.repeat(900) }] })),
+      results: [...many(2000, (i) => ({ name: `R${i}`, type: 'image', status: i % 3 ? 'review' : 'failed' })), ...many(900, (i) => ({ name: `T${i}`, type: 'video', status: i % 4 ? 'review' : 'running' })), ...many(100, (i) => ({ name: `P${i}`, type: 'plan', status: 'review', label: 'l'.repeat(300) }))],
+    };
+    const lines = filmStateLines(big);
+    const state = lines.join('\n');
+    expect(state.length).toBeLessThan(6000);
+    expect(lines).toContain('script: 50000 words');
+    expect(lines).toContain(`(+${200 - STATE_CAPS.elements})`);
+    expect(lines).toContain(`(+${300 - STATE_CAPS.shots})`);
+    expect(lines).toContain(`(+${300 - STATE_CAPS.gone})`);
+    expect(lines.find((l) => l.startsWith('- image: '))).toMatch(/^- image: R1, R2, .*, \(\+\d+\)$/);
+    expect(lines.find((l) => l.startsWith('- running: ')).split(', ')).toHaveLength(STATE_CAPS.unfinished + 1);
+    expect(lines.find((l) => l.startsWith('- plan: ')).split(', ')).toHaveLength(STATE_CAPS.layouts + 1);
+  });
+  test('the words around it are the skill file\'s, and the harness has none of its own', () => {
+    expect(say('film-state', { state: 'film: A film' })).toMatch(/^The film as it is now\..*\nfilm: A film$/s);
+    expect(method).toContain("The film's state comes with each message");
+    const harness = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'film-agent.mjs'), 'utf8');
+    expect(harness).toContain("say('film-state', { state: filmStateLines(out).join('\\n') })");
+    expect(harness).not.toContain('The film as it is now');
   });
 });
 

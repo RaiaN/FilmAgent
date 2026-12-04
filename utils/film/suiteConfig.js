@@ -357,6 +357,12 @@ const VIDEO_MODEL_TRAITS = {
 // at one of that model's `draftFinals`, within 7 days of the draft's creation.
 export const DRAFT_MODE = { resolution: '480p', ttlMs: 7 * 24 * 3600 * 1000 };
 export const draftFinalsOf = (key) => videoTraits(key).draftFinals || [];
+// A draft renders on the model asked for or not at all: one with no draft mode is refused by name.
+export const requireDraftMode = (key) => {
+  if ((VIDEO_MODEL_TRAITS[key]?.draftFinals || []).length) return key;
+  const drafting = VIDEO_MODEL_OPTIONS.filter((o) => (VIDEO_MODEL_TRAITS[o.key].draftFinals || []).length).map((o) => o.label);
+  throw new Error(`${VIDEO_MODEL_OPTIONS.find((o) => o.key === key)?.label || key} has no draft mode, so it cannot render a ${DRAFT_MODE.resolution} draft. Video models that draft: ${drafting.join(', ')}.`);
+};
 export const videoTraits = (key) => VIDEO_MODEL_TRAITS[key] || VIDEO_MODEL_TRAITS[videoModelKeyOf(key)] || VIDEO_MODEL_TRAITS.seedance;
 export const RES_BY_MODEL = Object.fromEntries(Object.entries(VIDEO_MODEL_TRAITS).map(([k, t]) => [k, t.res]));
 export const resDefault = (model) => videoTraits(model).resDefault;
@@ -368,9 +374,11 @@ export const imageTagOf = (model, n) => `${videoTraits(model).refPrefix}Image${v
 // on the wire at all — the model runs the events as long as they take, which is what the
 // Film button births; a number stays clamped to the endpoint's window.
 export const AUTO_SECONDS = 'auto';
+// The shortest take a video endpoint renders, on every slot.
+export const MIN_SHOT_SECONDS = 5;
 export const clampShotSeconds = (model, v) => (String(v) === AUTO_SECONDS
   ? AUTO_SECONDS
-  : Math.min(maxShotSeconds(model), Math.max(5, Math.round(Number(v) || 10))));
+  : Math.min(maxShotSeconds(model), Math.max(MIN_SHOT_SECONDS, Math.round(Number(v) || 10))));
 
 // The DEFAULT video slot for a card that hasn't picked one: the FIRST CONFIGURED
 // slot in preference order (2.5 leads when its env var is set). Env-driven — never

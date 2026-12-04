@@ -5,16 +5,18 @@
 // Every prompt that renders is written by write_prompt under the model's own prompt spec, so the
 // agent never carries a spec itself. What must hold whatever the agent decides is checked here: nothing is dropped or swapped, a prompt cites only what it was given, an edit cites
 // its source, and inputs that already failed are not rendered again unless the director asked.
+import { AsyncLocalStorage, AsyncResource } from 'async_hooks';
 import { startTake } from './core/shoot';
+import { runWithConcurrency } from './core/parallel';
 import { composeShotAction, editShotAction } from './core/shot';
-import { CAST_ROLE, SHEET_SECONDS, castDraftFromParsed, castPlanFromIdea, lengthOff, plateEdit, storyboardKeyframe, storyboardPanels, storyboardSheet } from './core/storyboard';
-import { SCHEMATIC_STYLE_LOCK, lookPassBrief, sceneGaps, scenePrompt } from './core/previz';
-import { layoutScene, mentions } from './core/layout';
-import { camerasOf, normalizeScene } from './scene/format';
+import { CAST_ROLE, castDraftFromParsed, castPlanFromIdea, lengthOff, plateEdit, storyboardKeyframe, sheetSeconds, storyboardPanels, storyboardSheet } from './core/storyboard';
+import { lookPassBrief, previzRenderModel, sceneGaps, scenePrompt, schematicStays } from './core/previz';
+import { layoutScene } from './core/layout';
+import { MAX_SECONDS as LAYOUT_MAX_SECONDS, MIN_SECONDS as LAYOUT_MIN_SECONDS, camerasOf, normalizeScene } from './scene/format';
 import { shotFacts } from './scene/geometry';
 import { characterVariations, finishDraft, locationVariations } from './core/operations';
-import { DRAFT_MODE, IMAGE_MODEL_OPTIONS, VIDEO_MODEL_OPTIONS, clampShotSeconds, clampSizeForModel, defaultImageModelKey, defaultVideoModelKey, draftFinalsOf, getModel, getRuntime, videoTraits } from './suiteConfig';
-import { ELEMENT_KINDS, addVersion, allVersions, containersOf, emptyStudio, findShot, loadStudio, namedText, newElement, newScene, newShot, patchVersion, pickVersion, plateOf, rejectVersion, scriptHash, shotNumber, takeOf, uid, updateContainer, usedOf, withFilmStyle } from './studio/model';
+import { DRAFT_MODE, IMAGE_MODEL_OPTIONS, MIN_SHOT_SECONDS, VIDEO_MODEL_OPTIONS, clampShotSeconds, clampSizeForModel, defaultImageModelKey, defaultVideoModelKey, draftFinalsOf, getModel, getRuntime, videoTraits } from './suiteConfig';
+import { ELEMENT_KINDS, addVersion, allVersions, containersOf, emptyStudio, findShot, goneRefs, goneRefsMessage, loadStudio, namedText, newElement, newScene, newShot, patchVersion, pickVersion, plateOf, rejectVersion, scriptHash, shotNumber, takeOf, uid, updateContainer, usedOf, withFilmStyle } from './studio/model';
 import { mergeStudio, nameVersions, withRemovals } from './studio/sync';
 import { applyShotList } from './studio/layout';
 import { shotList } from './core/shotList';
@@ -40,6 +42,7 @@ const FRAME_S = 0.05;
 const POLL_MS = 4000;
 const ROUND_GRACE_MS = 20000; // WAIT_LIMIT_S plus this stays well under the 300 s HTTP timeouts
 const SAVE_ATTEMPTS = 6;
+const ASSET_REGISTRATIONS_AT_ONCE = 4;
 const UNPLACED = { at: 'unplaced' };
 const BY = 'filmcode';
 // Work done in this server (pictures, cast, storyboards) runs in its memory: a restart ends it. Each
@@ -49,6 +52,33 @@ const RUNNING = () => ({ status: 'running', server: SERVER });
 // A finished result whose save to the film failed (the store was unreachable): its fields wait here,
 // by version id, and the next settle pass writes them. Without this it would show as running for ever.
 const unsaved = globalThis.filmUnsaved || (globalThis.filmUnsaved = new Map());
+// Every call builds its own tools, so what holds a film's settle passes to one at a time is kept by
+// the server, by project id: the agent's wait, the session's watcher and Studio all meet here.
+const settling = globalThis.filmSettling || (globalThis.filmSettling = new Map());
+// A film's passes run one after another. A caller joins a pass over the same renders that has not
+// begun, so the film it reads is never older than the call; one already running is waited out and a
+// new pass follows it, which finds what that one landed already recorded.
+const passInTurn = (id, key, pass) => {
+  const q = settling.get(id) || { tail: Promise.resolve(), queued: new Map() };
+  settling.set(id, q);
+  if (q.queued.has(key)) return q.queued.get(key);
+  const run = q.tail.then(() => { q.queued.delete(key); return pass(); });
+  q.queued.set(key, run);
+  const tail = run.catch(() => {});
+  q.tail = tail;
+  tail.then(() => { if (q.tail === tail) settling.delete(id); });
+  return run;
+};
+// How many finished renders one settle pass lands at a time.
+const LAND_PARALLEL = 4;
+const eachOf = async (list, limit, work) => {
+  const out = new Array(list.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(limit, list.length) }, async () => {
+    while (next < list.length) { const i = next; next += 1; out[i] = await work(list[i]); } // eslint-disable-line no-await-in-loop
+  }));
+  return out;
+};
 
 const str = (description) => ({ type: 'string', description });
 const names = (description) => ({ type: 'array', items: { type: 'string' }, description });
@@ -58,7 +88,7 @@ const tool = (name, description, properties, required = []) => ({ type: 'functio
 export const FILM_TOOLS = [
   tool('ensure_project', 'Make sure the film exists.', { ...PROJECT, name: str('Its name, if it is new and the director named it.') }, ['project']),
   tool('add_media', "Bring the director's image or video into the film and the Library. It gets a name: R1 for a picture, T1 for a video.", { ...PROJECT, data_url: str('The file as a base64 data URL.'), url: str('Or a http(s) or media-store URL.'), label: str('What it is, in a few words.') }, ['project']),
-  tool('list_project', 'The film: script, Cast & World, its shots (each filed under a scene), and every picture and video with its name, status, place, parent and tags. Optionally only one tag.', { ...PROJECT, tag: str('Only results with this tag.') }, ['project']),
+  tool('list_project', "The film in full: the script's text, Cast & World, its shots (each filed under a scene) with their text, and every picture and video with its name, status, place, parent and tags. Optionally only one tag.", { ...PROJECT, tag: str('Only results with this tag.') }, ['project']),
   tool('read_result', 'One result in full, with the prompt and references it was made from.', { ...PROJECT, name: str('Its name, e.g. T3.') }, ['project', 'name']),
   tool('read_skill', 'Read a craft skill: how to prompt a model or how to edit. With no id, lists the skills.', { id: str('A skill id, e.g. sd25-pe or sd-editing.') }),
   tool('search_library', "Search this film's Library: every picture and video it has used, including from Canvas. Returns items you can bring in with use_from_library.", { ...PROJECT, query: str('Words in the name. Empty lists the newest.'), kind: { type: 'string', enum: ['image', 'video'] } }, ['project']),
@@ -144,6 +174,14 @@ const oneAtATime = (id, work) => {
   queues.set(id, run.catch(() => {}));
   return run;
 };
+// Changes to a film that wait for its next save, by project: they go out together, as one save.
+const waiting = new Map();
+// A call reads its film once for its Project settings; the first read the tool makes is that copy,
+// unless the tools have saved the film since: saves are counted by project.
+const callScope = new AsyncLocalStorage();
+const saves = new Map();
+const savesOf = (id) => saves.get(id) || 0;
+const countSave = (id) => saves.set(id, savesOf(id) + 1);
 
 // Prompts cite references by name, so adding, dropping or reordering them can't make a citation mean
 // a different picture. The numbers the models read are made here, from this render's own lists.
@@ -187,7 +225,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   // The film's video model, as Project settings picked it.
   const filmVideoModel = () => { const key = defaultVideoModelKey(); return VIDEO_KEYS.includes(key) ? key : fail(`No video model ${key}. Models: ${VIDEO_KEYS.join(', ')}.`); };
 
-  const peek = async (id) => {
+  const read = async (id) => {
     if (!id) fail('Name the project.');
     try {
       const j = await api.get(`/api/film/cloud?action=load&id=${encodeURIComponent(id)}`);
@@ -197,21 +235,69 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       throw e;
     }
   };
+  const latest = async (id) => (await read(id)) || fail(`There is no film ${id}.`);
+  // The film as the call read it for its settings, once; after that, and after any change, a new read.
+  const peek = async (id) => {
+    const scope = callScope.getStore();
+    if (!scope?.film || scope.film.id !== id) return read(id);
+    const { found, saves: readAt } = scope.film;
+    scope.film = null;
+    return readAt === savesOf(id) ? found : read(id);
+  };
   const load = async (id) => (await peek(id)) || fail(`There is no film ${id}.`);
-  // A change to the film: read it, change it, save on what was read. Changes here go one at a time,
-  // and a Studio tab saving first is not a failure of anything: the change is made again on the
-  // newer copy. `fn` takes the film and returns [the film, what to answer].
-  const change = (id, fn) => oneAtATime(id, async () => {
-    for (let i = 0; i < SAVE_ATTEMPTS; i += 1) {
-      // eslint-disable-next-line no-await-in-loop
-      const { project, revision, studio } = await load(id);
-      const [next, out] = fn(studio);
-      const named = nameVersions(next);
-      // eslint-disable-next-line no-await-in-loop
-      const saved = await api.post('/api/film/cloud', { project: { ...project, studio: named }, writer: 'tools', baseRevision: revision }, { allow: [409] });
-      if (!saved.conflict) return typeof out === 'function' ? out(named) : out;
+  // One save for every change waiting on this film: read it, make each change in the order asked on
+  // what the one before left, save on what was read. A change that fails answers its own caller and
+  // the rest go on without it. A Studio tab saving first is not a failure of anything: the changes
+  // are made again on the newer copy. A film left as it was read is not saved. Changes asked for
+  // while the film is being read join this save; later ones wait for the next.
+  const commit = async (id) => {
+    let batch = null;
+    const taken = () => { if (!batch) { batch = waiting.get(id) || []; waiting.delete(id); } return batch; };
+    try {
+      for (let i = 0; i < SAVE_ATTEMPTS && (!batch || batch.length); i += 1) {
+        // eslint-disable-next-line no-await-in-loop
+        const { project, revision, studio } = await latest(id);
+        taken();
+        let film = studio;
+        const made = new Map();
+        batch = batch.filter((entry) => {
+          try {
+            const [next, out] = entry.asCaller(() => entry.fn(film));
+            film = nameVersions(next);
+            made.set(entry, [out, film]);
+            return true;
+          } catch (e) {
+            entry.reject(e);
+            return false;
+          }
+        });
+        if (!batch.length) return;
+        const unchanged = JSON.stringify(film) === JSON.stringify(studio);
+        // eslint-disable-next-line no-await-in-loop
+        const saved = unchanged ? {} : await api.post('/api/film/cloud', { project: { ...project, studio: film }, writer: 'tools', baseRevision: revision }, { allow: [409] });
+        if (!saved.conflict) {
+          if (!unchanged) countSave(id);
+          batch.forEach((entry) => {
+            const [out, named] = made.get(entry);
+            try { entry.resolve(typeof out === 'function' ? entry.asCaller(() => out(named)) : out); } catch (e) { entry.reject(e); }
+          });
+          return;
+        }
+      }
+      if (batch.length) fail(`Film ${id} kept changing while saving it.`);
+    } catch (e) {
+      taken().forEach((entry) => entry.reject(e));
     }
-    return fail(`Film ${id} kept changing while saving it.`);
+  };
+  // A change to the film. `fn` takes the film and returns [the film, what to answer]; it can run
+  // more than once, so it only computes.
+  const change = (id, fn) => new Promise((resolve, reject) => {
+    const scope = callScope.getStore();
+    if (scope) scope.film = null;
+    const list = waiting.get(id) || [];
+    waiting.set(id, list);
+    list.push({ fn, resolve, reject, asCaller: AsyncResource.bind((run) => run()) });
+    if (list.length === 1) oneAtATime(id, () => commit(id));
   });
   const byWord = (s) => s.elements.filter((e) => e.picked && byName(s, e.picked)).map((e) => `@${mentionSlug(e.name)}`);
   const find = (s, name) => media(s).find((x) => x.v.name === String(name).replace(/^@/, '').toUpperCase() || x.v.name === plateNamed(s, name)) || fail(`No result ${name}. The film has: ${media(s).map((x) => x.v.name).join(', ') || 'nothing yet'}${byWord(s).length ? `; and by name: ${byWord(s).join(', ')}` : ''}.`);
@@ -243,7 +329,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     const lostIn = (t) => [...cites.filter((c) => !new RegExp(`${c}\\b`, 'i').test(t)), ...quotes.filter((q) => !flat(t).includes(flat(q))).map((q) => `"${q}"`)];
     let out = await run('');
     let lost = lostIn(out);
-    if (lost.length) { out = await run(`\n\n${await stepWith('film-agent', 'keep', 'lost', lost.join(', '))}`); lost = lostIn(out); }
+    if (lost.length) { out = await run(`\n\n${await stepWith('prompt-writing', 'keep', 'lost', lost.join(', '))}`); lost = lostIn(out); }
     if (!String(out).trim()) fail('The written prompt came back empty.');
     if (lost.length) fail(`The written prompt dropped ${named(lost.join(', '))}. Nothing was written: write it again.`);
     return out;
@@ -251,10 +337,12 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   const withNames = (text, list, clips) => String(text)
     .replace(/@Image\s*(\d+)/gi, (whole, n) => (list[n - 1] ? `@${list[n - 1].name}` : whole))
     .replace(/@Video\s*(\d+)/gi, (whole, n) => (clips[n - 1] ? `@${clips[n - 1].name}` : whole));
+  // The film's people, as its shot list names them: who a character cue in a text can be.
+  const peopleOf = (s) => s.shotList?.people || [];
   const writeVideo = async (s, brief, list, clips, roster, model) => {
     const numbered = citeNumbers(brief, resolver(s), { images: list, videos: clips });
     const prompt = await writtenPrompt(numbered, brief, async (extra) => {
-      const out = await composeShotAction({ text: numbered + extra, references: list.map(mediaOf), roster, modelKey: model, derive: false }, ctx);
+      const out = await composeShotAction({ text: numbered + extra, references: list.map(mediaOf), roster, modelKey: model, derive: false, people: peopleOf(s) }, ctx);
       return toNumber([out.action, out.audio].filter(Boolean).join('\n'));
     }, (t) => withNames(t, list, clips));
     return withNames(prompt, list, clips);
@@ -270,18 +358,25 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   };
   // Every reference rides as an Asset Library asset; one that can't become one stops the render
   // with its name. Nothing is sent without it.
+  // They are added together, and the film takes every new id in one save: the ones that made it are
+  // kept even when another did not.
   const assetsOf = async (id, list) => {
-    const ids = [];
-    for (const v of list) {
-      if (v.assetId) { ids.push(v.assetId); continue; }
-      // eslint-disable-next-line no-await-in-loop
-      const out = await api.post('/api/film/preserve', { url: mediaOf(v), name: v.name });
-      if (!out.assetId) fail(`Could not add ${v.name} to the Asset Library${out.assetError ? `: ${out.assetError}` : ''}. Nothing was rendered.`);
-      ids.push(out.assetId);
-      // eslint-disable-next-line no-await-in-loop
-      await change(id, (s) => { const x = find(s, v.name); return [patchVersion(s, x.ref, x.v.id, { assetId: out.assetId }), null]; });
-    }
-    return ids;
+    const missing = [...new Map(list.filter((v) => !v.assetId).map((v) => [v.name, v])).values()];
+    const made = new Map();
+    const failed = new Map();
+    await runWithConcurrency(missing.map((v) => async () => {
+      try {
+        const out = await api.post('/api/film/preserve', { url: mediaOf(v), name: v.name });
+        if (!out.assetId) fail(`Could not add ${v.name} to the Asset Library${out.assetError ? `: ${out.assetError}` : ''}. Nothing was rendered.`);
+        made.set(v.name, out.assetId);
+      } catch (e) {
+        failed.set(v.name, e);
+      }
+    }), ASSET_REGISTRATIONS_AT_ONCE);
+    if (made.size) await change(id, (s) => [[...made].reduce((acc, [name, assetId]) => { const x = find(acc, name); return patchVersion(acc, x.ref, x.v.id, { assetId }); }, s), null]);
+    const first = missing.find((v) => failed.has(v.name));
+    if (first) throw failed.get(first.name);
+    return list.map((v) => v.assetId || made.get(v.name));
   };
   const refuseFailed = (s, fingerprint, askedAgain) => {
     if (askedAgain) return;
@@ -291,9 +386,10 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   const answerFor = (vid) => (n) => brief(n, media(n).find((x) => x.v.id === vid));
   // A finished render lands only on a version still running: one cancelled meanwhile stays cancelled.
   const land = (film, ref, vid, patch) => (allVersions(film).find((y) => y.v.id === vid)?.v.status === 'running' ? patchVersion(film, ref, vid, patch) : film);
-  const addNew = (id, base, where = UNPLACED) => {
+  // `first` is a change the same save makes before the version is added.
+  const addNew = (id, base, where = UNPLACED, first = (s) => s) => {
     const vid = uid('v-');
-    return change(id, (s) => [addVersion(s, where, { id: vid, at: now(), by: BY, tags: [], ...base }), answerFor(vid)]).then((b) => ({ ...b, vid }));
+    return change(id, (s) => [addVersion(first(s), where, { id: vid, at: now(), by: BY, tags: [], ...base }), answerFor(vid)]).then((b) => ({ ...b, vid }));
   };
   // Save a finished result's fields; if the film can't be saved, keep them for the next settle pass.
   const keep = async (project, vid, name, patch, save) => {
@@ -305,15 +401,15 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     }
   };
   // A render shows from the moment it is asked for: getting its references ready can take minutes.
-  const start = async (id, base, starter, where) => {
-    const made = await addNew(id, { ...base, ...RUNNING() }, where);
+  const start = async (id, base, starter, where, first) => {
+    const made = await addNew(id, { ...base, ...RUNNING() }, where, first);
     const settle = (patch) => change(id, (film) => {
       const x = find(film, made.name);
       return [land(film, x.ref, x.v.id, patch), answerFor(x.v.id)];
     });
     let taskId;
     try {
-      ({ taskId } = await starter());
+      ({ taskId } = await starter(made));
     } catch (e) {
       return { ...(await keep(id, made.vid, made.name, { status: 'failed', error: e.message || String(e) }, settle)), refused_by_model: true };
     }
@@ -350,49 +446,56 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
 
   // One pass over the renders still running: `only` these names, or everything the agent started.
   // A check that fails leaves its render running for the next pass, and the Library comes first, so
-  // a render recorded in the film is always in the Library too. Answers with how many still run.
-  const settle = async (id, only) => {
+  // a render recorded in the film is always in the Library too. Renders that ended together land
+  // together and are recorded in one save. Answers with how many still run and the film as the pass
+  // left it.
+  const settlePass = async (id, only) => {
     const waiting = [...unsaved].filter(([, w]) => w.project === id);
     if (waiting.length) {
       await change(id, (film) => [waiting.reduce((acc, [vid, w]) => { const x = allVersions(acc).find((y) => y.v.id === vid); return x ? land(acc, x.ref, vid, w.patch) : acc; }, film), null]);
       waiting.forEach(([vid]) => unsaved.delete(vid));
     }
     const { studio: s } = await load(id);
-    const mine = (x) => x.v.status === 'running' && (only ? only.includes(x.v.name) : x.v.by !== 'board');
+    const asked = only && only.map((n) => find(s, n).v.name);
+    const mine = (x) => x.v.status === 'running' && (asked ? asked.includes(x.v.name) : x.v.by !== 'board');
     const open = media(s).filter((x) => mine(x) && x.v.taskId);
     // Work this server never ran, with no render at Ark to ask after, ended with the server that ran it.
     const ended = media(s).filter((x) => mine(x) && !x.v.taskId && x.v.by !== 'board' && x.v.server !== SERVER)
       .map((x) => ({ id: x.v.id, patch: { status: 'failed', error: 'It stopped when the server restarted. Make it again.' } }));
     const dead = ended.length;
-    for (const x of open) {
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        const st = await api.get(`/api/seedance-status?taskId=${encodeURIComponent(x.v.taskId)}`, { allow: [404, 500, 502, 503, 504] });
-        if (st.status === 'succeeded' && st.video_url) {
-          // eslint-disable-next-line no-await-in-loop
-          const posterUrl = await poster(st.video_cache_url || st.video_url);
-          // eslint-disable-next-line no-await-in-loop
-          await inLibrary({ ...x.v, url: st.video_url, cacheUrl: st.video_cache_url || null }, x.v.name, id);
-          ended.push({ id: x.v.id, patch: {
-            status: 'review', url: st.video_url, cacheUrl: st.video_cache_url || null, lastFrameUrl: st.last_frame_cache_url || st.last_frame_url || null, posterUrl: posterUrl || x.v.posterUrl || '',
-            format: /\.mov(\?|$)/i.test(st.video_url) ? 'mov' : 'mp4',
-            ...(x.v.isDraft ? { draft: { taskId: x.v.taskId, modelKey: x.v.model, at: now() } } : {}),
-          } });
-        } else if (['failed', 'expired', 'cancelled'].includes(st.status)) {
-          ended.push({ id: x.v.id, patch: { status: 'failed', error: st.error?.message || st.error || `The render ${st.status}.` } });
-        } else if (!st.status && /not.?found/i.test(JSON.stringify(st.details || ''))) {
-          ended.push({ id: x.v.id, patch: { status: 'failed', error: 'Ark no longer has this render.' } });
-        }
-      } catch (e) {
-        if (!isNetworkError(e.message)) throw e;
+    // What one render's status makes of its version: the fields to record, or nothing while it runs.
+    const check = async (x) => {
+      const st = await api.get(`/api/seedance-status?taskId=${encodeURIComponent(x.v.taskId)}`, { allow: [404, 500, 502, 503, 504] });
+      if (st.status === 'succeeded' && st.video_url) {
+        const [posterUrl] = await Promise.all([
+          poster(st.video_cache_url || st.video_url),
+          inLibrary({ ...x.v, url: st.video_url, cacheUrl: st.video_cache_url || null }, x.v.name, id),
+        ]);
+        return {
+          status: 'review', url: st.video_url, cacheUrl: st.video_cache_url || null, lastFrameUrl: st.last_frame_cache_url || st.last_frame_url || null, posterUrl: posterUrl || x.v.posterUrl || '',
+          format: /\.mov(\?|$)/i.test(st.video_url) ? 'mov' : 'mp4',
+          ...(x.v.isDraft ? { draft: { taskId: x.v.taskId, modelKey: x.v.model, at: now() } } : {}),
+        };
       }
-    }
+      if (['failed', 'expired', 'cancelled'].includes(st.status)) return { status: 'failed', error: st.error?.message || st.error || `The render ${st.status}.` };
+      if (!st.status && /not.?found/i.test(JSON.stringify(st.details || ''))) return { status: 'failed', error: 'Ark no longer has this render.' };
+      return null;
+    };
+    const checks = await eachOf(open, LAND_PARALLEL, async (x) => {
+      try {
+        return { patch: await check(x) };
+      } catch (e) {
+        return isNetworkError(e.message) ? {} : { error: e };
+      }
+    });
+    checks.forEach((c, i) => { if (c.patch) ended.push({ id: open[i].v.id, patch: c.patch }); });
     // Something else may have recorded it since this pass read the film.
+    let film = s;
     if (ended.length) {
-      await change(id, (film) => [ended.reduce((acc, e) => {
+      film = await change(id, (read) => [ended.reduce((acc, e) => {
         const x = media(acc).find((y) => y.v.id === e.id);
         return x?.v.status === 'running' ? patchVersion(acc, x.ref, e.id, e.patch) : acc;
-      }, film), null]);
+      }, read), (saved) => saved]);
     }
     // A 10-bit master can't play in a browser: its copy to watch is made ahead, so it is ready before
     // anyone opens it. One that fails here is asked for again by the player when the take is opened,
@@ -405,8 +508,11 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         }))
         .catch(() => {});
     });
-    return open.length - (ended.length - dead);
+    const broken = checks.find((c) => c.error);
+    if (broken) throw broken.error;
+    return { running: open.length - (ended.length - dead), film };
   };
+  const settle = (id, only) => passInTurn(id, only ? JSON.stringify(only) : '', () => settlePass(id, only));
 
   const TOOLS = {
     ensure_project: async ({ project, name }) => {
@@ -436,8 +542,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         name: p.title || p.name,
         script: s.script || '',
         cast_and_world: s.elements.map((el) => ({ id: el.id, name: el.name, kind: el.kind, description: el.desc, plate: byName(s, el.picked) })),
-        scenes: s.scenes.map((sc, i) => ({ id: sc.id, n: i + 1, title: sc.title, text: sc.text, shots: sc.shots.map((sh) => ({ id: sh.id, title: sh.title, seconds: sh.seconds, text: namedText(s, sh.motion), take: takeOf(sh)?.name || null })) })),
-        results: media(s).filter((x) => !x.v.archived && (!tag || (x.v.tags || []).includes(tag))).map((x) => brief(s, x)),
+        scenes: s.scenes.map((sc, i) => ({ id: sc.id, n: i + 1, title: sc.title, text: sc.text, shots: sc.shots.map((sh) => ({ id: sh.id, title: sh.title, seconds: sh.seconds, text: namedText(s, sh.motion), ...(goneRefs(s, sh.motion).length ? { gone_from_cast_and_world: goneRefsMessage(goneRefs(s, sh.motion)) } : {}), sheet: !!sh.sheet, take: takeOf(sh)?.name || null })) })),
+        results: media(s).filter((x) => !x.v.archived && (!tag || (x.v.tags || []).includes(tag))).map((x) => ({ ...brief(s, x), ...(x.v.shotId ? { shot_id: x.v.shotId } : {}) })),
       };
     },
 
@@ -560,11 +666,12 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
 
     // The film laid out from its script. Replacing scenes takes their takes with them, so it is
     // asked for by name; what goes stays gone when other copies of the film merge in.
-    // A length the director asked for is each scene's target, within a take's 4–30 s; a scene that
+    // A length the director asked for is each scene's target, within what one take can run; a scene that
     // still misses it after one corrective ask is said, not hidden.
     shot_list: async ({ project, script, note = '', seconds, replace = false }) => {
       if (seconds !== undefined && !(Number(seconds) > 0)) fail(`A shot's length is a number of seconds, not ${seconds}.`);
-      const asked = seconds === undefined ? null : Math.min(SHEET_SECONDS[1], Math.max(SHEET_SECONDS[0], Math.round(Number(seconds))));
+      const [least, most] = sheetSeconds();
+      const asked = seconds === undefined ? null : Math.min(most, Math.max(least, Math.round(Number(seconds))));
       const { studio: s } = await load(project);
       const text = String(script ?? s.script ?? '').trim();
       if (!text) fail('There is no script: the film has none and none was given.');
@@ -573,7 +680,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const list = await shotList({ script: text, note, seconds: asked }, ctx);
       const payload = { ...list, scriptHash: scriptHash(text) };
       const changed = [
-        asked && asked !== Number(seconds) ? `You asked for ${seconds} s a shot; a shot is one take of ${SHEET_SECONDS[0]} to ${SHEET_SECONDS[1]} s, so each aims at ${asked} s.` : '',
+        asked && asked !== Number(seconds) ? `You asked for ${seconds} s a shot; a shot is one take of ${least} to ${most} s, so each aims at ${asked} s.` : '',
         ...list.scenes.map((sc, i) => (sc.sheet && lengthOff(sc.sheet.seconds, asked) ? `Shot ${i + 1} runs ${sc.sheet.seconds} s, not ${asked} s.` : '')),
       ].filter(Boolean);
       return change(project, (film) => {
@@ -609,7 +716,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     },
 
     merge_film: async ({ project, name, studio }) => {
-      if (!(await peek(project))) await api.post('/api/film/cloud', { project: { id: project, name, title: name, studio: emptyStudio() }, writer: 'tools', baseRevision: null });
+      const given = String(name || '').trim();
+      if (!(await peek(project))) await api.post('/api/film/cloud', { project: { id: project, name: given, title: given, studio: emptyStudio() }, writer: 'tools', baseRevision: null });
       return change(project, (s) => [mergeStudio(s, loadStudio(studio)), (n) => ({ names: Object.fromEntries(media(n).map((x) => [x.v.id, x.v.name])) })]);
     },
 
@@ -626,8 +734,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const existing = s.elements.filter((e) => !e.viewOf).map((e) => ({ name: e.name, kind: e.kind, plated: !waiting.includes(e) && !wanted.some((n) => same(n, e.name)) }));
       // Who must come back: the names given, or else everyone waiting for a plate.
       const owed = wanted.length ? wanted : waiting.map((e) => e.name);
-      const exactly = wanted.length ? await stepWith('film-agent', 'cast-names', 'names', wanted.join(', ')) : '';
-      const fullNote = [s.style ? await stepWith('film-agent', 'cast-style', 'style', s.style) : '', note, exactly].filter(Boolean).join('\n');
+      const exactly = wanted.length ? await stepWith('cast', 'cast-names', 'names', wanted.join(', ')) : '';
+      const fullNote = [s.style ? await stepWith('cast', 'cast-style', 'style', s.style) : '', note, exactly].filter(Boolean).join('\n');
       const kindOf = (c) => CAST_ROLE[String(c.type || c.role || '').trim().toLowerCase()];
       const absent = (out) => owed.filter((n) => !out.arr.some((c) => same(c.name, n)));
       // Everything to be drawn has one of the cast's own types: a plate's shape follows from it.
@@ -637,8 +745,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       let plan = await castPlanFromIdea({ idea, existing, note: fullNote }, ctx);
       if (absent(plan).length || untyped(plan).length) {
         const asks = [
-          absent(plan).length ? await stepWith('film-agent', 'cast-left-out', 'names', absent(plan).join(', ')) : '',
-          untyped(plan).length ? await stepWith('film-agent', 'cast-no-type', 'names', untyped(plan).join(', '), { types }) : '',
+          absent(plan).length ? await stepWith('cast', 'cast-left-out', 'names', absent(plan).join(', ')) : '',
+          untyped(plan).length ? await stepWith('cast', 'cast-no-type', 'names', untyped(plan).join(', '), { types }) : '',
         ].filter(Boolean);
         plan = await castPlanFromIdea({ idea, existing, note: [fullNote, ...asks].filter(Boolean).join('\n') }, ctx);
       }
@@ -741,7 +849,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const imageModel = imageModelFor(image_model);
       const base = { kind: 'plate', label: label || 'Storyboard', prompt: text, refs: list.map((v) => v.name), model: imageModel, tags: ['storyboard'] };
       return drawn(project, base, async () => {
-        const { panels: shots, references } = await storyboardPanels({ script: text, style, references: list.map(mediaOf), labels: list.map((v) => describeAsset(s, find(s, v.name)).title), places: locations.map((e) => e.name), plateOf, note, count: panels || 0 }, ctx);
+        const { panels: shots, references } = await storyboardPanels({ script: text, style, references: list.map(mediaOf), labels: list.map((v) => describeAsset(s, find(s, v.name)).title), places: locations.map((e) => e.name), plateOf, note, count: panels || 0, people: peopleOf(s) }, ctx);
         const out = await storyboardSheet({ shots, style, title: p.title || p.name || '', references, imageModel }, ctx);
         const nameOf = (n) => media(s).find((x) => mediaOf(x.v) === references[n - 1])?.v.name;
         return { url: out.cacheUrl || out.url, panels: shots.map(({ span, ...rest }) => ({ ...rest, refs: rest.figures.map(nameOf), motion: rest.motion.replace(/\[Image (\d+)\]/g, (whole, n) => (nameOf(n) ? `@${nameOf(n)}` : whole)) })) };
@@ -763,6 +871,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       }
       const scene = normalizeScene(holder ? holder.scene : given);
       const facts = shotFacts(scene);
+      // One model writes the prompt's spec, clamps the length and renders: the film's, which must draft.
+      const model = previzRenderModel();
       // A prompt already written for this layout (a dry run) is the one that renders; it is
       // checked like a new one, and refused, not rewritten, if it leaves anything out.
       let prompt = String(written || '').trim();
@@ -770,28 +880,55 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const gaps = sceneGaps(prompt, facts);
         if (gaps.length) fail(`The prompt leaves out ${gaps.join('; ')}. Write it again for this layout.`);
         if (withBlockout !== prompt.includes('@Video1')) fail(withBlockout ? 'That prompt was written without the blockout video. Write it again with it.' : 'That prompt cites the blockout video, which is not being sent. Write it again without it.');
-      } else prompt = await scenePrompt({ facts, blockout: withBlockout }, ctx);
-      if (dryRun) return { prompt };
-      const model = filmVideoModel();
-      const seconds = clampShotSeconds(model, scene.seconds);
-      const fingerprint = fingerprintOf({ previz: holder?.name || 'scene', prompt, blockout: !!withBlockout, seconds });
-      refuseFailed(s, fingerprint, director_asked_retry);
-      const video = withBlockout ? await api.post('/api/film/scene-frames', { scene, blockout: true }) : null;
-      if (!holder) {
-        const cams = camerasOf(scene);
-        const pic = await api.post('/api/film/scene-frames', { scene, plan: true });
-        const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || label || '', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], text: [scene.title, `${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ')}; ${cams.length} camera${cams.length > 1 ? 's' : ''}`].filter(Boolean).join(': ') });
-        holder = { id: made.vid, name: made.name };
       }
-      const base = { kind: 'take', label: label || scene.title || 'Previz', prompt, parent: holder.id, refs: [], video_refs: [], model, seconds, ratio: scene.ratio, res: DRAFT_RES, isDraft: true, tags: ['previz'], fingerprint, ...(video ? { blockout: video.url } : {}) };
-      const out = await start(project, base, async () => {
-        const clip = video ? await api.post('/api/film/preserve', { url: video.url, name: `${holder.name} blockout` }) : null;
+      const write = () => scenePrompt({ facts, blockout: withBlockout, modelKey: model }, ctx);
+      if (dryRun) return { prompt: prompt || await write() };
+      // What must hold before anything is drawn for a render: the take's length, and that these
+      // inputs have not failed already.
+      const checked = (text) => {
+        const seconds = clampShotSeconds(model, scene.seconds);
+        const fingerprint = fingerprintOf({ previz: holder?.name || 'scene', prompt: text, blockout: !!withBlockout, seconds });
+        refuseFailed(s, fingerprint, director_asked_retry);
+        return { seconds, fingerprint };
+      };
+      let passed = prompt ? checked(prompt) : null;
+      // The blockout and the plan's picture are drawn while the prompt is written, and the blockout
+      // goes to the Asset Library as soon as it exists and its plan has a name.
+      const preserve = (clip, plan) => api.post('/api/film/preserve', { url: clip.url, name: `${plan} blockout` });
+      const drawing = withBlockout ? api.post('/api/film/scene-frames', { scene, blockout: true }) : null;
+      const picturing = holder ? null : api.post('/api/film/scene-frames', { scene, plan: true });
+      const preserving = drawing && holder ? drawing.then((clip) => preserve(clip, holder.name)) : null;
+      const begun = [drawing, picturing, preserving].filter(Boolean);
+      begun.forEach((p) => p.catch(() => {}));
+      if (!passed) {
+        try {
+          prompt = await write();
+          passed = checked(prompt);
+        } catch (e) {
+          await Promise.allSettled(begun);
+          throw e;
+        }
+      }
+      const { seconds, fingerprint } = passed;
+      const video = drawing ? await drawing : null;
+      const pic = picturing ? await picturing : null;
+      // A new layout's plan and its take are added in one save.
+      const planId = holder ? holder.id : uid('v-');
+      const withPlan = holder ? undefined : (film) => {
+        const cams = camerasOf(scene);
+        return addVersion(film, UNPLACED, { id: planId, at: now(), by: BY, kind: 'plan', status: 'review', label: scene.title || label || '', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], text: [scene.title, `${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ')}; ${cams.length} camera${cams.length > 1 ? 's' : ''}`].filter(Boolean).join(': ') });
+      };
+      let inPlan = holder?.name;
+      const base = { kind: 'take', label: label || scene.title || 'Previz', prompt, parent: planId, refs: [], video_refs: [], model, seconds, ratio: scene.ratio, res: DRAFT_RES, isDraft: true, tags: ['previz'], fingerprint, ...(video ? { blockout: video.url } : {}) };
+      const out = await start(project, base, async (made) => {
+        inPlan = inPlan || made.parent;
+        const clip = video ? await (preserving || preserve(video, inPlan)) : null;
         if (video && !clip.assetId) throw new Error(`The blockout video could not be added to the Asset Library${clip.assetError ? `: ${clip.assetError}` : ''}. Nothing was rendered.`);
         return startTake({
           motion: prompt, refUrls: [], refRoles: [], durationSec: seconds, resolution: DRAFT_RES, ratio: scene.ratio, generateAudio: false, modelKey: model, draft: true, videoRefUrls: clip ? [`asset://${clip.assetId}`] : [],
         }, [], ctx);
-      });
-      return { ...out, scene: holder.name, blockout: !!video, prompt };
+      }, UNPLACED, withPlan);
+      return { ...out, scene: inPlan, blockout: !!video, prompt };
     },
 
     // The look pass: the previz take's own layout says which plate each shape becomes. The brief is
@@ -817,7 +954,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       }) });
       const { brief, plates, plated } = await lookPassBrief({ scene, source: src.name });
       if (!plates.length) fail(`No one and nothing in ${holder.name} has a plate. Give people and objects their plates on the FilmJam board first.`);
-      const cap = videoTraits(filmVideoModel()).refCap;
+      const model = filmVideoModel();
+      const cap = videoTraits(model).refCap;
       if (plates.length > cap) fail(`${holder.name} gives ${plates.length} plates; an edit takes ${cap} at most.`);
       const refs = pictures(s, plates).map((v) => v.name);
       const named = (t) => String(t).replace(CITATION, (whole, word) => { try { return `@${find(s, word).v.name}`; } catch { return whole; } });
@@ -830,12 +968,12 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const gone = missing(prompt);
         if (gone.length) fail(`The prompt leaves out ${gone.join(', ')}. Write it again for ${src.name}.`);
       } else {
-        prompt = (await TOOLS.write_prompt({ project, for: 'video_edit', brief, refs, source: src.name })).prompt;
+        prompt = (await TOOLS.write_prompt({ project, for: 'video_edit', brief, refs, source: src.name, model })).prompt;
         const gone = missing(prompt);
         if (gone.length) fail(`The written prompt left out ${gone.join(', ')}. Nothing was rendered.`);
       }
       if (dryRun) return { prompt, refs, plan: holder.name };
-      const out = await TOOLS.edit_video({ project, source: src.name, prompt, refs, label: label || `${holder.label || scene.title || 'Previz'} look` });
+      const out = await TOOLS.edit_video({ project, source: src.name, prompt, refs, model, label: label || `${holder.label || scene.title || 'Previz'} look` });
       return { ...out, plan: holder.name, refs, prompt };
     },
 
@@ -849,9 +987,11 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const sc = s.scenes.find((x) => x.id === word) || called[0] || s.scenes[Number(word) - 1] || fail(`No shot ${word}. Shots: ${s.scenes.map((x) => x.title).join(', ') || 'none yet'}.`);
       const n = s.scenes.indexOf(sc) + 1;
       const shot = sc.shots.find((sh) => sh.sheet?.beats?.length) || fail(`${sc.title || `Shot ${n}`} has no sheet yet: make the shot list first.`);
-      // the shot's own people and props, and anyone of the cast the sheet's words call by name
-      const words = [shot.sheet.start, shot.sheet.end, ...(shot.sheet.beats || []).map((b) => b.action)].join(' ');
-      const els = s.elements.filter((e) => !e.viewOf && (e.kind === 'character' || e.kind === 'prop') && ((shot.elementIds || []).includes(e.id) || mentions(words, e.name)));
+      // the shot's own people and props, and anyone of the cast its sheet lists by their exact name:
+      // who a beat shows, what its eyes are on, the scene's people and the sheet's targets
+      const exact = (n) => String(n ?? '').replace(/\s+/g, ' ').trim().normalize('NFC').toLowerCase();
+      const listed = new Set([...(shot.sheet.beats || []).flatMap((b) => [...(Array.isArray(b.who) ? b.who : []), typeof b.looksAt === 'string' ? b.looksAt : '']), ...(sc.people || []), ...(shot.sheet.targets || [])].map(exact).filter(Boolean));
+      const els = s.elements.filter((e) => !e.viewOf && (e.kind === 'character' || e.kind === 'prop') && ((shot.elementIds || []).includes(e.id) || listed.has(exact(e.name))));
       // a plate is held by the word @ uses for it, as the FilmJam picker holds it
       const atWord = (e) => { const x = plateOf(e) && media(s).find((m) => m.v.id === plateOf(e).id); return x ? describeAsset(s, x).mention : null; };
       const of = (kind) => els.filter((e) => e.kind === kind).map((e) => ({ name: e.name, description: e.desc || '', ...(atWord(e) ? { plate: atWord(e) } : {}) }));
@@ -866,7 +1006,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         shot: { n, title },
         cameras: out.shots.map((sh) => ({ n: sh.n, view: sh.view })),
         seconds: out.seconds,
-        ...(out.sheetSeconds && out.sheetSeconds !== out.seconds ? { seconds_changed: `The sheet says ${out.sheetSeconds} s; a layout runs 5 to 30 s, so it is ${out.seconds} s.` } : {}),
+        ...(out.sheetSeconds && out.sheetSeconds !== out.seconds ? { seconds_changed: `The sheet says ${out.sheetSeconds} s; a layout runs ${LAYOUT_MIN_SECONDS} to ${LAYOUT_MAX_SECONDS} s, so it is ${out.seconds} s.` } : {}),
         plated: out.scene.elements.filter((e) => e.plate).map((e) => e.name),
         ...(out.outOfFrame.length ? { out_of_frame: out.outOfFrame } : {}),
       };
@@ -959,7 +1099,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       let out;
       try {
         // A schematic stays a diagram: without its style the frame editor makes it a photograph.
-        out = await storyboardKeyframe({ body: src.plan ? `${instruction}\n${await promptStep('film-agent', 'schematic-stays', { style: SCHEMATIC_STYLE_LOCK })}` : instruction, refs: [mediaOf(marks || src)], imageModel, frameEdit: true, frameEditAnnotated: !!marks }, ctx);
+        out = await storyboardKeyframe({ body: src.plan ? `${instruction}\n${await schematicStays()}` : instruction, refs: [mediaOf(marks || src)], imageModel, frameEdit: true, frameEditAnnotated: !!marks }, ctx);
       } catch (e) {
         return keep(project, vid, `The edit of ${src.name}`, { status: 'failed', error: e.message || String(e) }, settle);
       }
@@ -975,7 +1115,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       if (!['draft', 'final'].includes(quality)) fail('Say the quality: draft or final.');
       const traits = videoTraits(model);
       if (quality === 'final' && !(traits.movAt || []).includes(resolution)) fail(`${model} renders finals at ${(traits.movAt || []).join(' or ')}, not ${resolution}.`);
-      if (!(seconds >= 5 && seconds <= traits.maxSeconds)) fail(`${model} renders 5 to ${traits.maxSeconds} seconds, not ${seconds}.`);
+      if (!(seconds >= MIN_SHOT_SECONDS && seconds <= traits.maxSeconds)) fail(`${model} renders ${MIN_SHOT_SECONDS} to ${traits.maxSeconds} seconds, not ${seconds}.`);
       if (refs.length > traits.refCap) fail(`${model} takes ${traits.refCap} pictures at most, not ${refs.length}.`);
       const { studio: s } = await load(project);
       const list = pictures(s, refs);
@@ -989,8 +1129,9 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const draft = quality === 'draft';
       const base = { kind: 'take', label, prompt, refs: list.map((v) => v.name), video_refs: clips.map((v) => v.name), model, seconds, ratio, res: draft ? DRAFT_RES : resolution, isDraft: draft, fingerprint, ...(parentId ? { parent: parentId } : {}), ...(where.at === 'take' ? { used: usedOf(s, findShot(s, where.sceneId, where.shotId)) } : {}) };
       return start(project, base, async () => {
-        const assetIds = await assetsOf(project, list);
-        const clipIds = await assetsOf(project, clips);
+        const ids = await assetsOf(project, [...list, ...clips]);
+        const assetIds = ids.slice(0, list.length);
+        const clipIds = ids.slice(list.length);
         return startTake({
         motion: sent, refUrls: list.map(mediaOf), refRoles: [], durationSec: seconds, resolution: draft ? DRAFT_RES : resolution, ratio, generateAudio: audio, modelKey: model, draft, outputFormat: draft ? null : 'mov', videoRefUrls: clipIds.map((a) => `asset://${a}`),
       }, assetIds, ctx, { nameOf: (u) => list.find((v) => mediaOf(v) === u)?.name || 'a reference picture' });
@@ -1010,8 +1151,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       refuseFailed(s, fingerprint, director_asked_retry);
       const base = { kind: 'take', edit: true, label, prompt, parent: src.id, refs: list.map((v) => v.name), model, seconds: src.seconds, res: FINAL_RES, fingerprint };
       return start(project, base, async () => {
-        const [srcAsset] = await assetsOf(project, [src]);
-        const assetIds = await assetsOf(project, list);
+        const [srcAsset, ...assetIds] = await assetsOf(project, [src, ...list]);
         return startTake({
         motion: sent, refUrls: list.map(mediaOf), refRoles: [], durationSec: 'auto', resolution: FINAL_RES, ratio: null, generateAudio: true, modelKey: model, draft: false, outputFormat: 'mov', videoRefUrls: [`asset://${srcAsset}`],
       }, assetIds, ctx, { nameOf: (u) => list.find((v) => mediaOf(v) === u)?.name || 'a reference picture' });
@@ -1031,7 +1171,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       return start(project, base, () => finishDraft({ draftTaskId: d.draft.taskId, modelKey: d.draft.modelKey, resolution, outputFormat: 'mov' }, ctx), onShot(find(s, d.name).ref));
     },
 
-    settle_renders: async ({ project }) => ({ running: await settle(project) }),
+    settle_renders: async ({ project }) => ({ running: (await settle(project)).running }),
 
     // Render state lives in the film and Ark decides when a task is over, so a wait can end, or the
     // connection drop, and the next pass picks the same renders up.
@@ -1041,13 +1181,10 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       for (;;) {
         let film = null;
         let trouble = '';
-        // One round reads the film and lands what ended, which can mean storing a video. A round never
-        // runs past the limit: the caller's connection would be cut. What it was landing still lands.
-        const round = (async () => {
-          const { studio: s } = await load(project);
-          await settle(project, list.map((n) => find(s, n).v.name));
-          return (await load(project)).studio;
-        })();
+        // One round is one settle pass: it reads the film, lands what ended, which can mean storing a
+        // video, and answers with the film as it left it. A round never runs past the limit: the
+        // caller's connection would be cut. What it was landing still lands.
+        const round = settle(project, list).then((pass) => pass.film);
         round.catch(() => {});
         try {
           // eslint-disable-next-line no-await-in-loop
@@ -1175,10 +1312,10 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     save_transcript: ({ project, transcript = [] }) => oneAtATime(project, async () => {
       for (let i = 0; i < SAVE_ATTEMPTS; i += 1) {
         // eslint-disable-next-line no-await-in-loop
-        const { project: p, revision } = await load(project);
+        const { project: p, revision } = await latest(project);
         // eslint-disable-next-line no-await-in-loop
         const saved = await api.post('/api/film/cloud', { project: { ...p, session: transcript }, writer: 'tools', baseRevision: revision }, { allow: [409] });
-        if (!saved.conflict) return { saved: transcript.length };
+        if (!saved.conflict) { countSave(project); return { saved: transcript.length }; }
       }
       return fail(`Film ${project} kept changing while saving it.`);
     }),
@@ -1190,8 +1327,10 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       if (!fn) fail(`No tool ${name}. Tools: ${Object.keys(TOOLS).join(', ')}.`);
       // A call works inside its film's picks in Project settings: the planner and its effort, and
       // the image and video model wherever the call names none.
-      const p = args.project ? (await peek(args.project))?.project : null;
-      return withFilm({ planner: p?.planner, effort: p?.reasoningEffort, image: p?.imageModel, video: p?.videoModel }, () => fn(args));
+      const readAt = savesOf(args.project);
+      const found = args.project ? await read(args.project) : null;
+      const p = found?.project;
+      return callScope.run({ film: args.project ? { id: args.project, found, saves: readAt } : null }, () => withFilm({ planner: p?.planner, effort: p?.reasoningEffort, image: p?.imageModel, video: p?.videoModel }, () => fn(args)));
     },
   };
 };

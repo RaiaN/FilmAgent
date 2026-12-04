@@ -461,6 +461,12 @@ describe('script to film', () => {
     await s.tools.call('generate_video', { project: 'film', prompt: 'Runs', seconds: 6, quality: 'draft', parent: 'T1' });
     expect(s.film().scenes[0].shots[0].takes.versions.map((v) => v.name)).toEqual(['T1', 'T2', 'T3']);
   });
+  test('a shot whose text names someone no longer in Cast & World says so in the film\'s listing', async () => {
+    const { newScene, newShot } = require('../utils/film/studio/model');
+    const s = setup({ studio: { ...emptyStudio(), scenes: [{ ...newScene('One'), shots: [newShot({ title: 'One', motion: '{{el:el-gone}} waits.' })] }] } });
+    const [shot] = (await s.tools.call('list_project', { project: 'film' })).scenes[0].shots;
+    expect(shot.gone_from_cast_and_world).toMatch(/names \{\{el:el-gone\}\}, which is no longer in Cast & World/);
+  });
   test('a tab\'s copy merges in, and a new film is created', async () => {
     const s = setup();
     const out = await s.tools.call('merge_film', { project: 'film', name: 'F', studio: { ...emptyStudio(), script: 'typed in the tab' } });
@@ -484,6 +490,24 @@ describe('previz from a scene layout', () => {
     } finally { applyFilmModels({}); }
     expect(s.seen.startVideo[0].model).toBe('test-seedance25Premium');
     expect((await s.tools.call('read_result', { project: 'film', name: 'T1' })).model).toBe('seedance25Premium');
+  });
+  test('a film whose video model has no draft mode gets no previz, and no other model renders it', async () => {
+    const { applyFilmModels } = require('../utils/film/suiteConfig');
+    const s = setup();
+    applyFilmModels({ video: 'seedance' });
+    try {
+      await expect(s.tools.call('previz_video', { project: 'film', scene: SCENE })).rejects.toThrow(/Seedance 2\.0 has no draft mode[\s\S]*Video models that draft: Seedance 2\.5/);
+    } finally { applyFilmModels({}); }
+    expect(s.client.reason).not.toHaveBeenCalled();
+    expect(s.seen.startVideo).toHaveLength(0);
+  });
+  test('a quoted run in a layout is a fact, not a spoken line: it is never asked for as dialogue', async () => {
+    const s = setup();
+    s.client.reason.mockImplementation(async () => say(FULL));
+    const quoted = { ...SCENE, elements: SCENE.elements.map((e) => (e.id === 'mara' ? { ...e, moves: [{ ...e.moves[0], action: 'walks to the car marked "for sale today" and stops' }] } : e)) };
+    await s.tools.call('previz_video', { project: 'film', scene: quoted, dry_run: true });
+    expect(s.client.reason).toHaveBeenCalledTimes(1);
+    expect(s.client.reason.mock.calls[0][0].prompt).toContain('"for sale today"');
   });
   test('the scene is kept as a plan, and the draft goes out silent at 480p with its blockout video', async () => {
     const s = setup();
@@ -758,12 +782,21 @@ describe('layout: a blocked scene staged on FilmJam from its sheet', () => {
     expect(t.client.reason).not.toHaveBeenCalled();
     expect(u.client.reason).not.toHaveBeenCalled();
   });
-  test('a name is found in a text only whole, in any script', () => {
-    const { mentions } = require('../utils/film/core/layout');
-    expect(mentions('Tomorrow the tomcat sleeps', 'Tom')).toBe(false);
-    expect(mentions('then TOM steps back', 'Tom')).toBe(true);
-    expect(mentions('Élise и Жанна идут', 'жанна')).toBe(true);
-    expect(mentions('Élise walks', 'Élise Voss')).toBe(false);
+  test('who and what is laid out is the shot\'s own elements and the names its sheet lists, never a name found in its wording', async () => {
+    const f = film();
+    const sled = { ...newElement({ kind: 'prop', name: 'Sled' }), id: 'el-sled' };
+    const dog = { ...newElement({ kind: 'prop', name: 'Dog' }), id: 'el-dog' };
+    f.elements.push(sled, dog);
+    f.scenes[0].shots[0].elementIds = ['el-ines', 'el-ball'];
+    f.scenes[0].shots[0].sheet.targets = ['SLED'];
+    f.scenes[0].shots[0].sheet.beats[0].action = 'Ines pushes the snowball past the dog';
+    const s = setup({ studio: f });
+    s.client.reason.mockImplementation(async () => answer({ ...LAYOUT, props: [...LAYOUT.props, { name: 'Sled', x: 3, y: 9, w: 1, d: 0.5, h: 0.3, facing: 0 }] }));
+    await s.tools.call('layout_scene', { project: 'film', scene: '1' });
+    const brief = s.client.reason.mock.calls[0][0].prompt;
+    expect(brief).toMatch(/- Tom/);
+    expect(brief).toMatch(/- Sled/);
+    expect(brief).not.toMatch(/- Dog/);
   });
 });
 

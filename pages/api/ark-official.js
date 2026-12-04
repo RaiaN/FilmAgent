@@ -1,4 +1,4 @@
-import { callAssetApi } from '../../utils/server/assetApi';
+import { ASSET_PROJECT_NAME, callAssetApi } from '../../utils/server/assetApi';
 import { presignStoreKey } from '../../utils/server/presignStore';
 import { readStoreBytes, storeKeyFromUrl } from '../../utils/server/mediaStore';
 import { registerAsset } from '../../utils/film/server/registerAsset';
@@ -48,7 +48,7 @@ const assetUrlForStoreKey = async ({ storeKey, name, keys }) => {
   if (!presigned) throw new Error('The upload could not be presigned — check the TOS settings in .env.local.');
   const assetId = await registerAsset({ ...keys, url: presigned, name, assetType: assetTypeOf(contentType), waitForActive: true });
   if (!assetId) throw new Error('The Assets library returned no asset id.');
-  const got = await callWithBackoff({ action: 'GetAsset', payload: { Id: assetId, ProjectName: 'default' }, ...keys });
+  const got = await callWithBackoff({ action: 'GetAsset', payload: { Id: assetId, ProjectName: ASSET_PROJECT_NAME }, ...keys });
   const url = got?.Result?.URL;
   if (got?.Result?.Status !== 'Active' || !url) throw new Error(`Asset ${assetId} is not ready (${got?.Result?.Status || 'no status'}).`);
   return { url, assetId };

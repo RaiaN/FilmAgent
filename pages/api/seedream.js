@@ -19,7 +19,7 @@ async function seedreamHandler(req, res) {
   }
 
   const {
-    model, prompt, baseUrl, size, watermark, responseFormat, image,
+    model, prompt, size, watermark, responseFormat, image,
     sequential_image_generation, sequential_image_generation_options,
     optimize_prompt_options, output_format, guidance_scale
   } = req.body;
@@ -33,13 +33,13 @@ async function seedreamHandler(req, res) {
     return res.status(500).json({ error: ARK_KEY_MISSING });
   }
 
-  // NO fallbacks: model + base URL come from the request or .env — else a clear error.
+  // NO fallbacks: the model comes from the request or .env, the base URL from .env alone — else a clear error.
   if (!model && !DEFAULT_SEEDREAM_MODEL_ID) {
     return res.status(500).json({ error: "Model 'seedream' is not configured — set MODELARK_MODEL_SEEDREAM in .env.local (see .env.example)." });
   }
   let endpoint;
   try {
-    endpoint = baseUrl ? `${baseUrl}/images/generations` : getEndpointUrl('image');
+    endpoint = getEndpointUrl('image');
   } catch (e) {
     return res.status(500).json({ error: e.message });
   }

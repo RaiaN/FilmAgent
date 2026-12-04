@@ -1,5 +1,6 @@
-import { CONFIG, getEndpointUrl, arkKey, ARK_KEY_MISSING } from '../../utils/config';
+import { getEndpointUrl, arkKey, ARK_KEY_MISSING } from '../../utils/config';
 import { checkInUrl as storeCheckInUrl } from '../../utils/server/mediaStore';
+import { createLandOnce } from '../../utils/server/landOnce';
 import '../../utils/server/longCalls';
 
 // Check a finished output into the two-tier store (local + TOS mirror) SERVER-SIDE, the
@@ -10,13 +11,26 @@ const checkInUrl = async (url) => {
   try { return (await storeCheckInUrl(url)).url; } catch { return null; }
 };
 
+// Several loops ask after the same render, and each one that sees it succeeded would download and
+// mirror it again. A task's output lands once here: callers that arrive while it is being stored
+// await that one landing, and callers after it get the stored answer with no call to Ark and no
+// download. Only a landing whose video reached the store is kept, so one that could not be stored
+// is tried again by the next caller.
+const LANDED_KEEP = 300; // tasks
+const LANDED_KEEP_MS = 30 * 60 * 1000; // well inside the life of the URLs Ark signs
+const landings = globalThis.seedanceLandings || (globalThis.seedanceLandings = createLandOnce({
+  max: LANDED_KEEP,
+  keepMs: LANDED_KEEP_MS,
+  whole: (r) => !!r.video_cache_url && (!r.last_frame_url || !!r.last_frame_cache_url),
+}));
+
 async function seedanceStatusHandler(req, res) {
     if (req.method !== 'GET') {
       res.setHeader('Allow', ['GET']);
       return res.status(405).end(`Method ${req.method} Not Allowed`);
     }
   
-    const { taskId, baseUrl } = req.query;
+    const { taskId } = req.query;
   
     if (!taskId) {
         return res.status(400).json({ error: 'Missing taskId' });
@@ -29,19 +43,18 @@ async function seedanceStatusHandler(req, res) {
       return res.status(500).json({ error: ARK_KEY_MISSING });
     }
   
-    // Use config-defined base URL, fallback to passed baseUrl if provided
-    const endpointBase = baseUrl || CONFIG.API_BASE_URL;
-    // Construct video endpoint (task status is usually under the same path structure)
-    // e.g. /contents/generations/tasks/{taskId}
-    // We can use getEndpointUrl('video') which returns .../contents/generations/tasks
-    // Then append taskId
-    const videoEndpoint = getEndpointUrl('video');
-    // However, if baseUrl is custom, getEndpointUrl won't use it.
-    // So we need manual construction if baseUrl is provided.
-    const statusEndpoint = baseUrl 
-        ? `${baseUrl}/contents/generations/tasks/${taskId}`
-        : `${videoEndpoint}/${taskId}`;
+    // A task's status is under the video endpoint: .../contents/generations/tasks/{taskId}. The
+    // server's key goes to the server's own endpoint only: the base URL is never the caller's to name.
+    let statusEndpoint;
+    try {
+      statusEndpoint = `${getEndpointUrl('video')}/${encodeURIComponent(String(taskId))}`;
+    } catch (e) {
+      return res.status(500).json({ error: e.message });
+    }
   
+    const landed = landings.peek(String(taskId));
+    if (landed) return res.status(200).json(landed);
+
     try {
       const response = await fetch(statusEndpoint, {
         method: 'GET',
@@ -62,30 +75,30 @@ async function seedanceStatusHandler(req, res) {
           id: data.id,
           status: data.status,
       };
-
-      if (data.status === 'succeeded' && data.content) {
-          result.video_url = data.content.video_url;
-          // The PNG last frame, returned because the task was created with
-          // return_last_frame:true — used for shot-to-shot continuity. Field name is
-          // tolerant; log the content keys once if none match so it can be corrected live.
-          result.last_frame_url = data.content.last_frame_url
-              || data.content.last_frame_image_url
-              || data.content.last_frame
-              || null;
-          if (!result.last_frame_url) {
-              console.warn('[seedance-status] return_last_frame on but no last-frame field — content keys:', Object.keys(data.content));
-          }
-          // SOURCE-SIDE durability: the take (and its continuity frame) go into the
-          // local store + TOS mirror before the client even learns they exist. The
-          // one-time download cost rides this single succeeded poll.
-          result.video_cache_url = await checkInUrl(result.video_url);
-          result.last_frame_cache_url = await checkInUrl(result.last_frame_url);
-      }
-
       if (data.error) {
           result.error = data.error;
       }
-  
+
+      if (data.status === 'succeeded' && data.content) {
+          // SOURCE-SIDE durability: the take (and its continuity frame) go into the
+          // local store + TOS mirror before the client even learns they exist. The
+          // one-time download cost rides the first succeeded poll of the task.
+          return res.status(200).json(await landings.run(String(taskId), async () => {
+              // The PNG last frame, returned because the task was created with
+              // return_last_frame:true — used for shot-to-shot continuity. Field name is
+              // tolerant; log the content keys once if none match so it can be corrected live.
+              const last_frame_url = data.content.last_frame_url
+                  || data.content.last_frame_image_url
+                  || data.content.last_frame
+                  || null;
+              if (!last_frame_url) {
+                  console.warn('[seedance-status] return_last_frame on but no last-frame field — content keys:', Object.keys(data.content));
+              }
+              const [video_cache_url, last_frame_cache_url] = await Promise.all([checkInUrl(data.content.video_url), checkInUrl(last_frame_url)]);
+              return { ...result, video_url: data.content.video_url, last_frame_url, video_cache_url, last_frame_cache_url };
+          }));
+      }
+
       return res.status(200).json(result);
     } catch (error) {
       return res.status(500).json({ error: 'Request failed', details: error.message });

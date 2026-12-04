@@ -117,6 +117,7 @@ export const composeShotAction = async ({ text = '', references = [], roster = [
     });
     const raw = parseJson(content) || {};
     return {
+      reply: String(content || ''),
       action: String(raw.action || '').trim(),
       audio: String(raw.audio || '').trim(),
       dropped: (Array.isArray(raw.dropped) ? raw.dropped : []).map((c) => String(c || '').trim()).filter(Boolean),
@@ -132,7 +133,10 @@ export const composeShotAction = async ({ text = '', references = [], roster = [
   const strays = (t) => [...new Set(cited(t).filter((n) => n < 1 || n > references.length))];
   const Q = '@@SENTENCES@@';
   let out = dialogue ? await withDialogueGate(material, 'action', run, people) : await run('');
-  if (!out.action) throw new Error('Compose came back empty.');
+  // THE ANSWER GATE: an answer with no prompt in it → one re-ask → still none is an error that
+  // shows what came back.
+  if (!out.action) out = await run(`\n${await S('retry-no-answer')}`);
+  if (!out.action) throw new Error(`Compose came back empty twice. The planner answered: ${out.reply.slice(0, 600) || '(nothing)'}`);
   const bad = strays(out.action);
   if (bad.length) out = { ...out, ...(await run(`\n${await S(bad.length === 1 ? 'retry-stray-one' : 'retry-stray-many', { images: imagesOf(bad), refCount: String(references.length) })}`)) };
   const strayRefs = strays(out.action);

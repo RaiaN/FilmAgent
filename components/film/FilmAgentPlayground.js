@@ -3,6 +3,7 @@ import { Dropdown, Input, Menu, Message } from '@arco-design/web-react';
 import { IconEdit, IconMenuFold, IconMenuUnfold, IconSettings } from '@arco-design/web-react/icon';
 import { C, MONO, STUDIO_CSS } from '../studio/ui';
 import { emptyStudio } from '../../utils/film/studio/model';
+import { hydrateSkills } from '../../utils/film/skills';
 import { deleteFromLibrary, listLibrary } from '../../utils/film/libraryStore';
 import { Session } from './Session';
 import { Preview } from './Preview';
@@ -97,6 +98,9 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
   // What the tab has read of this film. Another film starts over; leaving the tab only pauses it,
   // so coming back shows the film at once and picks up what changed.
   const seen = useRef({ after: 0, revision: null });
+  // The prompt files are read once when the tab mounts: FilmJam's lens words read them without waiting.
+  // A read that fails is tried again, and reported, by the first call that needs them.
+  useEffect(() => { hydrateSkills().catch(() => {}); }, []);
   useEffect(() => {
     seen.current = { after: 0, revision: null };
     setEvents([]);

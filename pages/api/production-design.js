@@ -1,4 +1,4 @@
-import { CONFIG, arkKey, ARK_KEY_MISSING } from '../../utils/config';
+import { getEndpointUrl, arkKey, ARK_KEY_MISSING } from '../../utils/config';
 import { getModel } from '../../utils/film/suiteConfig';
 
 // Env-resolved (MODELARK_MODEL_REASONER / MODELARK_MODEL_SEEDREAM) — endpoint ids are
@@ -193,7 +193,6 @@ export default async function productionDesignHandler(req, res) {
   }
 
   const {
-    baseUrl,
     prompt,
     continuedFrom = null,
   } = req.body || {};
@@ -207,7 +206,13 @@ export default async function productionDesignHandler(req, res) {
     return res.status(500).json({ error: ARK_KEY_MISSING });
   }
 
-  const endpointBase = (baseUrl || CONFIG.API_BASE_URL).replace(/\/+$/, '');
+  // The server's key goes to the server's own endpoint only: the base URL is never the caller's to name.
+  let endpointBase;
+  try {
+    endpointBase = getEndpointUrl();
+  } catch (e) {
+    return res.status(500).json({ error: e.message });
+  }
 
   try {
     const normalizedPrompt = String(prompt).trim();

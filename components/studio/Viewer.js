@@ -143,7 +143,8 @@ export const Viewer = ({ s, set, toast, view, setView, onPick, onNote, onRework,
   const finishable = ref_.at === 'take' && v.draft?.taskId && v.status !== 'running' && v.status !== 'failed';
   const finalsOf = finishable ? c.versions.filter((x) => x.final && x.parent === v.id && x.status !== 'failed') : [];
   const expired = finishable && Date.now() - v.draft.at >= DRAFT_MODE.ttlMs;
-  const finalRes = finishable ? draftFinalsOf(v.draft.modelKey || 'seedance25') : [];
+  const draftModel = v.draft?.modelKey || v.model;
+  const finalRes = finishable && draftModel ? draftFinalsOf(draftModel) : [];
   const send = () => {
     const t = note.trim();
     if (!t) return;

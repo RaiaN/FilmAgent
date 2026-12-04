@@ -159,7 +159,8 @@ async function seedanceHandler(req, res) {
     return res.status(405).end(`Method ${req.method} Not Allowed`);
   }
 
-  const { baseUrl, ...payload } = req.body;
+  // The server's key goes to the server's own endpoint only: a base URL in the request is not used.
+  const { baseUrl: _unused, ...payload } = req.body;
 
   const token = arkKey();
   if (!token) {
@@ -168,7 +169,7 @@ async function seedanceHandler(req, res) {
 
   let endpoint;
   try {
-    endpoint = baseUrl ? `${baseUrl}/contents/generations/tasks` : getEndpointUrl('video');
+    endpoint = getEndpointUrl('video');
   } catch (e) {
     return res.status(500).json({ error: e.message });
   }

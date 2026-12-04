@@ -31,7 +31,7 @@ export const maskFrame = async ({ url, instruction = '', config } = {}, ctx) => 
   const src = String(url || '').trim();
   if (!src) throw new Error('Mask needs a rendered image first.');
   // WHAT to mask: the user's words VERBATIM, or everyone when left empty.
-  const targets = fitText(String(instruction || '').trim(), 1000, 'The mask instruction') || await promptStep('storyboard', 'mask-everyone');
+  const targets = fitText(String(instruction || '').trim(), 1000, 'The mask instruction') || await promptStep('people-mask', 'mask-everyone');
   const { url: out, cacheUrl } = await ctx.client.generateImage({
     prompt: await stepWords('people-mask', 'mask', {}, { targets }),
     referenceImages: [src],
@@ -52,8 +52,8 @@ export const maskFrame = async ({ url, instruction = '', config } = {}, ctx) => 
 const MIN_TAKE_SECONDS = 4;
 // A moment is one take on the film's video model: its length runs up to that model's longest.
 const momentSeconds = (videoModel) => [MIN_TAKE_SECONDS, maxShotSeconds(videoModel)];
-// A scene is one take.
-export const SHEET_SECONDS = [MIN_TAKE_SECONDS, 30];
+// A scene is one take on the film's video model too.
+export const sheetSeconds = () => momentSeconds(defaultVideoModelKey());
 // A shot's size and camera move, as a shot list writes them.
 export const SHOT_SIZES = ['Wide', 'Mid', 'Close', 'Extreme close'];
 export const SHOT_MOVES = ['Static', 'Pan', 'Tilt', 'Push in', 'Pull out', 'Track', 'Handheld'];
@@ -216,7 +216,8 @@ const str = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim();
 const sameName = (a, b) => str(a).toLowerCase() === str(b).toLowerCase();
 const sheetProblems = (sh, people = []) => {
   const out = [];
-  if (!(sh.seconds >= SHEET_SECONDS[0] && sh.seconds <= SHEET_SECONDS[1])) out.push(`seconds must be ${SHEET_SECONDS[0]}–${SHEET_SECONDS[1]}`);
+  const [least, most] = sheetSeconds();
+  if (!(sh.seconds >= least && sh.seconds <= most)) out.push(`seconds must be ${least}–${most}`);
   if (!sh.landmarks) out.push('no landmarks for the place');
   if (!sh.views.length || sh.views.length > 3) out.push('needs 1–3 views');
   sh.views.forEach((vw) => { if (!vw.name || !vw.from) out.push('every view needs a name and where the camera stands'); });
@@ -253,7 +254,7 @@ export const blockScene = async ({ scene, landmarks = '', before = '', people = 
   fitText(words, 12000, 'The scene');
   fitText(String(note || ''), 1500, "The director's note");
   const step = (name, vars = {}, own = {}) => stepWords('shot-list', name, vars, own);
-  const system = await step('sheet', { refCount: String(refs.length), minSeconds: String(SHEET_SECONDS[0]), maxSeconds: String(SHEET_SECONDS[1]) }, { roster: labels.map((l, i) => `[Image ${i + 1}] ${l}`).join('\n') || await step('sheet-no-plates') });
+  const system = await step('sheet', { refCount: String(refs.length), minSeconds: String(sheetSeconds()[0]), maxSeconds: String(sheetSeconds()[1]) }, { roster: labels.map((l, i) => `[Image ${i + 1}] ${l}`).join('\n') || await step('sheet-no-plates') });
   const nameLine = async (x) => (x.aka?.length ? step('sheet-aka', {}, { name: x.name, aka: x.aka.join(', ') }) : x.name);
   const brief = {
     title,

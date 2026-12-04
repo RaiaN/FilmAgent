@@ -151,7 +151,8 @@ export default async function handler(req, res) {
     const added = [];
     try {
     // The film may be new: its first sentence is what makes it worth keeping. Its name is the director's, or none.
-    await tools('ensure_project', { project, name: String(name || '').trim() });
+    // Once it is there, it is there for the session.
+    if (!s.exists) { await tools('ensure_project', { project, name: String(name || '').trim() }); s.exists = true; }
     // What the director attaches comes in first, under its short name.
     for (const a of attachments) {
       // eslint-disable-next-line no-await-in-loop

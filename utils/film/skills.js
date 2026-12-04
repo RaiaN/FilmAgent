@@ -88,14 +88,16 @@ const SELF_UPDATE = /^## Self-update before triggering[ \t]*\n[\s\S]*?(?=^## )/m
 export const specText = (text) => String(text || '').replace(SELF_UPDATE, '').trim();
 
 // The line a verb sends. The document rides whole, fenced so the model can tell the spec
-// apart from the instruction wrapped around it. The wrapper's words are the film-agent file's
+// apart from the instruction wrapped around it. The wrapper's words are the prompt-writing file's
 // `spec` step (`specs` for several); the fenced documents go in untouched.
 const SPECS_SLOT = '{specs}';
+const WRAPPER = 'prompt-writing';
+const wrapperStep = (count) => (count === 1 ? 'spec' : 'specs');
 export const skillLineOf = (modelKey, task = 'generate') => {
   const found = skillsFor(modelKey, task);
   if (!found.length) return '';
   const body = found.map((s) => `<<<SPEC name: ${s.name}\n${specText(s.text)}\nSPEC>>>`).join('\n\n');
-  return stepText('film-agent', found.length === 1 ? 'spec' : 'specs').split(SPECS_SLOT).join(body);
+  return stepText(WRAPPER, wrapperStep(found.length)).split(SPECS_SLOT).join(body);
 };
 
 // THE SKILL IS MANDATORY. A verb that would otherwise fall back to house doctrine
@@ -103,7 +105,7 @@ export const skillLineOf = (modelKey, task = 'generate') => {
 // than a refused one. Hydrates first, so a call early in the session cannot fail merely
 // because the library had not loaded yet.
 export const requireSkillLine = async (modelKey, task = 'generate') => {
-  await hydrateSkills();
+  await readFor(WRAPPER, wrapperStep(1));
   const line = skillLineOf(modelKey, task);
   if (!line) throw new Error(`No ${task === 'edit' ? 'EDITING ' : ''}skill is bound to "${modelKey}" — open Skills in the toolbar, add that model's prompt spec and bind it to this slot.`);
   return line;
@@ -177,10 +179,14 @@ const stepText = (skillId, step) => {
   if (!text) throw new Error(`${skillId} has no "## step: ${step}" section.`);
   return text;
 };
-export const promptStep = async (skillId, step, vars = {}) => {
+// The files, read; and read again when this page's copy lacks the step asked for, which a file
+// may have gained since.
+const readFor = async (skillId, step) => {
   await hydrateSkills();
-  // The file may have gained the step since this page read it: read the files again first.
   if (!stepOf(skillById(skillId)?.text, step)) await hydrateSkills({ fresh: true });
+};
+export const promptStep = async (skillId, step, vars = {}) => {
+  await readFor(skillId, step);
   return filled(stepText(skillId, step), vars);
 };
 // The same text where the caller cannot wait: the files must have been read already.
@@ -189,5 +195,5 @@ export const promptStepNow = (skillId, step, vars = {}) => {
   if (!hydrated) throw new Error('The prompt files have not been read yet.');
   return filled(stepText(skillId, step), vars);
 };
-// The files handed over directly, by code that already holds them (tests).
+// The files handed over directly, by code that already holds them (the server's own disk, tests).
 export const primeSkills = (list) => { diskSkills = [...list]; hydrated = true; };

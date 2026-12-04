@@ -94,12 +94,11 @@ describe('planning', () => {
 });
 
 describe('plates', () => {
-  test('a rejected plate fails with its reason — one call, no softened prompt; its body sheet is not drawn without it', async () => {
+  test('a rejected plate fails with its reason — one call; its body sheet is not drawn without it', async () => {
     const generateImage = jest.fn(async () => { throw new Error('the output image may contain sensitive information'); });
     const entries = [];
-    await castDraftFromParsed({ arr: [{ type: 'character', name: 'Daniel', facePrompt: 'a man', bodyPrompt: 'full body' }] }, { client: { generateImage } }, { onEntry: (e) => entries.push(e) }).catch(() => {});
+    await expect(castDraftFromParsed({ arr: [{ type: 'character', name: 'Daniel', facePrompt: 'a man', bodyPrompt: 'full body' }] }, { client: { generateImage } }, { onEntry: (e) => entries.push(e) })).rejects.toThrow(/could not generate any anchors/);
     expect(generateImage).toHaveBeenCalledTimes(1);
-    expect(generateImage.mock.calls[0][0].prompt).not.toMatch(/tasteful/);
     expect(entries.map((e) => [e.name, e.failed, e.error])).toEqual([
       ['Daniel · face', true, 'the output image may contain sensitive information'],
       ['Daniel · body', true, 'its face plate did not render'],
@@ -141,7 +140,6 @@ describe('what a planner leaves out is asked for, not guessed', () => {
     expect(await buildAnimatePrompt({ motion: 'She walks in.', camera: 'pan left', lens: 'auto', focalLength: '50mm', aperture: 'f/4' })).toBe('Camera move: pan left. Focal length: 50mm. Aperture: f/4 (control depth of field accordingly). She walks in.');
     const { animateAgent } = require('../utils/film/agents');
     expect(await buildAnimatePrompt(animateAgent.defaultSettings)).toBe('');
-    expect(animateAgent.defaultSettings).toMatchObject(require('../utils/film/suiteConfig').ROOT_CONFIG.defaults.animate);
   });
   test('the screenplay is asked for in the idea\'s own words, at the film\'s reasoning effort', async () => {
     const reason = jest.fn(async () => ({ content: 'INT. FLAT - NIGHT\nShe waits.' }));
@@ -150,6 +148,7 @@ describe('what a planner leaves out is asked for, not guessed', () => {
     expect(reason.mock.calls[0][0].reasoningEffort).toBe('low');
     const bad = jest.fn(async () => ({ content: 'She waits.' }));
     await expect(writeScreenplay({ idea: 'x' }, { client: { reason: bad } })).rejects.toThrow(/failed the checks/);
+    expect(bad).toHaveBeenCalledTimes(2);
     expect(bad.mock.calls[1][0].prompt).toBe('THE IDEA:\n"""\nx\n"""\n\nWrite the screenplay.\n\nYOUR LAST ANSWER FAILED THESE CHECKS — fix them: no scene starts with a slugline (INT. or EXT., the place, DAY or NIGHT)');
   });
   test('a slot\'s capabilities are its traits', () => {

@@ -60,7 +60,7 @@ describe('the 1st AD blocks one scene', () => {
     expect(prompt).toMatch(/ends on this frame: Dan at the back-room door\./);
     expect(out.landmarks).toBe('the fixed landmarks');
   });
-  test('eyes go to one of the sheet\'s own targets or people, by its exact name: anything else is re-asked once, then an error naming the scene', async () => {
+  test('a looksAt that is none of the sheet\'s targets or the people in its beats is re-asked once, then an error naming the scene', async () => {
     const bad = sheet({ beats: [{ view: 'Doorway', seconds: 12, size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan walks.', looksAt: 'the camera' }] });
     const ctx = reasoner(bad, bad);
     await expect(blockScene(ARGS, ctx)).rejects.toThrow(/INT\. ENTRY HALL – NIGHT failed the checks: beat 1: looksAt "the camera" is not one of the sheet's targets or people \(the sigils on the left wall, the front door, Dan\)/);
@@ -208,7 +208,7 @@ describe('picking a scene\'s blocking', () => {
   });
 });
 
-describe('Camera never sends anyone toward the lens', () => {
+describe('a sentence Camera\'s planner reports as sending someone toward the lens gets one re-ask', () => {
   const SHOT = { references: ['u1'], roster: ['[Image 1] start frame'], kfIndices: [1], modelKey: 'seedance25', derive: false };
   const reply = (action, toCamera = []) => ({ action, audio: '', toCamera });
   test('a sentence the planner reports is re-asked once, quoted', async () => {

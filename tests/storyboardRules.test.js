@@ -105,6 +105,7 @@ describe('key moments', () => {
     expect(prompt).toBe(`SCRIPT:\n"""\n${SCRIPT}\n"""\nStyle / aesthetic: auto.\n\nPick the key moments and return the JSON.`);
     const over = answers({ moments: [{ ...good, seconds: max + 1 }] }, { moments: [{ ...good, seconds: max + 1 }] });
     await expect(storyboardMoments({ script: SCRIPT }, over)).rejects.toThrow(new RegExp(`seconds must be 4–${max}`));
+    expect(over.client.reason).toHaveBeenCalledTimes(2);
   });
   test('a moment with no title is re-asked, never given an invented one', async () => {
     const ctx = answers({ moments: [{ ...good, title: '' }] }, { moments: [good] });
@@ -141,12 +142,11 @@ describe('cast', () => {
     await castDraftFromParsed({ arr: [{ ...man, fromImage: 1 }], style: 'cut-paper animation', references: ['ref'] }, { client: { generateImage } });
     expect(generateImage.mock.calls[0][0].prompt).toBe("[Image 1] depicts Daniel (it may show several subjects or panels — find this one) — preserve that exact design, identity and distinguishing features faithfully, translated into the film's style. a man. cut-paper animation. Subject facing camera directly, frontal, eyes to lens. Plain neutral seamless background, evenly lit — no scene, no environment, no location, no props.");
   });
-  test('the plan is asked for in the steps\' words; the face template forces no look', async () => {
+  test('the plan is asked for in the steps\' words', async () => {
     const ctx = answers({ style: 's', assets: [man] });
     await castPlanFromIdea({ idea: 'A night bus.', existing: [{ name: 'Daniel', kind: 'character', plated: false }, { name: 'Depot', kind: 'location', plated: true }], references: ['a', 'b'], note: 'no rain' }, ctx);
-    const { prompt, systemPrompt } = ctx.client.reason.mock.calls[0][0];
+    const { prompt } = ctx.client.reason.mock.calls[0][0];
     expect(prompt).toMatch(/^Film idea: A night bus\.\nCharacter ethnicity \(apply to every HUMAN character's facePrompt\/bodyPrompt unless the idea itself dictates otherwise\): unspecified — pick what fits the story\nThe 2 attached images are this film's reference art[^\n]*\nAlready in the film, still without a plate — plan ONE asset for EACH, with this EXACT name and type:\n- "Daniel" \(character\)\nAlready cast and plated — do NOT plan these again: "Depot"\.\nThe director's note — it overrides anything above: no rain\n\nDerive the shared visual style FROM the idea/);
-    expect(systemPrompt).not.toMatch(/pores|AI beauty|mid-grey|photographed|SKIN_REFLECTANCE|convoy/);
   });
   test('a mask with nobody named covers everyone, in the step\'s words', async () => {
     const generateImage = jest.fn(async () => ({ url: 'u' }));

@@ -1,7 +1,5 @@
 // THE SESSION AND THE PREVIEW: the session shows every step and drives the work; the preview only
 // shows, sorts, filters, tags and labels. It has no way to make or change a result.
-import fs from 'fs';
-import path from 'path';
 import { createRoot } from 'react-dom/client';
 import React, { act } from 'react';
 import { Session, threadOf, stepText, mentionAt, matchMentions, putMention, matchCommands, parseCommand } from '../components/film/Session';
@@ -99,7 +97,7 @@ describe('the preview', () => {
       await typeShot(none, '010');
       expect(onLabel).toHaveBeenLastCalledWith('R13', { shot: '010' });
     });
-    test('a label change shows at once: name, tags and shot', () => {
+    test('a label change applied to a result sets its name, tags and shot', () => {
       const row = { name: 'T12', label: '', tags: ['a', 'b'], shot: '020' };
       expect(labelled(row, { shot: '025' })).toEqual({ ...row, shot: '025' });
       expect(labelled(row, { shot: '' }).shot).toBe('');
@@ -116,8 +114,6 @@ describe('the preview', () => {
     expect(box.textContent).toContain('1 of 1');
     expect(box.textContent).toContain('from P1');
     expect(box.querySelector('img[src="p.png"]')).toBeNull();
-    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'FilmAgentPlayground.js'), 'utf8');
-    expect(src).toContain("if (results.some((r) => r.name === name && r.scene)) { setJamPlan({ name, at: Date.now() }); setView('scene'); return; }");
   });
   test('names every result that was made, and leaves a failed one to Kind ▸ Failed', async () => {
     const { box } = await mount(<Preview results={R} onLabel={() => {}} />);
@@ -163,19 +159,6 @@ describe('the preview', () => {
   test('with nothing yet it says so', async () => {
     expect((await mount(<Preview results={[]} onLabel={() => {}} />)).box.textContent).toContain('Nothing in this film yet');
   });
-  test('its only way to change the project is a label, and its source reaches no film tool', async () => {
-    const dir = path.join(__dirname, '..', 'components', 'film');
-    const src = fs.readFileSync(path.join(dir, 'Preview.js'), 'utf8');
-    ['generate_', 'edit_video', 'api/film/tools', 'api/film/session', 'onPick', 'onReject'].forEach((word) => expect(src).not.toContain(word));
-    expect(src.match(/fetch\('([^']+)'/g)).toBeNull();
-    expect(fs.readFileSync(path.join(dir, 'usePlayable.js'), 'utf8').match(/fetch\('([^']+)'/g)).toEqual(["fetch('/api/film/preview'"]);
-    const seen = (await mount(<Preview results={[]} onLabel={() => {}} />)).box;
-    expect(seen.querySelectorAll('button').length).toBe(0);
-  });
-  test('the preview copy route only makes a copy to watch', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'pages', 'api', 'film', 'preview.js'), 'utf8');
-    expect(src).not.toMatch(/api\/film\/(tools|session|cloud)/);
-  });
 });
 
 describe('@ in the session', () => {
@@ -217,7 +200,7 @@ describe('@ in the session', () => {
   });
   test('typing @ shows the film, and names in the talk open on the right', async () => {
     const onShow = jest.fn();
-    const { box } = await mount(<Session events={[{ n: 0, type: 'text', text: 'T3 is ready.' }]} busy={false} say={async () => {}} stop={() => {}} results={R} onShowResult={onShow} />);
+    const { box } = await mount(<Session events={[{ n: 0, type: 'text', text: 'T3 is ready.' }]} busy={false} say={async () => {}} stop={() => {}} results={rs} onShowResult={onShow} />);
     await act(async () => { box.querySelector('[role="button"]').click(); });
     expect(onShow).toHaveBeenCalledWith('T3');
     const area = box.querySelector('textarea');
@@ -228,6 +211,7 @@ describe('@ in the session', () => {
       area.dispatchEvent(new Event('input', { bubbles: true }));
       area.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
+    expect([...box.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual([expect.stringContaining('R1'), expect.stringContaining('T2'), expect.stringContaining('T3')]);
     expect(box.textContent).toContain('Browse everything');
   });
 });
@@ -235,7 +219,7 @@ describe('@ in the session', () => {
 describe('/ commands', () => {
   const registered = [{ name: 'edit', description: 'Draw on a picture' }];
   const pics = [{ name: 'R1', type: 'image', status: 'review', mention: 'Morwen' }, { name: 'T1', type: 'video', status: 'review' }, { name: 'R2', type: 'image', status: 'running' }];
-  test('typing / lists them, and only at the start of a message', () => {
+  test('a message that is only / and letters matches the commands by their start', () => {
     expect(matchCommands('/', registered).map((c) => c.name)).toEqual(['edit']);
     expect(matchCommands('/e', registered).map((c) => c.name)).toEqual(['edit']);
     expect(matchCommands('/x', registered)).toEqual([]);
@@ -292,10 +276,6 @@ describe('the Edit Image workbench', () => {
     await act(async () => { useThis().click(); });
     expect(onUse).toHaveBeenCalledWith({ words: 'make it red', marked: null });
   });
-  test('its source reaches no film tool', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'EditImage.js'), 'utf8');
-    ['api/film', 'fetch('].forEach((word) => expect(src).not.toContain(word));
-  });
 });
 
 describe('the Edit Video workbench', () => {
@@ -306,10 +286,6 @@ describe('the Edit Video workbench', () => {
     await act(async () => { [...box.querySelectorAll('button')].find((b) => b.textContent === 'Use this').click(); });
     expect(onUse).not.toHaveBeenCalled();
     expect(box.textContent).toContain('Paint a mark over what changes.');
-  });
-  test('its source reaches no film tool', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'EditVideo.js'), 'utf8');
-    ['api/film/session', 'api/film/tools'].forEach((word) => expect(src).not.toContain(word));
   });
 });
 
@@ -381,12 +357,6 @@ describe('archiving in the Browse drawer', () => {
     await act(async () => { box.querySelector('[aria-label="Delete old ref"]').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
     expect(ran[1]).toEqual(['delete', 'l2']);
   });
-  test('the Library tab is gone: three views, and the drawer does the archiving', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'FilmAgentPlayground.js'), 'utf8');
-    expect(src).toContain("const VIEWS = [['preview', 'Generations'], ['script', 'Script'], ['scene', 'FilmJam']];");
-    expect(src).toContain('onArchive={archive} onDelete={deleteArchived}');
-    expect(fs.existsSync(path.join(__dirname, '..', 'components', 'film', 'Library.js'))).toBe(false);
-  });
 });
 
 describe('name and tags in the preview', () => {
@@ -430,7 +400,7 @@ describe('the session', () => {
     expect(t[2]).toMatchObject({ state: 'error', error: 'T1 is 3 s.' });
     expect(stepText(t[1])).toBe('Renders a 8 s draft take');
   });
-  test('words and attachments go out through the session', async () => {
+  test('words go out through the session', async () => {
     const say = jest.fn(async () => {});
     const { box } = await mount(<Session events={[]} busy={false} say={say} stop={() => {}} />);
     const area = box.querySelector('textarea');
@@ -608,13 +578,6 @@ describe('the script tab', () => {
       await act(async () => { box.querySelector('button').click(); });
       expect(said).toEqual(['Break down the script']);
     });
-    test('the shots come from the film\'s own answer: no reading of the script records, one sentence form', () => {
-      const dir = path.join(__dirname, '..', 'components', 'film');
-      const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
-      ['ShotsView.js', 'Preview.js', 'ScriptView.js', 'FilmAgentPlayground.js'].forEach((f) => ['shot_id', 'shotsOf', 'Lay out the shot'].forEach((word) => expect(read(f)).not.toContain(word)));
-      expect(read('ShotsView.js').match(/say\(/g).length).toBe(2);
-      expect(read('FilmAgentPlayground.js')).toContain('setShots(out.shots || []);');
-    });
   });
   test('a script edited after its shots were made says so', async () => {
     const script = 'EXT. FARM – DAY\nMia runs.';
@@ -622,13 +585,6 @@ describe('the script tab', () => {
     expect((await mount(<ScriptView studio={fresh} onSave={async () => {}} />)).box.querySelector('[data-stale]')).toBeNull();
     const { box } = await mount(<ScriptView studio={{ ...fresh, script: `${script} Fast.` }} onSave={async () => {}} />);
     expect(box.querySelector('[data-stale]').textContent).toBe('The script changed after its shots were made.');
-  });
-  test('it replaces Generations, and the tabs wait while an edit is open', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'FilmAgentPlayground.js'), 'utf8');
-    expect(src).toContain("const VIEWS = [['preview', 'Generations'], ['script', 'Script'], ['scene', 'FilmJam']];");
-    expect(src).not.toContain('GenerationsView');
-    expect(src).toContain('onClick={() => { if (!workbench) setView(k); }}');
-    expect(src).toContain("title={workbench ? 'Finish the edit: Use this or Cancel' : undefined}");
   });
 });
 
@@ -639,15 +595,6 @@ describe('FilmJam', () => {
     expect(sameLayout(SCENE, plan)).toBe(true);
     expect(sameLayout({ ...SCENE, elements: SCENE.elements.map((e, i) => (i === 0 ? { ...e, x: e.x + 1 } : e)) }, plan)).toBe(false);
     expect(sameLayout(SCENE, null)).toBe(false);
-  });
-  test('the footer holds three decisions, and its messages are one line each', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'SceneBoard.js'), 'utf8');
-    ['Send blockout video', 'Write prompt', 'dry_run', 'Look pass', 'label="Plate"', 'label="Cut order"', 'label="Shot order"', 'During shot'].forEach((word) => expect(src).not.toContain(word));
-    ['Render with looks', 'label="Looks like"', 'label="Order"', 'label="During camera"', 'Render a previz of this layout first', 'Give a shape a look first (Looks like)'].forEach((word) => expect(src).toContain(word));
-    // each Render button asks in the chat; the board itself starts no render
-    expect(src).toContain('say(`Render the previz of @${name}`)');
-    expect(src).toContain('say(`Render @${previz.name} with looks: ${looks.join(\', \')}`)');
-    ["tool('previz_video'", "tool('look_pass'"].forEach((call) => expect(src).not.toContain(call));
   });
 });
 

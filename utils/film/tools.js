@@ -277,6 +277,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const unchanged = JSON.stringify(film) === JSON.stringify(studio);
         // eslint-disable-next-line no-await-in-loop
         const saved = unchanged ? {} : await api.post('/api/film/cloud', { project: { ...project, studio: film }, writer: 'tools', baseRevision: revision }, { allow: [409] });
+        if (!saved.conflict && saved.error) fail(saved.error);
         if (!saved.conflict) {
           if (!unchanged) countSave(id);
           batch.forEach((entry) => {
@@ -1374,6 +1375,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const { project: p, revision } = await latest(project);
         // eslint-disable-next-line no-await-in-loop
         const saved = await api.post('/api/film/cloud', { project: { ...p, session: transcript }, writer: 'tools', baseRevision: revision }, { allow: [409] });
+        if (!saved.conflict && saved.error) fail(saved.error);
         if (!saved.conflict) { countSave(project); return { saved: transcript.length }; }
       }
       return fail(`Film ${project} kept changing while saving it.`);

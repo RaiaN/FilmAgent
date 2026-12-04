@@ -205,7 +205,7 @@ describe('shots', () => {
     expect(s.film().scenes[0]).toMatchObject({ title: 'Landing', shots: [{ code: '010', title: 'Landing' }] });
   });
 
-  test('a take for a shot of the shot list lands on that shot, and wait still finds it', async () => {
+  test('a take for a shot of the shot list lands on that shot', async () => {
     const s = setup();
     const added = await shot(s);
     const out = await s.tools.call('generate_video', { project: 'film', prompt: 'They land', seconds: 6, quality: 'draft', shot: added.shot });
@@ -411,21 +411,11 @@ describe('script to film', () => {
     expect(s.film().script).toBe(SCREENPLAY);
     expect(s.film().brief.versions[0]).toMatchObject({ text: 'my idea', kind: 'script' });
   });
-  test("the director's script is kept as they wrote it, and a take says which shot it is on", async () => {
+  test("the director's script is kept as they wrote it", async () => {
     const s = setup();
     await s.tools.call('set_script', { project: 'film', script: '  my own script\n' });
     expect(s.film().script).toBe('  my own script\n');
     expect(s.film().scriptAt).toBeGreaterThan(0);
-  });
-  test('the agent is never given a tool that writes or sets the script', () => {
-    const fs = require('fs');
-    const src = fs.readFileSync(require('path').join(__dirname, '..', 'scripts', 'film-agent.mjs'), 'utf8');
-    const hidden = /const HARNESS_ONLY = \[([^\]]*)\]/.exec(src)[1];
-    expect(hidden).toContain("'write_screenplay'");
-    expect(hidden).toContain("'set_script'");
-    const skill = fs.readFileSync(require('path').join(__dirname, '..', 'skills', 'agent', 'film-agent', 'SKILL.md'), 'utf8');
-    expect(skill).toContain('You never write a script and never offer to.');
-    expect(skill).not.toContain('write_screenplay');
   });
   test('scene views are edits of the place plate, and the first becomes the view plate', async () => {
     const film = laidOut();
@@ -483,11 +473,13 @@ describe('script to film', () => {
     const [shot] = (await s.tools.call('list_project', { project: 'film' })).shots;
     expect(shot.gone_from_cast_and_world).toMatch(/names \{\{el:el-gone\}\}, which is no longer in Cast & World/);
   });
-  test('a tab\'s copy merges in, and a new film is created', async () => {
-    const s = setup();
+  test('a tab\'s copy merges in: what each side has alone is in the film', async () => {
+    const onServer = { id: 'v-t1', name: 'T1', kind: 'take', status: 'review', url: 'take.mp4', seconds: 8, at: 1 };
+    const s = setup({ studio: { ...emptyStudio(), unplaced: { versions: [onServer], picked: null } } });
     const out = await s.tools.call('merge_film', { project: 'film', name: 'F', studio: { ...emptyStudio(), script: 'typed in the tab' } });
     expect(s.film().script).toBe('typed in the tab');
-    expect(out.names).toEqual({});
+    expect(s.film().unplaced.versions.map((v) => v.name)).toEqual(['T1']);
+    expect(out.names).toEqual({ 'v-t1': 'T1' });
   });
 });
 

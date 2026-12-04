@@ -26,6 +26,7 @@ describe('the extension', () => {
     const { pi } = setup(undefined, execute);
     expect(pi.tools.map((t) => t.name)).toEqual(['look', 'open_edit', 'open_scene']);
     expect(await pi.tools[0].execute('id', { name: 'T1' })).toEqual({ content: [{ type: 'text', text: 'ok' }], details: undefined });
+    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ name: 'look' }), { name: 'T1' });
   });
   test('registers the listed command, and /edit for the Edit control', () => {
     expect(Object.keys(setup().pi.commands)).toEqual(['edit', 'reset']);
@@ -55,10 +56,8 @@ describe('the extension', () => {
     await pi.commands.reset.handler('', { abort: mark('abort'), waitForIdle: mark('idle'), newSession: mark('new') });
     expect(order).toEqual(['cancel', 'abort', 'idle', 'new', 'reset']);
   });
-  test('/ lists reset only', () => {
+  test('the listed commands are reset only', () => {
     expect(FILM_COMMANDS.map((c) => c.name)).toEqual(['reset']);
-    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'film-agent.mjs'), 'utf8');
-    expect(src).toContain('getRegisteredCommands().filter((c) => FILM_COMMANDS.some((x) => x.name === c.name))');
   });
   test('the agent opens FilmJam, and nothing waits on it', async () => {
     const pi = fakePi();

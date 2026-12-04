@@ -130,7 +130,13 @@ describe('the FilmJam palette', () => {
   test('a click on a template puts its staging on the board, the title kept', async () => {
     const box = await mount();
     const talk = TEMPLATES.find((t) => t.key === 'talk');
+    const title = box.querySelector('input[aria-label="Shot title"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(title, 'The quarrel');
+      title.dispatchEvent(new Event('input', { bubbles: true }));
+    });
     await click(tileOf(box, talk.name));
+    expect(board().title).toBe('The quarrel');
     expect(board().elements).toEqual(talk.scene.elements);
     expect(board().seconds).toBe(talk.scene.seconds);
     expect(sceneProblems(board())).toEqual([]);

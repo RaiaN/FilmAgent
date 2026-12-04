@@ -35,7 +35,7 @@ describe('the film style', () => {
     expect(withFilmStyle(s, 'An anime girl walks.')).toBe('An anime girl walks.');
     expect(withFilmStyle(emptyStudio(), 'She walks.')).toBe('She walks.');
   });
-  test('a film saved before it existed opens on the script', () => {
+  test('a film saved without a style loads with none, and a saved style is kept', () => {
     const { style: _gone, ...old } = emptyStudio();
     expect(loadStudio(old).style).toBe('');
     expect(loadStudio({ ...old, style: 'Anime' }).style).toBe('Anime');

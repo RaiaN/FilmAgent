@@ -39,7 +39,7 @@ describe('merging', () => {
     const merged = mergeStudio({ ...emptyStudio(), script: 'old', style: 'old' }, { ...emptyStudio(), script: 'new', style: 'clay' });
     expect(merged).toMatchObject({ script: 'new', style: 'clay' });
   });
-  test('the newer label wins, whichever side has it', () => {
+  test('a label set on the server stands over an unlabelled copy in the tab', () => {
     const { s, ref } = filmWithShot();
     const server = addVersion(s, ref, take('a', { label: 'hero', tags: ['scene 2'], labelAt: 5 }));
     const local = addVersion(s, ref, take('a', { label: '', tags: [] }));

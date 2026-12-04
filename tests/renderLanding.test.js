@@ -79,7 +79,7 @@ describe('a finished render lands once', () => {
     expect(s.take('T1').status).toBe('review');
     expect(s.seen.status.sort()).toEqual(['task-1', 'task-1', 'task-2']);
   });
-  test('wait answers with the take it landed, reading the film once and saving once', async () => {
+  test('wait answers with the take it landed, asking its status once and saving once', async () => {
     const s = server({ takes: ['task-1'], status: done });
     const out = await s.tools().call('wait', { project: PROJECT, names: ['T1'] });
     expect(out.results).toHaveLength(1);

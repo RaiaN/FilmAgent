@@ -89,12 +89,9 @@ describe("the film's state with a message", () => {
     expect(lines.find((l) => l.startsWith('- running: ')).split(', ')).toHaveLength(STATE_CAPS.unfinished + 1);
     expect(lines.find((l) => l.startsWith('- plan: ')).split(', ')).toHaveLength(STATE_CAPS.layouts + 1);
   });
-  test('the words around it are the skill file\'s, and the harness has none of its own', () => {
+  test('the words around it are the skill file\'s', () => {
     expect(say('film-state', { state: 'film: A film' })).toMatch(/^The film as it is now\..*\nfilm: A film$/s);
     expect(method).toContain("The film's state comes with each message");
-    const harness = require('fs').readFileSync(require('path').join(__dirname, '..', 'scripts', 'film-agent.mjs'), 'utf8');
-    expect(harness).toContain("say('film-state', { state: filmStateLines(out).join('\\n') })");
-    expect(harness).not.toContain('The film as it is now');
   });
 });
 

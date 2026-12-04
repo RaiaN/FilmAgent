@@ -135,7 +135,7 @@ describe('a call reads its film once', () => {
     expect(await s.tools.call('read_result', { project: PROJECT, name: 'R1' })).toMatchObject({ name: 'R1' });
     expect(s.seen.loads).toBe(1);
   });
-  test('a read after the call changed the film is a new one', async () => {
+  test('a call that changes the film reads it once more, for its save', async () => {
     const s = server({ pictures: 1 });
     const out = await s.tools.call('label', { project: PROJECT, names: ['R1'], label: 'kept' });
     expect(out.results[0].label).toBe('kept');

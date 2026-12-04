@@ -122,7 +122,8 @@ describe('failed work stays out of sight', () => {
     const s = inWork();
     const sc = s.scenes[0];
     const view = await mount(<Viewer s={s} set={noop} toast={noop} view={{ ref: { at: 'take', sceneId: sc.id, shotId: sc.shots[0].id }, vid: 't1' }} setView={noop} onPick={noop} onNote={noop} onFinal={noop} onReject={noop} onRework={noop} canvas={null} waiting={[]} onNextNew={noop} />);
-    expect(view).not.toMatch(/>failed</);
+    expect(view).not.toContain('title="refused"');
+    expect((view.match(/aria-pressed/g) || []).length).toBe(3);
     expect(view).toMatch(/Final again · 1080p|Final · 1080p/);
     expect(view).toMatch(/· 4K/);
   });

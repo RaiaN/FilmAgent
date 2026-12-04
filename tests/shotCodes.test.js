@@ -339,6 +339,11 @@ describe('the take a shot uses', () => {
     const server = { ...base, unplaced: { ...base.unplaced, versions: [{ ...base.unplaced.versions[0], status: 'picked', pickAt: 9, shot: '030', shotAt: 9 }, { ...base.unplaced.versions[1], status: 'kept', pickAt: 9 }] } };
     const merged = mergeStudio(server, base);
     expect(merged.unplaced.versions.map((v) => [v.name, v.status, v.shot])).toEqual([['T1', 'picked', '030'], ['T2', 'kept', '010']]);
+    // two copies equally far along: the shot set later stands, whichever side holds it
+    const tab = { ...emptyStudio(), unplaced: { versions: [take('v3', 'T3', 3, { shot: '010', shotAt: 3 })], picked: null } };
+    const moved = { ...emptyStudio(), unplaced: { versions: [take('v3', 'T3', 3, { shot: '040', shotAt: 7 })], picked: null } };
+    expect(mergeStudio(moved, tab).unplaced.versions[0].shot).toBe('040');
+    expect(mergeStudio(tab, moved).unplaced.versions[0].shot).toBe('040');
   });
 });
 

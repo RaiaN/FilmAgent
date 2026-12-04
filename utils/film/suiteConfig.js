@@ -2,6 +2,9 @@
 // every agent behaves: which models they call, their default parameters, runtime
 // timings. Their prompts live in the skills folder, one file per tool.
 
+// The image size every picture agent starts from.
+const DEFAULT_IMAGE_SIZE = '2K';
+
 export const ROOT_CONFIG = {
   // NO BUILT-IN MODEL IDS. Every slot is configured via .env (MODELARK_MODEL_*, see
   // .env.example) or the request ERRORS with the exact variable to set — endpoint ids
@@ -23,8 +26,8 @@ export const ROOT_CONFIG = {
     reasonerDeepseek: null, // DeepSeek V4.1 Flash reasoner     (MODELARK_MODEL_REASONER_DEEPSEEK)
   },
   runtime: {
-    defaultImageSize: '2K',
-    reasoningEffort: 'high', // Deep-reasoning EFFORT for every planner call — one of
+    defaultImageSize: DEFAULT_IMAGE_SIZE,
+    reasoningEffort: 'low',  // Reasoning EFFORT for every planner call — one of
                              // REASONING_EFFORTS, set in Project settings. Sent as
                              // reasoning.effort, only to slots whose `effort` is true.
     // WHICH LLM every planner calls. One switch, because every agent asks for the
@@ -34,15 +37,12 @@ export const ROOT_CONFIG = {
   },
   // Per-agent default parameters (the headless equivalent of the UI's defaultSettings).
   defaults: {
-    inspiration: { count: 6, size: '2K' },
-    characterVariations: { count: 4, size: '2K', direction: '' },
-    locationVariations: { count: 4, size: '2K', direction: '' },
-    animate: {
-      camera: 'slow push-in', lens: 'auto', focalLength: '35mm', aperture: 'f/2.8',
-      // Quality bar: 10s @ 1080p per shot (was 5s @ 720p) — long enough to trim,
-      // sharp enough to ship.
-      duration: 10, resolution: '1080p', ratio: 'adaptive', generateAudio: true,
-    },
+    inspiration: { count: 6, size: DEFAULT_IMAGE_SIZE },
+    characterVariations: { count: 4, size: DEFAULT_IMAGE_SIZE, direction: '' },
+    locationVariations: { count: 4, size: DEFAULT_IMAGE_SIZE, direction: '' },
+    // A shot is 10 s at 1080p: long enough to trim, sharp enough to ship. No camera or lens:
+    // those are the director's, and one not given is not sent.
+    animate: { duration: 10, resolution: '1080p', ratio: 'adaptive', generateAudio: true },
   },
 };
 
@@ -158,7 +158,7 @@ export const REASONER_OPTIONS = [
 // The deep-reasoning effort levels offered for planner calls (the API also takes
 // none/minimal/xhigh). 'minimal' turns reasoning OFF; only the AI Analysis tab offers it.
 // FilmAgent's session runs on this planner, at this effort, when the film has picked none in Project
-// settings. Its steps are routine (choose a tool, read a result, report); the tools think harder.
+// settings. The tools' planner calls run at runtime.reasoningEffort.
 export const AGENT_PLANNER = 'reasonerDeepseek';
 export const AGENT_EFFORT = 'medium';
 export const REASONING_EFFORTS = ['low', 'medium', 'high', 'max'];

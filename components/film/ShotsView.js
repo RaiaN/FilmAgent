@@ -14,7 +14,7 @@ export const shotsOf = (studio) => (studio?.scenes || []).flatMap((sc, i, all) =
   const blocked = sc.shots.find((sh) => sh.sheet?.beats?.length);
   return sc.shots.map((sh, k) => ({
     id: sh.id,
-    label: [title, sc.shots.length > 1 && (sh.title || String.fromCharCode(65 + (k % 26)))].filter(Boolean).join(' · '),
+    label: [title, sc.shots.length > 1 && (sh.title || String(k + 1))].filter(Boolean).join(' · '),
     lay: sh !== blocked ? '' : !sc.title ? `Lay out shot ${i + 1}` : twin ? `Lay out shot ${i + 1}, “${title}”` : `Lay out the shot “${title}”`,
     shot: sh,
   }));

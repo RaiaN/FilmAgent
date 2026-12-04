@@ -109,7 +109,7 @@ const Organise = ({ r, onLabel, allTags }) => {
       {adding
         ? (
           <span style={{ width: 150 }}>
-            <Input aria-label="Add a tag" size="small" autoFocus value={tag} onChange={setTag} onBlur={addTag} onPressEnter={addTag} placeholder="night" list="film-tags" />
+            <Input aria-label="Add a tag" size="small" autoFocus value={tag} onChange={setTag} onBlur={addTag} onPressEnter={addTag} placeholder="Tag" list="film-tags" />
             <datalist id="film-tags">{allTags.map((t) => <option key={t} value={t} />)}</datalist>
           </span>
         )

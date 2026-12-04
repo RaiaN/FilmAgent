@@ -4,6 +4,9 @@
 // FILMAGENT AS A PI EXTENSION: tools and commands reach Pi through its own registration calls, and a
 // workbench is a request that waits for its answer.
 import { FILM_COMMANDS, createWorkbenches, filmAgentExtension, resultToEdit } from '../scripts/film-agent-extension.mjs';
+import { agentSkill } from '../utils/film/agentRules.mjs';
+
+const { say } = agentSkill(require('fs').readFileSync(require('path').join(__dirname, '..', 'skills', 'agent', 'film-agent', 'SKILL.md'), 'utf8'));
 
 const fakePi = () => {
   const tools = [];
@@ -13,7 +16,7 @@ const fakePi = () => {
 const setup = (openEdit = async () => ({ cancelled: true }), execute = async () => []) => {
   const pi = fakePi();
   const onError = jest.fn();
-  filmAgentExtension({ tools: [{ name: 'look', description: 'See it', parameters: { type: 'object', properties: {} } }], execute, openEdit, onError })(pi);
+  filmAgentExtension({ tools: [{ name: 'look', description: 'See it', parameters: { type: 'object', properties: {} } }], execute, openEdit, onError, say })(pi);
   return { pi, onError };
 };
 
@@ -48,7 +51,7 @@ describe('the extension', () => {
     const mark = (name) => jest.fn(async () => { order.push(name); });
     const cancelWork = mark('cancel');
     const onReset = mark('reset');
-    filmAgentExtension({ tools: [], execute: async () => [], openEdit: async () => ({}), onError: () => {}, cancelWork, onReset })(pi);
+    filmAgentExtension({ tools: [], execute: async () => [], openEdit: async () => ({}), onError: () => {}, say, cancelWork, onReset })(pi);
     await pi.commands.reset.handler('', { abort: mark('abort'), waitForIdle: mark('idle'), newSession: mark('new') });
     expect(order).toEqual(['cancel', 'abort', 'idle', 'new', 'reset']);
   });
@@ -60,7 +63,7 @@ describe('the extension', () => {
   test('the agent opens FilmJam, and nothing waits on it', async () => {
     const pi = fakePi();
     const openScene = jest.fn();
-    filmAgentExtension({ tools: [], execute: async () => [], openEdit: async () => ({}), onError: () => {}, openScene })(pi);
+    filmAgentExtension({ tools: [], execute: async () => [], openEdit: async () => ({}), onError: () => {}, say, openScene })(pi);
     const out = await pi.tools.find((t) => t.name === 'open_scene').execute('id', {});
     expect(openScene).toHaveBeenCalledTimes(1);
     expect(out.content[0].text).toMatch(/Render previz/);

@@ -28,28 +28,28 @@ export const parseJson = (text) => {
 // `roles` = the recipe's role vocabulary; `requiredRoles` = what it must have.
 export const classifyAssets = async ({ images = [], idea = '', roles = [], requiredRoles = [], config } = {}, ctx) => {
   if (!images.length) return { assets: [], gaps: (requiredRoles || []).slice() };
-  const { content } = await ctx.client.reason({
-    prompt: await promptStep('reference-roles', 'classify-user', { idea: idea || '(none given)', roles: roles.join(', '), count: images.length }),
-    systemPrompt: await promptStep('reference-roles', 'classify', { roles: roles.join(', ') }),
-    images,
-    modelId: getModel('reasoner', config), reasoningEffort: effort(config),
-  });
-  const parsed = parseJson(content);
-  const arr = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.assets) ? parsed.assets : []);
-  const allow = (r) => (roles.length ? roles.includes(r) : true);
-  // One classification per input image, matched by index (tolerant: fall back to
-  // positional, then to 'prop' so an unclassifiable asset is still usable as a ref).
-  const assets = images.map((_, i) => {
-    const m = arr.find((a) => Number(a?.index) === i) || arr[i] || {};
-    const role = allow(m?.role) ? m.role : (roles[0] || 'prop');
-    return {
-      index: i,
-      role,
-      name: String(m?.name || role).slice(0, 60),
-      confidence: typeof m?.confidence === 'number' ? Math.max(0, Math.min(1, m.confidence)) : null,
-    };
-  });
-  const present = new Set(assets.map((a) => a.role));
+  const prompt = await promptStep('reference-roles', 'classify-user', { idea: idea || await promptStep('reference-roles', 'no-idea'), roles: roles.join(', '), count: images.length });
+  const systemPrompt = await promptStep('reference-roles', 'classify', { roles: roles.join(', ') });
+  // One classification per input image, by its index. An image with no entry, a role outside the
+  // vocabulary or no name is a problem to correct: nothing is given a role the model did not give it.
+  const ask = async (extra) => {
+    const { content } = await ctx.client.reason({ prompt: prompt + extra, systemPrompt, images, modelId: getModel('reasoner', config), reasoningEffort: effort(config) });
+    const parsed = parseJson(content);
+    const arr = Array.isArray(parsed) ? parsed : [];
+    const problems = [];
+    const assets = images.map((_, i) => {
+      const m = arr.find((a) => Number(a?.index) === i);
+      if (!m) { problems.push(`image ${i} has no entry`); return null; }
+      if (!roles.includes(m.role)) problems.push(`image ${i}: the role ${JSON.stringify(m.role ?? null)} is not one of ${roles.join(', ')}`);
+      if (!String(m.name || '').trim()) problems.push(`image ${i} has no name`);
+      return { index: i, role: m.role, name: String(m.name || '').slice(0, 60), confidence: typeof m.confidence === 'number' ? Math.max(0, Math.min(1, m.confidence)) : null };
+    });
+    return { assets, problems };
+  };
+  let out = await ask('');
+  if (out.problems.length) out = await ask(`\n\n${await promptStep('reference-roles', 'fix', { problems: out.problems.map((p) => `- ${p}`).join('\n') })}`);
+  if (out.problems.length) throw new Error(`The pictures could not be sorted into roles: ${out.problems.join('; ')}.`);
+  const present = new Set(out.assets.map((a) => a.role));
   const gaps = (requiredRoles || []).filter((r) => !present.has(r));
-  return { assets, gaps };
+  return { assets: out.assets, gaps };
 };

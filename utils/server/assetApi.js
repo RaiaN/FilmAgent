@@ -1,5 +1,8 @@
 import crypto from 'crypto';
 
+// The Assets API project every asset of this app is kept in.
+export const ASSET_PROJECT_NAME = 'default';
+
 const sha256Hex = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const hmac = (key, value, encoding) => crypto.createHmac('sha256', key).update(value).digest(encoding);
 

@@ -41,3 +41,40 @@ describe('the film style', () => {
     expect(loadStudio({ ...old, style: 'Anime' }).style).toBe('Anime');
   });
 });
+
+// NOTHING STANDS IN for what is missing: a reference that is gone is named, never reworded.
+describe('a reference that is gone, and values no one gave', () => {
+  const { namedText, modelText, goneRefs, newElement, modelOfShot, DEFAULT_SHOT_SECONDS, newShot } = require('../utils/film/studio/model');
+  const { barForShot, requestOf, emptyBar } = require('../utils/film/studio/bar');
+  const { defaultVideoModelKey } = require('../utils/film/suiteConfig');
+  const { emptyProject } = require('../utils/film/projectShape');
+  const { bibleEntry } = require('../utils/film/timelineModel');
+  const { shotsOf } = require('../components/film/ShotsView');
+  const el = { ...newElement({ kind: 'character', name: 'A' }), id: 'el-here' };
+  const s = { ...emptyStudio(), elements: [el] };
+  const text = '{{el:el-here}} waits for {{el:el-gone}}.';
+  test('reading shows the token as written; text for a model stops, naming it', () => {
+    expect(namedText(s, text)).toBe('A waits for {{el:el-gone}}.');
+    expect(goneRefs(s, text)).toEqual(['{{el:el-gone}}']);
+    expect(() => modelText(s, text, {})).toThrow(/\{\{el:el-gone\}\}, which is no longer in Cast & World/);
+    expect(modelText(s, '{{el:el-here}} waits.', { 'el-here': 2 })).toBe('[Image 2] waits.');
+  });
+  test('the bar shows the token, and Generate refuses it by name', () => {
+    const bar = barForShot(s, 'sc', { id: 'sh', motion: text, elementIds: ['el-here'] });
+    expect(bar.text).toBe('A waits for {{el:el-gone}}.');
+    expect(() => requestOf(s, bar)).toThrow(/\{\{el:el-gone\}\}/);
+    expect(requestOf(s, { ...bar, text: 'A waits.' }).tool).toBe('generate_video');
+  });
+  test("the film's video model and the shot length come from one place each", () => {
+    expect(emptyStudio().videoModel).toBe(defaultVideoModelKey());
+    expect(modelOfShot({}, null)).toBe(defaultVideoModelKey());
+    expect(emptyBar(s).seconds).toBe(DEFAULT_SHOT_SECONDS);
+    expect(newShot({}).seconds).toBe(DEFAULT_SHOT_SECONDS);
+  });
+  test('a new project has no title, a bible entry needs its role, and untitled shots are numbered', () => {
+    expect(emptyProject({ id: 'p' }).title).toBe('');
+    expect(() => bibleEntry({ name: 'x' })).toThrow(/needs a role/);
+    const many = Array.from({ length: 27 }, (_, k) => ({ id: `s${k}`, title: '' }));
+    expect(shotsOf({ scenes: [{ title: 'T', shots: many }] }).map((x) => x.label).slice(-2)).toEqual(['T · 26', 'T · 27']);
+  });
+});

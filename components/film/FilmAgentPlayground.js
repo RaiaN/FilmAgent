@@ -33,7 +33,7 @@ const VIEWS = [['preview', 'Generations'], ['script', 'Script'], ['scene', 'Film
 const Head = ({ project }) => {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const title = String(project?.title || '').replace(/^Project\s+/, '').replace(/^"|"$/g, '');
+  const title = String(project?.title || '');
   const commit = () => {
     setEditing(false);
     const next = draft.trim();
@@ -152,7 +152,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
 
   const say = async (text, attachments) => {
     setBusy(true);
-    await postJson('/api/film/session', { action: 'say', project: id, name: project?.title || 'Untitled film', text, attachments });
+    await postJson('/api/film/session', { action: 'say', project: id, name: project?.title || '', text, attachments });
     nudge.current();
   };
   // a control on the right side that asks in the chat brings the chat back into sight
@@ -242,7 +242,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
   const running = results.filter((r) => r.status === 'running');
   // A new film exists from its first sentence or its script, whichever comes first.
   const saveScript = async (script) => {
-    await tool('ensure_project', { project: id, name: project?.title || 'Untitled film' });
+    await tool('ensure_project', { project: id, name: project?.title || '' });
     await tool('set_script', { project: id, script });
     await refresh();
   };

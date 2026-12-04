@@ -1,3 +1,4 @@
+import { promptStep } from './skills';
 
 // ---- bible roles (the Short Film's cast & world) ---------------------------------
 // The bible IS the board: a tagged image node carries data.bibleRole. These are the
@@ -13,44 +14,41 @@ export const BIBLE_ROLE_META = {
   frame: { label: 'Frame', kind: 'image', hint: 'a still frame — e.g. a key frame the Deconstruct agent pulls from a take; reuse it as a visual reference' },
 };
 
-// ---- Seedance 2.0 prompt grammar (the CUT card's composed output) ----------------
-
 // ---- the camera library (the Shot agent's vocabulary) — 19 DISTINCT setups --------
-// Radically curated (was ~50 near-synonym combos): every entry earns its place by
-// doing a DIFFERENT job on screen; near-duplicates and taste-in-disguise are gone.
-// Framing / Angle / Composition entries are STILL-legible (no move — the video model
-// or the action text decides movement unless a Movement entry is picked); Movement
-// entries are VIDEO-only and never offered on still surfaces. `cinematography` is a
-// minimal lens/DOF line — the LOOK (light, grade, grain) belongs to the style
-// sentence and the card's ＋cinematography fields, never baked in here.
+// Every entry does a DIFFERENT job on screen. Framing / Angle / Composition entries are
+// STILL-legible (no move — the video model or the action text decides movement unless a
+// Movement entry is picked); Movement entries are VIDEO-only and never offered on still
+// surfaces. `cinematography` is a minimal lens/DOF line — the LOOK (light, grade, grain)
+// belongs to the style sentence, never baked in here. What each setup is FOR is prompt
+// text: the storyboard skill's `camera-library` step, one line per id.
 export const SHOT_TEMPLATES = [
-  { id: 'wide-establisher', name: 'Wide Establisher', category: 'Framing', framing: 'wide shot', angle: '', move: '', cinematography: '24mm, deep focus', desc: 'Geography and scale — where everything and everyone is.' },
-  { id: 'full-shot', name: 'Full Shot', category: 'Framing', framing: 'full shot, head to toe', angle: '', move: '', cinematography: '35mm, deep focus', desc: 'The whole body — blocking, physicality, action legible.' },
-  { id: 'medium-shot', name: 'Medium Shot', category: 'Framing', framing: 'medium shot, waist up', angle: '', move: '', cinematography: '40mm, moderate DOF', desc: 'The workhorse — behavior and body language together.' },
-  { id: 'close-up', name: 'Close-Up', category: 'Framing', framing: 'close-up on the face', angle: '', move: '', cinematography: '85mm, shallow DOF', desc: 'The face is the scene — emotion, reaction, decision.' },
-  { id: 'extreme-close-up', name: 'Extreme Close-Up / Insert', category: 'Framing', framing: 'extreme close-up', angle: '', move: '', cinematography: '100mm macro, razor-shallow DOF', desc: 'One detail fills the frame — an eye, a hand, an object that matters.' },
-  { id: 'two-shot', name: 'Two-Shot', category: 'Framing', framing: 'two-shot, both subjects in frame', angle: '', move: '', cinematography: '40mm, moderate DOF', desc: 'Two subjects share the frame — relationship, negotiation.' },
-  { id: 'low-angle', name: 'Low Angle', category: 'Angle', framing: '', angle: 'low angle, looking up', move: '', cinematography: '28mm', desc: 'Power, threat, monumentality — the subject looms.' },
-  { id: 'high-angle', name: 'High Angle', category: 'Angle', framing: '', angle: 'high angle, looking down', move: '', cinematography: '35mm', desc: 'Vulnerability, overview — the subject diminished or surveyed.' },
-  { id: 'top-down', name: 'Top-Down / Overhead', category: 'Angle', framing: '', angle: 'top-down overhead', move: '', cinematography: '24mm, deep focus', desc: 'The god view — patterns, layouts, fate.' },
-  { id: 'dutch-tilt', name: 'Dutch Tilt', category: 'Angle', framing: '', angle: 'canted dutch angle', move: '', cinematography: '32mm', desc: 'The world off its axis — unease, instability.' },
-  { id: 'over-the-shoulder', name: 'Over-the-Shoulder', category: 'Composition', framing: 'over-the-shoulder shot', angle: '', move: '', cinematography: '85mm, shallow DOF on the far face', desc: 'Past one shoulder onto the other face — dialogue, confrontation.' },
-  { id: 'pov-subjective', name: 'POV / Subjective', category: 'Composition', framing: 'first-person POV shot', angle: '', move: '', cinematography: '28mm, moderate DOF', desc: 'We see what the character sees.' },
-  { id: 'static-lockoff', name: 'Static Lock-Off', category: 'Movement', framing: '', angle: '', move: 'static lock-off', cinematography: 'locked static camera', desc: 'The camera holds and witnesses — tension, deadpan, action plays IN the frame.' },
-  { id: 'push-in', name: 'Push-In', category: 'Movement', framing: '', angle: '', move: 'push-in toward the subject', cinematography: 'push-in', desc: 'The frame commits — mounting intensity, realization.' },
-  { id: 'pull-back', name: 'Pull-Back', category: 'Movement', framing: '', angle: '', move: 'pull-back away from the subject', cinematography: 'pull-back', desc: 'The frame lets go — reveal, isolation, aftermath.' },
-  { id: 'tracking-follow', name: 'Tracking Follow', category: 'Movement', framing: '', angle: '', move: 'tracking follow with the subject', cinematography: 'tracking follow', desc: 'Travel WITH the subject — journey, pursuit, momentum.' },
-  { id: 'orbit', name: 'Orbit / Arc', category: 'Movement', framing: '', angle: '', move: 'orbit around the subject', cinematography: 'orbital arc', desc: 'The world wheels around a fixed center — significance, disorientation.' },
-  { id: 'crane', name: 'Crane', category: 'Movement', framing: '', angle: '', move: 'crane rise (or descend)', cinematography: 'crane move', desc: 'Vertical travel — scale reveals, departures, arrivals.' },
-  { id: 'whip-pan', name: 'Whip Pan', category: 'Movement', framing: '', angle: '', move: 'whip pan', cinematography: 'whip pan', desc: 'A violent redirect of attention — energy, surprise, comic snap.' },
+  { id: 'wide-establisher', name: 'Wide Establisher', category: 'Framing', framing: 'wide shot', angle: '', move: '', cinematography: '24mm, deep focus' },
+  { id: 'full-shot', name: 'Full Shot', category: 'Framing', framing: 'full shot, head to toe', angle: '', move: '', cinematography: '35mm, deep focus' },
+  { id: 'medium-shot', name: 'Medium Shot', category: 'Framing', framing: 'medium shot, waist up', angle: '', move: '', cinematography: '40mm, moderate DOF' },
+  { id: 'close-up', name: 'Close-Up', category: 'Framing', framing: 'close-up on the face', angle: '', move: '', cinematography: '85mm, shallow DOF' },
+  { id: 'extreme-close-up', name: 'Extreme Close-Up / Insert', category: 'Framing', framing: 'extreme close-up', angle: '', move: '', cinematography: '100mm macro, razor-shallow DOF' },
+  { id: 'two-shot', name: 'Two-Shot', category: 'Framing', framing: 'two-shot, both subjects in frame', angle: '', move: '', cinematography: '40mm, moderate DOF' },
+  { id: 'low-angle', name: 'Low Angle', category: 'Angle', framing: '', angle: 'low angle, looking up', move: '', cinematography: '28mm' },
+  { id: 'high-angle', name: 'High Angle', category: 'Angle', framing: '', angle: 'high angle, looking down', move: '', cinematography: '35mm' },
+  { id: 'top-down', name: 'Top-Down / Overhead', category: 'Angle', framing: '', angle: 'top-down overhead', move: '', cinematography: '24mm, deep focus' },
+  { id: 'dutch-tilt', name: 'Dutch Tilt', category: 'Angle', framing: '', angle: 'canted dutch angle', move: '', cinematography: '32mm' },
+  { id: 'over-the-shoulder', name: 'Over-the-Shoulder', category: 'Composition', framing: 'over-the-shoulder shot', angle: '', move: '', cinematography: '85mm, shallow DOF on the far face' },
+  { id: 'pov-subjective', name: 'POV / Subjective', category: 'Composition', framing: 'first-person POV shot', angle: '', move: '', cinematography: '28mm, moderate DOF' },
+  { id: 'static-lockoff', name: 'Static Lock-Off', category: 'Movement', framing: '', angle: '', move: 'static lock-off', cinematography: 'locked static camera' },
+  { id: 'push-in', name: 'Push-In', category: 'Movement', framing: '', angle: '', move: 'push-in toward the subject', cinematography: 'push-in' },
+  { id: 'pull-back', name: 'Pull-Back', category: 'Movement', framing: '', angle: '', move: 'pull-back away from the subject', cinematography: 'pull-back' },
+  { id: 'tracking-follow', name: 'Tracking Follow', category: 'Movement', framing: '', angle: '', move: 'tracking follow with the subject', cinematography: 'tracking follow' },
+  { id: 'orbit', name: 'Orbit / Arc', category: 'Movement', framing: '', angle: '', move: 'orbit around the subject', cinematography: 'orbital arc' },
+  { id: 'crane', name: 'Crane', category: 'Movement', framing: '', angle: '', move: 'crane rise (or descend)', cinematography: 'crane move' },
+  { id: 'whip-pan', name: 'Whip Pan', category: 'Movement', framing: '', angle: '', move: 'whip pan', cinematography: 'whip pan' },
 ];
 
 export const SHOT_TEMPLATE_CATEGORIES = ['Framing', 'Angle', 'Composition', 'Movement'];
 export const SHOT_TEMPLATE_BY_ID = SHOT_TEMPLATES.reduce((m, t) => { m[t.id] = t; return m; }, {});
 // Grouped for the SHOT card's CINEMATOGRAPHY dropdown (Select.OptGroup per category).
 export const SHOT_TEMPLATES_BY_CATEGORY = SHOT_TEMPLATE_CATEGORIES.map((category) => ({ category, templates: SHOT_TEMPLATES.filter((t) => t.category === category) }));
-// The catalog the Shot agent reads to choose: `id — name (category): desc`, one per line.
-export const shotTemplateCatalog = () => SHOT_TEMPLATES.map((t) => `${t.id} — ${t.name} (${t.category}): ${t.desc}`).join('\n');
+// The catalog the Shot agent reads to choose: `id — name (category): what it does`, one per line.
+export const shotTemplateCatalog = () => promptStep('storyboard', 'camera-library');
 // The cinematography line for a chosen template id — empty when the id is unknown
 // (the LOOK line simply doesn't ride; no fallback taste is ever injected).
 export const shotTemplateCinematography = (id) => (SHOT_TEMPLATE_BY_ID[id] && SHOT_TEMPLATE_BY_ID[id].cinematography) || '';
@@ -71,49 +69,62 @@ export const shotReferences = (data = {}, bibleEntries = []) => {
 };
 
 
-// The KEYFRAME prompt (Seedream 5.0, one still per shot). The reference-aware shot division writes
-// the figure-addressed BODY (subject via [Image N] + what to keep from each, secondary subjects,
-// environment, lighting/mood); here we WRAP it with line 1 (framing · angle · lens · style, from the
-// shot template) and the finish line (DOF · grain · resolution + global rules). The shot's reference
-// plates attach in [Image 1..N] order, so "[Image N]" in the body maps to the Nth attached image.
-export const composeKeyframePrompt = ({ body = '', shotTemplate = '', style = '', expression = '', ethnicity = '' } = {}) => {
-  const t = SHOT_TEMPLATE_BY_ID[shotTemplate] || {};
-  const cine = String(t.cinematography || '').split(',').map((s) => s.trim());
-  const lens = cine[0] || '';
-  const dof = cine[1] || 'balanced depth of field';
-  const framing = t.framing || 'medium shot';
-  const angle = t.angle || 'eye-level';
-  const sty = String(style || '').trim();
-  const styled = !!sty && sty.toLowerCase() !== 'auto';
-  const styleClause = styled ? `, ${sty} aesthetic` : '';
-  const line1 = `Cinematic ${framing}, ${angle}${lens ? `, ${lens} lens` : ''}${styleClause}.`;
-  const exp = String(expression || '').trim();
-  const eth = String(ethnicity || '').trim();
-  const overrides = [
-    exp ? `Facial expression: ${exp}.` : '',
-    eth && eth.toLowerCase() !== 'unspecified' ? `The people are ${eth}.` : '',
-  ].filter(Boolean).join(' ');
-  // The MEDIUM belongs to the STYLE, never to this wrapper: a supplied style (a clay
-  // blockout, a sketch, an illustrated look) must not be overridden by a hardcoded
-  // photoreal claim. With no style stated, the photoreal default still rides.
-  const line6 = `${dof}, ${styled ? '' : 'fine film grain, photo-realistic, '}high resolution. Characters never look at the camera; no on-image text, captions or watermarks.`;
-  return [line1, [String(body || '').trim(), overrides].filter(Boolean).join(' '), line6].filter(Boolean).join('\n');
+// Someone's own words inside a step: they go in after the step is filled, so nothing in them is
+// read as a placeholder or respaced. Words that are empty leave their slot empty.
+const stepWith = async (step, vars, words) => {
+  const keys = Object.keys(words).filter((k) => String(words[k]));
+  const mark = (k) => `@@${k.toUpperCase()}@@`;
+  const text = await promptStep('storyboard', step, { ...vars, ...Object.fromEntries(Object.keys(words).map((k) => [k, keys.includes(k) ? mark(k) : ''])) });
+  return keys.reduce((t, k) => t.split(mark(k)).join(String(words[k])), text);
 };
 
-// The SINGLE-IMAGE storyboard SHEET (Storyboard "Single image" mode): ONE Seedream image of the
-// whole board — a grid of numbered panels, one per shot, in a cohesive look. Composed from the same
-// division `shots` (their beats + [Image N]-addressed bodies, condensed); the reference pool attaches
-// in [Image 1..N] order so a body's [Image N] maps to the Nth attached image and the cast stays
-// consistent across panels. Small panel numbers only — Seedream's text is unreliable, so no captions.
-export const composeStoryboardSheetPrompt = ({ shots = [], style = '', title = '' } = {}) => {
+// The KEYFRAME prompt (one still per shot). The reference-aware shot division writes the
+// figure-addressed BODY (subject via [Image N] + what to keep from each, secondary subjects,
+// environment, lighting/mood); here it is WRAPPED with the camera line (the shot template's
+// framing · angle · lens, and the style) and the finish line. Only what the caller gave rides:
+// no template means no framing, angle, lens or depth of field, and no style means no look.
+// The shot's reference plates attach in [Image 1..N] order, so "[Image N]" in the body maps to
+// the Nth attached image.
+export const composeKeyframePrompt = async ({ body = '', shotTemplate = '', style = '', expression = '', ethnicity = '' } = {}) => {
+  const t = SHOT_TEMPLATE_BY_ID[shotTemplate] || {};
+  const [lens, dof] = String(t.cinematography || '').split(',').map((x) => x.trim());
+  const sty = String(style || '').trim();
+  const exp = String(expression || '').trim();
+  const eth = String(ethnicity || '').trim();
+  const camera = [
+    t.framing,
+    t.angle,
+    lens ? await promptStep('storyboard', 'keyframe-lens', { lens }) : '',
+    sty ? await stepWith('keyframe-style', {}, { style: sty }) : '',
+  ].filter(Boolean).join(', ');
+  const overrides = [
+    exp ? await stepWith('keyframe-expression', {}, { expression: exp }) : '',
+    eth ? await stepWith('keyframe-ethnicity', {}, { ethnicity: eth }) : '',
+  ].filter(Boolean).join(' ');
+  return [
+    camera ? await stepWith('keyframe-camera', {}, { camera }) : '',
+    [String(body || '').trim(), overrides].filter(Boolean).join(' '),
+    [dof, await promptStep('storyboard', 'keyframe-finish')].filter(Boolean).join(', '),
+  ].filter(Boolean).join('\n');
+};
+
+// The SINGLE-IMAGE storyboard SHEET: ONE image of the whole board — a grid of numbered panels,
+// one per shot, in a cohesive look. Composed from the division `shots` (their beats and whole
+// [Image N]-addressed bodies); the reference pool attaches in [Image 1..N] order so a body's
+// [Image N] maps to the Nth attached image and the cast stays consistent across panels. The
+// title rides only when the film has one.
+export const composeStoryboardSheetPrompt = async ({ shots = [], style = '', title = '' } = {}) => {
   const n = Math.max(1, shots.length);
   const cols = Math.min(n, 4);
   const rows = Math.max(1, Math.ceil(n / cols));
-  const panels = shots.map((s, i) => `Panel ${i + 1}${s.beat ? ` — ${String(s.beat).trim()}` : ''}: ${String(s.body || '').replace(/\s+/g, ' ').trim().slice(0, 220)}`).join(' ');
+  const panels = (await Promise.all(shots.map((s, i) => stepWith('sheet-panel', { n: String(i + 1) }, { beat: String(s.beat || '').trim() ? ` — ${String(s.beat).trim()}` : '', body: String(s.body || '').replace(/\s+/g, ' ').trim() })))).join(' ');
   const sty = String(style || '').trim();
-  const styleClause = sty && sty.toLowerCase() !== 'auto' ? `${sty} aesthetic, ` : '';
-  const titleClause = String(title || '').trim() ? `titled "${String(title).trim().slice(0, 50)}", ` : '';
-  return `A single cinematic STORYBOARD SHEET ${titleClause}laid out as a clean ${rows}×${cols} grid of ${n} numbered panels (left-to-right, top-to-bottom), each a distinct cinematic film still. ${panels} ${styleClause}One cohesive colour grade, lighting and world across ALL panels; keep every recurring character, prop and place consistent using the reference images. A small panel number in the top-left corner of each panel; otherwise no on-image text, captions or watermarks. Characters never look at the camera.`;
+  const name = String(title || '').trim();
+  return stepWith('sheet-image', { rows: String(rows), cols: String(cols), count: String(n) }, {
+    title: name ? await stepWith('sheet-title', {}, { title: name }) : '',
+    panels,
+    style: sty ? `${await stepWith('keyframe-style', {}, { style: sty })},` : '',
+  });
 };
 
 // ---- the Short Film recipe ---------------------------------------------------------

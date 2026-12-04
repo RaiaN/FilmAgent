@@ -12,6 +12,10 @@
 // rejected, or failed. Nothing enters the film until the director picks it; a note makes the
 // next version (parent + note).
 // Pure functions only — the React shell owns state, the runners own the calls.
+import { DRAFT_MODE, defaultVideoModelKey } from '../suiteConfig';
+
+// A new shot's length, in seconds, until the director or the shot list says otherwise.
+export const DEFAULT_SHOT_SECONDS = 8;
 
 export const uid = (p = '') => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 
@@ -22,7 +26,7 @@ export const emptyStudio = () => ({
   v: 1,
   script: '',
   // The film's video model; a shot may name its own.
-  videoModel: 'seedance25',
+  videoModel: defaultVideoModelKey(),
   // The film's look, in the director's words; empty: the crew reads it from the script.
   style: '',
   // The 1st AD's shot list as picked (people, places, scenes and their shots); it knows which
@@ -159,9 +163,16 @@ export const plateOf = (el) => pickedOf(el);
 
 // ---- shot references: tokens → [Image N] ------------------------------------------------
 // Shot text names elements with tokens {{el:ID}} — rendered as names for reading and as
-// [Image N] for the model, numbered by the order the plates are attached.
+// [Image N] for the model, numbered by the order the plates are attached. A token whose element
+// is gone stays as written for reading, and stops text built for a model.
 const TOKEN = /\{\{el:([a-z0-9-]+)\}\}/g;
-export const namedText = (s, text) => String(text || '').replace(TOKEN, (m, id) => findElement(s, id)?.name || 'someone');
+export const namedText = (s, text) => String(text || '').replace(TOKEN, (m, id) => findElement(s, id)?.name || m);
+// The tokens in a text that point at nothing in Cast & World.
+export const goneRefs = (s, text) => [...new Set([...String(text || '').matchAll(TOKEN)].filter((m) => !findElement(s, m[1])).map((m) => m[0]))];
+const refuseGone = (s, text) => {
+  const gone = goneRefs(s, text);
+  if (gone.length) throw new Error(`This text names ${gone.join(', ')}, which ${gone.length === 1 ? 'is' : 'are'} no longer in Cast & World. Reword it or put them back.`);
+};
 const KIND_ORDER = { character: 0, prop: 1, location: 2 };
 // The plates a shot attaches, in send order: characters (face, then body sheet), props, places.
 export const shotRefs = (s, shot, { opening = null } = {}) => {
@@ -187,7 +198,10 @@ const escapeRe = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const tokenized = (s, text, ids = []) => ids.map((id) => findElement(s, id)).filter((e) => e && e.name)
   .sort((a, b) => b.name.length - a.name.length)
   .reduce((t, e) => t.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRe(e.name)}(?![\\p{L}\\p{N}])`, 'gu'), `$1{{el:${e.id}}}`), String(text || ''));
-export const modelText = (s, text, imageOf) => String(text || '').replace(TOKEN, (m, id) => (imageOf[id] ? `[Image ${imageOf[id]}]` : findElement(s, id)?.name || 'someone'));
+export const modelText = (s, text, imageOf) => {
+  refuseGone(s, text);
+  return String(text || '').replace(TOKEN, (m, id) => (imageOf[id] ? `[Image ${imageOf[id]}]` : findElement(s, id).name));
+};
 // The elements a shot uses that have no plate yet — the crew asks before shooting without them.
 export const unplatedOf = (s, shot) => (shot.elementIds || []).map((id) => findElement(s, id)).filter((el) => el && !plateOf(el));
 
@@ -228,7 +242,7 @@ export const newShot = (x) => ({
   title: x.title || 'Shot',
   turn: x.turn || '',
   quote: x.quote || '',
-  seconds: x.seconds || 8,
+  seconds: x.seconds || DEFAULT_SHOT_SECONDS,
   intExt: x.intExt || '',
   shotTemplate: x.shotTemplate || '',
   motion: x.motion || '',
@@ -272,7 +286,7 @@ export const sceneStatus = (sc) => {
   const shots = sc.shots || [];
   if (!shots.length) return 'written';
   const circled = shots.filter((sh) => sh.takes?.picked).length;
-  const finals = shots.filter((sh) => pickedOf(sh.takes)?.res && pickedOf(sh.takes).res !== '480p').length;
+  const finals = shots.filter((sh) => pickedOf(sh.takes)?.res && pickedOf(sh.takes).res !== DRAFT_MODE.resolution).length;
   if (finals === shots.length) return 'final';
   if (circled === shots.length) return 'circled';
   if (shots.some((sh) => (sh.takes?.versions || []).length)) return `${circled}/${shots.length} circled`;
@@ -362,21 +376,22 @@ export const syncBoard = (s, board) => {
     const takes = takeNodesOf(nodes, c).map((tk) => ({
       id: `v-${tk.id}`, at: tk.data.draft?.createdAt || Date.now(), by: 'board', kind: 'take', status: 'kept',
       url: tk.data.url, cacheUrl: tk.data.cacheUrl || null, posterUrl: tk.data.posterUrl || '', lastFrameUrl: tk.data.lastFrameUrl || '',
-      format: tk.data.format || '', res: tk.data.draft ? '480p' : (d.resolution || '1080p'), prompt: d.promptOverride || '',
-      ...(tk.data.draft?.taskId ? { draft: { taskId: tk.data.draft.taskId, modelKey: tk.data.draft.modelKey || 'seedance25', at: tk.data.draft.createdAt || Date.now() } } : {}),
+      format: tk.data.format || '', res: tk.data.draft ? DRAFT_MODE.resolution : (d.resolution || '1080p'), prompt: d.promptOverride || '',
+      ...(tk.data.draft?.taskId ? { draft: { taskId: tk.data.draft.taskId, modelKey: tk.data.draft.modelKey || d.videoModel || s.videoModel || defaultVideoModelKey(), at: tk.data.draft.createdAt || Date.now() } } : {}),
     }));
     const circled = `v-${d.circledTakeId || d.continueTakeId}`;
     const found = shotOf(scenes, c, i);
     if (!found) {
       // The card's reference order (bible plates, then its other chips) is what its [Image N] meant.
+      // A reference with no element and no name keeps its [Image N] as written.
       const order = [
-        ...(d.refIds || []).map((id) => ({ el: elementOfEntry[id] || null, label: bible.find((b) => b.id === id)?.name || 'the reference' })),
-        ...(d.assetRefs || []).map((a) => ({ el: null, label: a.label || 'the reference' })),
+        ...(d.refIds || []).map((id) => ({ el: elementOfEntry[id] || null, label: bible.find((b) => b.id === id)?.name || '' })),
+        ...(d.assetRefs || []).map((a) => ({ el: null, label: a.label || '' })),
       ];
       let motion = String(d.promptOverride || '');
-      order.forEach((r, k) => { motion = motion.split(`[Image ${k + 1}]`).join(r.el ? `{{el:${r.el}}}` : r.label); });
+      order.forEach((r, k) => { if (r.el || r.label) motion = motion.split(`[Image ${k + 1}]`).join(r.el ? `{{el:${r.el}}}` : r.label); });
       const pick = takes.find((v) => v.id === circled) || takes[takes.length - 1] || null;
-      const shot = { ...newShot({ title: d.beat || 'Shot', motion, seconds: Number(d.durationSec) || 8, elementIds: [...new Set(order.filter((r) => r.el).map((r) => r.el))] }), id: `sh-b-${c.id}`, boardCard: c.id };
+      const shot = { ...newShot({ title: d.beat || 'Shot', motion, seconds: Number(d.durationSec) || DEFAULT_SHOT_SECONDS, elementIds: [...new Set(order.filter((r) => r.el).map((r) => r.el))] }), id: `sh-b-${c.id}`, boardCard: c.id };
       shot.takes = { versions: takes.map((v) => (v === pick ? { ...v, status: 'picked' } : v)), picked: pick?.id || null };
       // It joins the scene the card before it is in; else the first scene; else Scene 1.
       const prev = cards.slice(0, i).reverse().map((x) => shotOf(scenes, x, cards.indexOf(x))).find(Boolean);
@@ -434,4 +449,4 @@ export const withFilmStyle = (s, prompt) => {
 // the resolutions that model renders finals at (Seedance 2.5: 1080p · Premium: 1080p or 4K).
 export const VIDEO_MODELS = [{ key: 'seedance25', label: 'Seedance 2.5' }, { key: 'seedance25Premium', label: 'Seedance 2.5 Premium' }];
 export const videoModelLabel = (key) => VIDEO_MODELS.find((m) => m.key === key)?.label || key;
-export const modelOfShot = (s, shot) => shot?.videoModel || s.videoModel || 'seedance25';
+export const modelOfShot = (s, shot) => shot?.videoModel || s?.videoModel || defaultVideoModelKey();

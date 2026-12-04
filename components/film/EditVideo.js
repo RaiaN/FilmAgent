@@ -165,7 +165,7 @@ export const EditVideo = ({ result, words = '', results = [], library = [], onBr
               <span style={{ width: 12, height: 12, borderRadius: 6, background: m.hex }} />
               {m.color}{m.strokes.length ? '' : <span style={{ color: C.muted }}> · not painted</span>}
             </span>
-            <Input aria-label={`What the ${m.color} mark becomes`} value={m.note} onChange={(v) => change(i, { note: v })} placeholder="What it becomes, e.g. a blue puffer jacket" />
+            <Input aria-label={`What the ${m.color} mark becomes`} value={m.note} onChange={(v) => change(i, { note: v })} placeholder="What it becomes" />
             <span style={{ display: 'inline-flex', gap: 10, fontSize: 12.5 }}>
               {m.strokes.length > 0 && <span role="button" className="st-ghost" onClick={(e) => { e.stopPropagation(); change(i, { strokes: m.strokes.slice(0, -1) }); }} style={{ cursor: 'pointer', textDecoration: 'underline', color: C.text }}>Undo</span>}
               {marks.length > 1 && <span role="button" className="st-ghost" onClick={(e) => { e.stopPropagation(); removeMark(i); }} style={{ cursor: 'pointer', textDecoration: 'underline', color: C.text }}>Remove</span>}

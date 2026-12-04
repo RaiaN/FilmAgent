@@ -210,7 +210,7 @@ export default async function cloudHandler(req, res) {
       const manifest = {
         version: MANIFEST_VERSION,
         projectId: id,
-        name: project.name || project.title || 'Untitled film',
+        name: project.name || project.title || '',
         savedAt: new Date().toISOString(),
         media: [...keys],
         project: copy,

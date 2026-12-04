@@ -384,19 +384,19 @@ const CutNodeInner = ({ id, data, selected }) => {
                         ))}
                       </Select>
                     </div>
-                    {[['lens', 'Lens', '35mm, shallow focus'],
-                      ['light', 'Light', 'hard backlight, silhouette'],
-                      ['move', 'Movement', 'slow push in, slight sway']].map(([k, label, ph]) => (
+                    {[['lens', 'Lens'],
+                      ['light', 'Light'],
+                      ['move', 'Movement']].map(([k, label]) => (
                         <div key={k} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                           <Text style={{ width: 64, flexShrink: 0, color: '#9fb4d0', fontSize: 10, fontWeight: 700 }}>{label}</Text>
-                          <Input size="mini" value={directLook[k] || ''} onChange={(v) => setDirectLook((l) => ({ ...l, [k]: v }))} placeholder={ph} style={{ flex: 1, fontSize: 11 }} />
+                          <Input size="mini" value={directLook[k] || ''} onChange={(v) => setDirectLook((l) => ({ ...l, [k]: v }))} style={{ flex: 1, fontSize: 11 }} />
                         </div>
                     ))}
                     <Input.TextArea
                       value={directNote}
                       onChange={setDirectNote}
                       autoSize={{ minRows: 2, maxRows: 5 }}
-                      placeholder="note — e.g. slower and heavier · colder mood · less frantic, let it breathe"
+                      placeholder="note"
                       style={{ fontSize: 11 }}
                     />
                     <Button size="mini" long type="primary" disabled={!directNote.trim() && !lookPicked} onClick={applyDirect}>

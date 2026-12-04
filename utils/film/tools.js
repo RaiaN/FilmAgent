@@ -3,17 +3,17 @@
 // pictures and videos are versions with short names (R1, T1), kept in Cast & World, on shots, or
 // unplaced until they are given a place, and everything added or made also goes in the Library.
 // Every prompt that renders is written by write_prompt under the model's own prompt spec, so the
-// agent never carries a spec itself. What must hold whatever the agent decides is checked here: nothing is dropped or swapped, a prompt cites only what it was given, an edit reads as an
-// edit, and inputs that already failed are not rendered again unless the director asked.
+// agent never carries a spec itself. What must hold whatever the agent decides is checked here: nothing is dropped or swapped, a prompt cites only what it was given, an edit cites
+// its source, and inputs that already failed are not rendered again unless the director asked.
 import { startTake } from './core/shoot';
 import { composeShotAction, editShotAction } from './core/shot';
 import { CAST_ROLE, SHEET_SECONDS, castDraftFromParsed, castPlanFromIdea, lengthOff, plateEdit, storyboardKeyframe, storyboardPanels, storyboardSheet } from './core/storyboard';
-import { ANIMATIC_MODEL, SCHEMATIC_STYLE_LOCK, lookPassBrief, sceneGaps, scenePrompt } from './core/previz';
+import { SCHEMATIC_STYLE_LOCK, lookPassBrief, sceneGaps, scenePrompt } from './core/previz';
 import { layoutScene, mentions } from './core/layout';
 import { camerasOf, normalizeScene } from './scene/format';
 import { shotFacts } from './scene/geometry';
 import { characterVariations, finishDraft, locationVariations } from './core/operations';
-import { DRAFT_MODE, clampShotSeconds, clampSizeForModel, defaultImageModelKey, defaultVideoModelKey, draftFinalsOf, getModel, getRuntime, videoTraits } from './suiteConfig';
+import { DRAFT_MODE, IMAGE_MODEL_OPTIONS, VIDEO_MODEL_OPTIONS, clampShotSeconds, clampSizeForModel, defaultImageModelKey, defaultVideoModelKey, draftFinalsOf, getModel, getRuntime, videoTraits } from './suiteConfig';
 import { ELEMENT_KINDS, addVersion, allVersions, containersOf, emptyStudio, findShot, loadStudio, namedText, newElement, newScene, newShot, patchVersion, pickVersion, plateOf, rejectVersion, scriptHash, shotNumber, takeOf, uid, updateContainer, usedOf, withFilmStyle } from './studio/model';
 import { mergeStudio, nameVersions, withRemovals } from './studio/sync';
 import { applyShotList } from './studio/layout';
@@ -25,8 +25,10 @@ import { DASHES, describeAsset, mentionSlug, resolveMention } from './studio/ass
 import { isNetworkError } from './agentRules.mjs';
 import { isLocalMediaUrl } from './mediaUrl';
 
-const VIDEO_KEYS = ['seedance25', 'seedance25Premium'];
-const IMAGE_KEYS = ['seedream', 'seedreamPro', 'seedream55'];
+// FilmAgent's models are Project settings' own lists. Its finals are MOV masters, so its video
+// models are the ones that render one.
+const VIDEO_KEYS = VIDEO_MODEL_OPTIONS.map((o) => o.key).filter((k) => (videoTraits(k).movAt || []).length);
+const IMAGE_KEYS = IMAGE_MODEL_OPTIONS.map((o) => o.key);
 // The image model a drawing tool runs on: the one asked for, else the film's default.
 const IMAGE_MODEL = { type: 'string', enum: IMAGE_KEYS, description: "Image model, only when the director named one for this: seedream55 = Seedream 5.5, seedreamPro = 5.0 Pro, seedream = 5.0 Lite. Left out, the film's image model." };
 const VIDEO_MODEL = { type: 'string', enum: VIDEO_KEYS, description: "Video model, only when the director named one for this. Left out, the film's video model." };
@@ -38,7 +40,6 @@ const FRAME_S = 0.05;
 const POLL_MS = 4000;
 const ROUND_GRACE_MS = 20000; // WAIT_LIMIT_S plus this stays well under the 300 s HTTP timeouts
 const SAVE_ATTEMPTS = 6;
-const EDIT_WORDS = /\b(edit|add|insert|remove|delete|modify|replace|change)/i;
 const UNPLACED = { at: 'unplaced' };
 const BY = 'filmcode';
 // Work done in this server (pictures, cast, storyboards) runs in its memory: a restart ends it. Each
@@ -55,7 +56,7 @@ const PROJECT = { project: str('The project id.') };
 const tool = (name, description, properties, required = []) => ({ type: 'function', name, description, parameters: { type: 'object', properties, required } });
 
 export const FILM_TOOLS = [
-  tool('ensure_project', 'Make sure the film exists.', { ...PROJECT, name: str('Its name, if it is new.') }, ['project', 'name']),
+  tool('ensure_project', 'Make sure the film exists.', { ...PROJECT, name: str('Its name, if it is new and the director named it.') }, ['project']),
   tool('add_media', "Bring the director's image or video into the film and the Library. It gets a name: R1 for a picture, T1 for a video.", { ...PROJECT, data_url: str('The file as a base64 data URL.'), url: str('Or a http(s) or media-store URL.'), label: str('What it is, in a few words.') }, ['project']),
   tool('list_project', 'The film: script, Cast & World, its shots (each filed under a scene), and every picture and video with its name, status, place, parent and tags. Optionally only one tag.', { ...PROJECT, tag: str('Only results with this tag.') }, ['project']),
   tool('read_result', 'One result in full, with the prompt and references it was made from.', { ...PROJECT, name: str('Its name, e.g. T3.') }, ['project', 'name']),
@@ -63,29 +64,29 @@ export const FILM_TOOLS = [
   tool('search_library', "Search this film's Library: every picture and video it has used, including from Canvas. Returns items you can bring in with use_from_library.", { ...PROJECT, query: str('Words in the name. Empty lists the newest.'), kind: { type: 'string', enum: ['image', 'video'] } }, ['project']),
   tool('use_from_library', 'Bring a Library item into this film. It gets a name here.', { ...PROJECT, id: str('The Library item id.') }, ['project', 'id']),
   tool('add_shot', 'Add a shot to the film, after the last one. Renders nothing. Shoot it with generate_video and shot_id.', { ...PROJECT, title: str('Its title.'), seconds: { type: 'number', description: 'Its length in seconds, if known.' }, text: str("What the shot is, in the director's words.") }, ['project', 'title']),
-  tool('place', 'Give a result its place in the film: a picture to someone or something in Cast & World (it becomes their plate), a video to a shot. A new name in element adds them to Cast & World.', { ...PROJECT, name: str('The result, e.g. R1.'), element: str('Who or what the picture is, e.g. Morwen.'), kind: { type: 'string', enum: ELEMENT_KINDS }, description: str('A short description, for a new element.'), shot_id: str('For a video: the shot, from list_project.') }, ['project', 'name']),
+  tool('place', 'Give a result its place in the film: a picture to someone or something in Cast & World (it becomes their plate), a video to a shot. A new name in element adds them to Cast & World.', { ...PROJECT, name: str('The result, e.g. R1.'), element: str('Who or what the picture is, by name.'), kind: { type: 'string', enum: ELEMENT_KINDS }, description: str('A short description, for a new element.'), shot_id: str('For a video: the shot, from list_project.') }, ['project', 'name']),
   tool('pick', "Make a picture the plate of its element, or a take the one its shot's cut uses. Only when the director asked.", { ...PROJECT, name: str('The result.') }, ['project', 'name']),
   tool('reject', 'Reject a result. Only when the director asked.', { ...PROJECT, name: str('The result.') }, ['project', 'name']),
-  tool('generate_image', 'Make a picture from a prompt, optionally from pictures in the film. Cite a picture in the prompt by its name, @R1 or @Morwen; it must be in refs. Returns when it is done.', { ...PROJECT, prompt: str('The prompt.'), refs: names('Pictures it is made from, in order.'), model: IMAGE_MODEL, size: str('e.g. 2K, or WxH. seedream55 renders up to 3840x2160 (4K as WxH) and up to 10 refs; seedreamPro caps at 2048x2048.'), label: str('What it is.') }, ['project', 'prompt']),
+  tool('generate_image', 'Make a picture from a prompt, optionally from pictures in the film. Cite a picture in the prompt by its name, e.g. @R1, or by @ and the Cast & World name it is the plate of; it must be in refs. Returns when it is done.', { ...PROJECT, prompt: str('The prompt.'), refs: names('Pictures it is made from, in order.'), model: IMAGE_MODEL, size: str('e.g. 2K, or WxH. seedream55 renders up to 3840x2160 (4K as WxH) and up to 10 refs; seedreamPro caps at 2048x2048.'), label: str('What it is.') }, ['project', 'prompt']),
   tool('write_screenplay', "Write a screenplay from the director's idea and make it the film's script. Their earlier text stays as a version. Returns when it is done.", { ...PROJECT, idea: str("The idea, the director's words unchanged."), note: str("The director's note, if any.") }, ['project', 'idea']),
   tool('set_script', "Keep the director's own script as the film's script, unchanged.", { ...PROJECT, script: str("The script, the director's words unchanged.") }, ['project', 'script']),
   tool('shot_list', "Break a screenplay down into its shots, one for each heading, and lay the film out from it: the shots, and everyone and everywhere it names, waiting for plates. Uses the film's script unless given one. Returns when it is done.", { ...PROJECT, script: str("The screenplay, the director's words unchanged."), note: str("The director's note, if any."), seconds: { type: 'number', description: 'The length the director asked for, per shot, if any.' }, replace: { type: 'boolean', description: 'Only when the director agreed to replace the shots the film has, and their takes.' } }, ['project']),
   tool('scene_views', "Draw the camera views a shot needs, each an edit of the place's plate so every view is the same room in the same light. Returns when it is done.", { ...PROJECT, scene_id: str("The shot's scene id, from list_project.") , image_model: IMAGE_MODEL }, ['project', 'scene_id']),
   tool('cast', "Cast the film: plan the characters, places and props from the script or the director's words, and draw a plate for each in Cast & World under their names. A character gets a frontal face plate and a full-body sheet. Anyone already plated is left alone. Returns when it is done.", { ...PROJECT, brief: str("Who or what to cast, the director's words unchanged. Leave out to cast from the film's script."), note: str("The director's note, if any."), names: names('Exactly who and what to draw, under exactly these names. Nothing else is drawn.') , image_model: IMAGE_MODEL }, ['project']),
-  tool('variations', "More pictures of one element, each an edit of its plate so identity and place hold: background plates of a location (other angles, times, weather), looks of a character (costume, age). With no plate yet, one is drawn from the description first and becomes the plate. New ones sit beside the plate. Returns when it is done.", { ...PROJECT, element: str('Who or where, e.g. Morwen or The Harbour.'), kind: { type: 'string', enum: ELEMENT_KINDS, description: 'Only if the element is new.' }, description: str('What it looks like, for an element with no plate.'), direction: str("What should differ, the director's words unchanged."), count: { type: 'integer', minimum: 1, maximum: 8, description: 'How many. Defaults to 4.' } , image_model: IMAGE_MODEL }, ['project', 'element']),
+  tool('variations', "More pictures of one element, each an edit of its plate so identity and place hold: background plates of a location (other angles, times, weather), looks of a character (costume, age). With no plate yet, one is drawn from the description first and becomes the plate. New ones sit beside the plate. Returns when it is done.", { ...PROJECT, element: str('Who or where, by their Cast & World name.'), kind: { type: 'string', enum: ELEMENT_KINDS, description: 'Only if the element is new.' }, description: str('What it looks like, for an element with no plate.'), direction: str("What should differ, the director's words unchanged."), count: { type: 'integer', minimum: 1, maximum: 8, description: 'How many. Defaults to 4.' } , image_model: IMAGE_MODEL }, ['project', 'element']),
   tool('storyboard', "Draw a storyboard: the script's key moments as numbered panels on ONE sheet. Uses the film's script unless given one, and each location's plate by its place. Comes back with every panel's motion prompt and length, ready for generate_video. Returns when it is done.", { ...PROJECT, script: str("The script, the director's words unchanged. Leave out to use the film's script."), panels: { type: 'integer', minimum: 1, description: 'How many panels, only if the director named a number. Left out, the story decides.' }, refs: names('Pictures of the cast and world, in order.'), style: str('The look, if they named one.'), note: str("The director's note on what to select."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project']),
   tool('previz_video', "Make a previz video from a FilmJam layout: where everyone stands, how they move and how each camera frames them, as a grey blockout draft with no sound. Give a layout as scene (elements with positions in metres, cameras with lens and cut order) or a saved plan that holds one. The layout is kept in the film as a plan. Returns at once; use wait.", { ...PROJECT, scene: { type: 'object', description: 'The layout: { ratio, title, elements: [...] }.' }, plan: str('A saved plan holding a layout, e.g. P2, instead of scene.'), blockout: { type: 'boolean', description: 'Send the blockout video of the layout with the prompt. On unless told otherwise.' }, prompt: str('A prompt already written for this layout by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered or saved.' }, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project']),
-  tool('look_pass', "Turn a finished previz take into the real shot with the plates its FilmJam layout gives people and objects: an edit of the take that keeps every path, camera and cut, each coloured shape becoming its plate. Shapes with no plate are named. Always 1080p MOV. Returns at once; use wait.", { ...PROJECT, source: str('The previz take, e.g. T4.'), plates: { type: 'object', description: "Looks by shape name, e.g. {\"Ruth\": \"C2\"}, over the ones the layout holds; an empty one drops it. Only the ones the director listed." }, prompt: str('A prompt already written for this take by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered.' }, label: str('What it is.') }, ['project', 'source']),
+  tool('look_pass', "Turn a finished previz take into the real shot with the plates its FilmJam layout gives people and objects: an edit of the take that keeps every path, camera and cut, each coloured shape becoming its plate. Shapes with no plate are named. Always 1080p MOV. Returns at once; use wait.", { ...PROJECT, source: str('The previz take, e.g. T4.'), plates: { type: 'object', description: "Looks as an object: each key a shape's name in the layout, each value the picture it becomes, by name (e.g. C2), over the ones the layout holds; an empty value drops that look. Only the ones the director listed." }, prompt: str('A prompt already written for this take by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered.' }, label: str('What it is.') }, ['project', 'source']),
   tool('layout_scene', "Lay a shot of the shot list out on FilmJam, as a layout artist stages a storyboard: its set, its people (with their plates) and props, a camera for each cut and every move, in metres, from the shot's sheet. It is kept as a plan and FilmJam opens on it for the director to adjust. Renders nothing. Returns when it is done.", { ...PROJECT, scene: str('The shot, by its title; its number in the film (e.g. 2) or its scene id also work.'), note: str("The director's note, if any.") }, ['project', 'scene']),
   tool('save_scene', 'Keep a layout from FilmJam in the film as a new plan. Renders nothing.', { ...PROJECT, scene: { type: 'object', description: 'The layout.' }, from: str('The plan it was changed from, if any.') }, ['project', 'scene']),
   tool('grab_frame', 'Take one frame of a video as a picture in the film, from the master, to use as a reference. Renders nothing.', { ...PROJECT, name: str('The video, e.g. T3.'), at: { type: 'number', description: 'Seconds into it.' }, last: { type: 'boolean', description: 'Its last frame instead.' } }, ['project', 'name']),
   tool('edit_image', "Edit a picture from the director's words, optionally with their drawn marks. The new version sits beside the picture it edits. Returns when it is done.", { ...PROJECT, source: str('The picture to edit, e.g. R1.'), marked: str('The copy with their red marks on it, if they drew any.'), instruction: str("The director's words, unchanged."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project', 'source', 'instruction']),
-  tool('generate_video', 'Start a new take from a prompt and references. In the prompt, cite each reference by its name, @R1, @Morwen or @T3: every name cited must be in refs or video_refs, and code numbers them for the model. Returns at once; use wait.', { ...PROJECT, prompt: str('The prompt.'), refs: names('Reference pictures, in citation order.'), video_refs: names('Reference videos, in citation order.'), seconds: { type: 'number', description: 'Length in seconds.' }, ratio: str('e.g. 16:9, 9:16, adaptive.'), model: VIDEO_MODEL, quality: { type: 'string', enum: ['draft', 'final'], description: 'draft is 480p and can be finished later. final is MOV now.' }, resolution: str('For a final: 1080p, or 4K on seedance25Premium.'), audio: { type: 'boolean', description: 'Generate sound. Defaults to on.' }, label: str('What it is.'), shot_id: str('The shot this take is for, from list_project or add_shot. Left out, it waits unplaced.'), parent: str('The result this one reworks, if any.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'prompt', 'seconds', 'quality']),
+  tool('generate_video', 'Start a new take from a prompt and references. In the prompt, cite each reference by its name, e.g. @R1 or @T3, or by @ and the Cast & World name it is the plate of: every name cited must be in refs or video_refs, and code numbers them for the model. Returns at once; use wait.', { ...PROJECT, prompt: str('The prompt.'), refs: names('Reference pictures, in citation order.'), video_refs: names('Reference videos, in citation order.'), seconds: { type: 'number', description: 'Length in seconds.' }, ratio: str('e.g. 16:9, 9:16, adaptive.'), model: VIDEO_MODEL, quality: { type: 'string', enum: ['draft', 'final'], description: 'draft is 480p and can be finished later. final is MOV now.' }, resolution: str('For a final: 1080p, or 4K on seedance25Premium.'), audio: { type: 'boolean', description: 'Generate sound. Defaults to on.' }, label: str('What it is.'), shot_id: str('The shot this take is for, from list_project or add_shot. Left out, it waits unplaced.'), parent: str('The result this one reworks, if any.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'prompt', 'seconds', 'quality']),
   tool('edit_video', 'Start an edit of a video: only what the prompt names changes. It must read as an instruction and cite the source by its name, e.g. @T3; cite pictures by name too, each in refs. Length and shape follow the source. Always 1080p MOV: there is no draft edit. Returns at once; use wait.', { ...PROJECT, source: str('The video to edit, e.g. T3.'), prompt: str('The instruction.'), refs: names('Pictures the edit uses, in citation order.'), model: VIDEO_MODEL, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'source', 'prompt']),
   tool('finish', 'Start the full-resolution final of a draft: the same picture, MOV. Returns at once; use wait.', { ...PROJECT, name: str('The draft.'), resolution: str('1080p, or 4K on seedance25Premium.') }, ['project', 'name']),
   tool('wait', `Wait for renders to end, up to ${WAIT_LIMIT_S} seconds at a time. Name only renders a tool has returned. Call again for what is still running.`, { ...PROJECT, names: names('The renders.') }, ['project', 'names']),
   tool('look', 'See a finished result. A video comes back with its frames, its technical facts, its volume and its own URL.', { ...PROJECT, name: str('Its name.'), at: { type: 'array', items: { type: 'number' }, description: 'Seconds to see frames at, instead of across its length.' } }, ['project', 'name']),
-  tool('label', 'Organise results: set a label and add or remove tags, e.g. night. Renders nothing.', { ...PROJECT, names: names('The results.'), label: str('Its label.'), add_tags: names('Tags to add.'), remove_tags: names('Tags to remove.') }, ['project', 'names']),
+  tool('label', 'Organise results: set a label and add or remove tags. Renders nothing.', { ...PROJECT, names: names('The results.'), label: str('Its label.'), add_tags: names('Tags to add.'), remove_tags: names('Tags to remove.') }, ['project', 'names']),
   tool('cancel', 'Stop renders still running: those this server makes stop now; a video Ark has not begun stops at Ark, one it has begun finishes there and is not recorded. Only when the director asked.', { ...PROJECT, names: names('The running results, e.g. T4.') }, ['project', 'names']),
   tool('archive', 'Take results or Library files out of sight, or bring them back. Renders nothing.', { ...PROJECT, ids: names('Version ids.'), urls: names('Library files that are not results of the film.'), archived: { type: 'boolean' } }, ['project', 'archived']),
   tool('forget_media', 'A file was deleted: take it out of the unplaced pool, and say what else still uses it. With ids, take archived results out of the film for good and say which files nothing uses any more.', { ...PROJECT, url: str('The file.'), ids: names('Archived version ids.') }, ['project']),
@@ -124,7 +125,7 @@ const brief = (s, x) => {
   ...(v.error ? { error: v.error } : {}),
   };
 };
-// @Morwen is Morwen's current plate.
+// @ and an element's name is that element's current plate.
 const plateNamed = (s, word) => {
   const { name, error } = resolveMention(s, word);
   if (error) fail(error);
@@ -148,7 +149,7 @@ const oneAtATime = (id, work) => {
 // a different picture. The numbers the models read are made here, from this render's own lists.
 const NUMBERED = /(?:@|\[|\()\s*(?:image|video)\s?\d+/i;
 const CITATION = /@([\p{L}\p{N}_]+(?:-[\p{L}\p{N}_]+)*)/gu;
-// A name typed with a typographic dash (The–Kite) is the same name.
+// A name typed with a typographic dash is the same name.
 const plainDashes = (t) => String(t).replace(DASHES, '-');
 // The prompt skill lists the assets a render leaves unused. A render's assets are its references, so a
 // line there naming someone outside them points at nothing the model is given: it goes.
@@ -160,7 +161,7 @@ const dropUnusedOutside = (prompt, inRender) => String(prompt).replace(UNUSED, (
 export const citeNumbers = (given, resolve, { images = [], videos = [], imageTag = (n) => `@Image${n}` }) => {
   const prompt = plainDashes(given);
   const numbered = NUMBERED.exec(prompt);
-  if (numbered) fail(`Cite references by name, like @R1 or @Morwen, not "${numbered[0]}".`);
+  if (numbered) fail(`Cite references by name, like @R1, not "${numbered[0]}".`);
   const ids = new Set([...images, ...videos].map((v) => v.id));
   const inRender = (word) => { try { return ids.has(resolve(word).id); } catch { return false; } };
   return dropUnusedOutside(prompt, inRender).replace(CITATION, (whole, word) => {
@@ -172,13 +173,19 @@ export const citeNumbers = (given, resolve, { images = [], videos = [], imageTag
     return fail(`The prompt cites ${whole} (${name}), which is not a reference of this render. Add it to the references, or rewrite that part of the prompt.`);
   });
 };
+// An edit routes as one by citing its source. That citation is the fixed token code can check in any
+// language; that the prompt reads as an instruction is the edit prompt step's to hold.
 export const checkEditPrompt = (prompt) => {
   if (!/@video\s?1\b/i.test(prompt)) fail('An edit must cite its source by name, e.g. @T3. Without it Seedance renders something new.');
-  if (!EDIT_WORDS.test(prompt)) fail('An edit must read as an instruction: add, remove, replace, modify or change. Without one Seedance renders something new.');
 };
 
 export const createFilmTools = ({ api, client, probe, skills, origin = '', withFilm = (picks, fn) => fn(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() }) => {
   const ctx = { client };
+  // A step that carries words of the director's or the planner's: they go in after the step is
+  // read, exactly as they are.
+  const stepWith = async (skill, step, slot, words, facts = {}) => (await promptStep(skill, step, { ...facts, [slot]: '@@WORDS@@' })).split('@@WORDS@@').join(words);
+  // The film's video model, as Project settings picked it.
+  const filmVideoModel = () => { const key = defaultVideoModelKey(); return VIDEO_KEYS.includes(key) ? key : fail(`No video model ${key}. Models: ${VIDEO_KEYS.join(', ')}.`); };
 
   const peek = async (id) => {
     if (!id) fail('Name the project.');
@@ -236,7 +243,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     const lostIn = (t) => [...cites.filter((c) => !new RegExp(`${c}\\b`, 'i').test(t)), ...quotes.filter((q) => !flat(t).includes(flat(q))).map((q) => `"${q}"`)];
     let out = await run('');
     let lost = lostIn(out);
-    if (lost.length) { out = await run(`\n\nKeep every one of these exactly as written: ${lost.join(', ')}.`); lost = lostIn(out); }
+    if (lost.length) { out = await run(`\n\n${await stepWith('film-agent', 'keep', 'lost', lost.join(', '))}`); lost = lostIn(out); }
     if (!String(out).trim()) fail('The written prompt came back empty.');
     if (lost.length) fail(`The written prompt dropped ${named(lost.join(', '))}. Nothing was written: write it again.`);
     return out;
@@ -253,6 +260,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     return withNames(prompt, list, clips);
   };
   const inLibrary = (v, name, projectId) => api.post('/api/film/library?action=add', { url: mediaOf(v), assetId: v.assetId || null, name: v.label || name, kind: typeOf(v), project: projectId });
+  // A poster is only the still a card shows before its video plays. A video with none is whole, so a
+  // frame that can't be taken never stops a render from being recorded: the card shows without it.
   const poster = async (url) => {
     try {
       const { frames } = await api.post('/api/film/frames', { url, timestamps: [0.5], maxWidth: 480 });
@@ -385,7 +394,9 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         return x?.v.status === 'running' ? patchVersion(acc, x.ref, e.id, e.patch) : acc;
       }, film), null]);
     }
-    // A 10-bit master can't play in a browser: its copy to watch is ready before anyone opens it.
+    // A 10-bit master can't play in a browser: its copy to watch is made ahead, so it is ready before
+    // anyone opens it. One that fails here is asked for again by the player when the take is opened,
+    // and the player says why if it fails there.
     ended.filter((e) => e.patch.format === 'mov').forEach((e) => {
       api.post('/api/film/preview', { url: e.patch.cacheUrl || e.patch.url })
         .then(({ url }) => change(id, (film) => {
@@ -400,7 +411,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   const TOOLS = {
     ensure_project: async ({ project, name }) => {
       if (await peek(project)) return { project };
-      await api.post('/api/film/cloud', { project: { id: project, name, title: name, studio: emptyStudio() }, writer: 'tools', baseRevision: null });
+      const given = String(name || '').trim();
+      await api.post('/api/film/cloud', { project: { id: project, name: given, title: given, studio: emptyStudio() }, writer: 'tools', baseRevision: null });
       return { project, created: true };
     },
 
@@ -614,16 +626,27 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const existing = s.elements.filter((e) => !e.viewOf).map((e) => ({ name: e.name, kind: e.kind, plated: !waiting.includes(e) && !wanted.some((n) => same(n, e.name)) }));
       // Who must come back: the names given, or else everyone waiting for a plate.
       const owed = wanted.length ? wanted : waiting.map((e) => e.name);
-      const exactly = wanted.length ? `Plan exactly these and nobody else, under exactly these names: ${wanted.join(', ')}.` : '';
-      const fullNote = [s.style ? `The film's visual style is set: ${s.style}. Every prompt's medium and the shared style follow it, whatever the script says.` : '', note, exactly].filter(Boolean).join('\n');
-      const kindOf = (c) => CAST_ROLE[String(c.type || c.role).trim().toLowerCase()] || 'location';
+      const exactly = wanted.length ? await stepWith('film-agent', 'cast-names', 'names', wanted.join(', ')) : '';
+      const fullNote = [s.style ? await stepWith('film-agent', 'cast-style', 'style', s.style) : '', note, exactly].filter(Boolean).join('\n');
+      const kindOf = (c) => CAST_ROLE[String(c.type || c.role || '').trim().toLowerCase()];
       const absent = (out) => owed.filter((n) => !out.arr.some((c) => same(c.name, n)));
+      // Everything to be drawn has one of the cast's own types: a plate's shape follows from it.
+      const drawnOf = (out) => out.arr.filter((c) => !wanted.length || wanted.some((n) => same(n, c.name)));
+      const untyped = (out) => drawnOf(out).filter((c) => !kindOf(c)).map((c) => String(c.name));
+      const types = Object.keys(CAST_ROLE).join(', ');
       let plan = await castPlanFromIdea({ idea, existing, note: fullNote }, ctx);
-      if (absent(plan).length) plan = await castPlanFromIdea({ idea, existing, note: `${fullNote}\nYour last plan left out ${absent(plan).join(', ')}. Include every one of them, under exactly these names.` }, ctx);
+      if (absent(plan).length || untyped(plan).length) {
+        const asks = [
+          absent(plan).length ? await stepWith('film-agent', 'cast-left-out', 'names', absent(plan).join(', ')) : '',
+          untyped(plan).length ? await stepWith('film-agent', 'cast-no-type', 'names', untyped(plan).join(', '), { types }) : '',
+        ].filter(Boolean);
+        plan = await castPlanFromIdea({ idea, existing, note: [fullNote, ...asks].filter(Boolean).join('\n') }, ctx);
+      }
       if (absent(plan).length) fail(`Casting left out ${absent(plan).join(', ')}. Nothing was drawn.`);
+      if (untyped(plan).length) fail(`Casting gave ${untyped(plan).join(', ')} no type (${types}). Nothing was drawn.`);
       const style = !s.style || String(plan.style).toLowerCase().includes(s.style.toLowerCase()) ? plan.style : [s.style, plan.style].filter(Boolean).join('. ');
       // Asked for by name, only those are drawn.
-      const arr = plan.arr.filter((c) => !wanted.length || wanted.some((n) => same(n, c.name))).map((c, i) => ({ ...c, id: i }));
+      const arr = drawnOf(plan).map((c, i) => ({ ...c, id: i }));
       const slots = arr.map((c) => ({ name: String(c.name).slice(0, 80), kind: kindOf(c), vid: uid('v-'), entry: c }));
       const named = await change(project, (film) => {
         const next = slots.reduce((acc, slot) => {
@@ -749,22 +772,23 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         if (withBlockout !== prompt.includes('@Video1')) fail(withBlockout ? 'That prompt was written without the blockout video. Write it again with it.' : 'That prompt cites the blockout video, which is not being sent. Write it again without it.');
       } else prompt = await scenePrompt({ facts, blockout: withBlockout }, ctx);
       if (dryRun) return { prompt };
-      const seconds = clampShotSeconds(ANIMATIC_MODEL, scene.seconds);
+      const model = filmVideoModel();
+      const seconds = clampShotSeconds(model, scene.seconds);
       const fingerprint = fingerprintOf({ previz: holder?.name || 'scene', prompt, blockout: !!withBlockout, seconds });
       refuseFailed(s, fingerprint, director_asked_retry);
       const video = withBlockout ? await api.post('/api/film/scene-frames', { scene, blockout: true }) : null;
       if (!holder) {
         const cams = camerasOf(scene);
         const pic = await api.post('/api/film/scene-frames', { scene, plan: true });
-        const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || label || 'Layout', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], text: `${scene.title || 'Layout'}: ${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ')}; ${cams.length} camera${cams.length > 1 ? 's' : ''}` });
+        const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || label || '', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], text: [scene.title, `${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ')}; ${cams.length} camera${cams.length > 1 ? 's' : ''}`].filter(Boolean).join(': ') });
         holder = { id: made.vid, name: made.name };
       }
-      const base = { kind: 'take', label: label || scene.title || 'Previz', prompt, parent: holder.id, refs: [], video_refs: [], model: ANIMATIC_MODEL, seconds, ratio: scene.ratio, res: DRAFT_RES, isDraft: true, tags: ['previz'], fingerprint, ...(video ? { blockout: video.url } : {}) };
+      const base = { kind: 'take', label: label || scene.title || 'Previz', prompt, parent: holder.id, refs: [], video_refs: [], model, seconds, ratio: scene.ratio, res: DRAFT_RES, isDraft: true, tags: ['previz'], fingerprint, ...(video ? { blockout: video.url } : {}) };
       const out = await start(project, base, async () => {
         const clip = video ? await api.post('/api/film/preserve', { url: video.url, name: `${holder.name} blockout` }) : null;
         if (video && !clip.assetId) throw new Error(`The blockout video could not be added to the Asset Library${clip.assetError ? `: ${clip.assetError}` : ''}. Nothing was rendered.`);
         return startTake({
-          motion: prompt, refUrls: [], refRoles: [], durationSec: seconds, resolution: DRAFT_RES, ratio: scene.ratio, generateAudio: false, modelKey: ANIMATIC_MODEL, draft: true, videoRefUrls: clip ? [`asset://${clip.assetId}`] : [],
+          motion: prompt, refUrls: [], refRoles: [], durationSec: seconds, resolution: DRAFT_RES, ratio: scene.ratio, generateAudio: false, modelKey: model, draft: true, videoRefUrls: clip ? [`asset://${clip.assetId}`] : [],
         }, [], ctx);
       });
       return { ...out, scene: holder.name, blockout: !!video, prompt };
@@ -793,7 +817,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       }) });
       const { brief, plates, plated } = await lookPassBrief({ scene, source: src.name });
       if (!plates.length) fail(`No one and nothing in ${holder.name} has a plate. Give people and objects their plates on the FilmJam board first.`);
-      const cap = videoTraits(ANIMATIC_MODEL).refCap;
+      const cap = videoTraits(filmVideoModel()).refCap;
       if (plates.length > cap) fail(`${holder.name} gives ${plates.length} plates; an edit takes ${cap} at most.`);
       const refs = pictures(s, plates).map((v) => v.name);
       const named = (t) => String(t).replace(CITATION, (whole, word) => { try { return `@${find(s, word).v.name}`; } catch { return whole; } });
@@ -806,12 +830,12 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const gone = missing(prompt);
         if (gone.length) fail(`The prompt leaves out ${gone.join(', ')}. Write it again for ${src.name}.`);
       } else {
-        prompt = (await TOOLS.write_prompt({ project, for: 'video_edit', brief, refs, source: src.name, model: ANIMATIC_MODEL })).prompt;
+        prompt = (await TOOLS.write_prompt({ project, for: 'video_edit', brief, refs, source: src.name })).prompt;
         const gone = missing(prompt);
         if (gone.length) fail(`The written prompt left out ${gone.join(', ')}. Nothing was rendered.`);
       }
       if (dryRun) return { prompt, refs, plan: holder.name };
-      const out = await TOOLS.edit_video({ project, source: src.name, prompt, refs, model: ANIMATIC_MODEL, label: label || `${holder.label || scene.title || 'Previz'} look` });
+      const out = await TOOLS.edit_video({ project, source: src.name, prompt, refs, label: label || `${holder.label || scene.title || 'Previz'} look` });
       return { ...out, plan: holder.name, refs, prompt };
     },
 
@@ -831,13 +855,15 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       // a plate is held by the word @ uses for it, as the FilmJam picker holds it
       const atWord = (e) => { const x = plateOf(e) && media(s).find((m) => m.v.id === plateOf(e).id); return x ? describeAsset(s, x).mention : null; };
       const of = (kind) => els.filter((e) => e.kind === kind).map((e) => ({ name: e.name, description: e.desc || '', ...(atWord(e) ? { plate: atWord(e) } : {}) }));
-      const title = sc.title || shot.sheet.place || `Shot ${n}`;
+      // The plan carries the shot's own title, or none: whoever shows it labels an untitled one.
+      const title = String(sc.title || '').trim();
       const out = await layoutScene({ sheet: { ...shot.sheet, seconds: shot.seconds }, title, people: of('character'), props: of('prop'), note }, ctx);
       const cams = camerasOf(out.scene);
       const pic = await api.post('/api/film/scene-frames', { scene: out.scene, plan: true });
-      const made = await addNew(project, { kind: 'plan', status: 'review', label: title, scene: out.scene, shotId: shot.id, url: pic.url, width: pic.width, height: pic.height, tags: ['previz', 'layout'], text: `${title}, laid out from its sheet: ${out.scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ') || 'nobody'}; ${cams.length} camera${cams.length > 1 ? 's' : ''}` });
+      const made = await addNew(project, { kind: 'plan', status: 'review', label: title, scene: out.scene, shotId: shot.id, url: pic.url, width: pic.width, height: pic.height, tags: ['previz', 'layout'], text: `${title ? `${title}, laid out` : 'Laid out'} from its sheet: ${out.scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ') || 'nobody'}; ${cams.length} camera${cams.length > 1 ? 's' : ''}` });
       return {
         name: made.name,
+        shot: { n, title },
         cameras: out.shots.map((sh) => ({ n: sh.n, view: sh.view })),
         seconds: out.seconds,
         ...(out.sheetSeconds && out.sheetSeconds !== out.seconds ? { seconds_changed: `The sheet says ${out.sheetSeconds} s; a layout runs 5 to 30 s, so it is ${out.seconds} s.` } : {}),
@@ -854,7 +880,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const parent = from ? find(s, from).v : null;
       const cams = camerasOf(scene);
       const pic = await api.post('/api/film/scene-frames', { scene, plan: true });
-      const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || 'Layout', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], ...(parent ? { parent: parent.id } : {}), ...(parent?.shotId ? { shotId: parent.shotId } : {}), text: `${scene.title || 'Layout'}: ${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ') || 'nobody'}; ${cams.length} camera${cams.length > 1 ? 's' : ''}` });
+      const made = await addNew(project, { kind: 'plan', status: 'review', label: scene.title || '', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], ...(parent ? { parent: parent.id } : {}), ...(parent?.shotId ? { shotId: parent.shotId } : {}), text: [scene.title, `${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ') || 'nobody'}; ${cams.length} camera${cams.length > 1 ? 's' : ''}`].filter(Boolean).join(': ') });
       return { name: made.name };
     },
 
@@ -872,7 +898,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const SLOT = '@@BRIEF@@';
         const systemPrompt = await promptStep('image-prompt', 'write', { refCount: String(list.length), skill: await requireSkillLine(key) });
         const prompt = await writtenPrompt(numbered, brief, async (extra) => {
-          const { content } = await ctx.client.reason({ prompt: (await promptStep('image-prompt', 'write-user', { refRoster: roster.join('\n') || '(no pictures attached)', text: SLOT })).split(SLOT).join(numbered + extra), systemPrompt, images: list.map(mediaOf), modelId: getModel('reasoner'), reasoningEffort: getRuntime().reasoningEffort });
+          const { content } = await ctx.client.reason({ prompt: (await promptStep('image-prompt', 'write-user', { refRoster: roster.join('\n') || await promptStep('image-prompt', 'no-pictures'), text: SLOT })).split(SLOT).join(numbered + extra), systemPrompt, images: list.map(mediaOf), modelId: getModel('reasoner'), reasoningEffort: getRuntime().reasoningEffort });
           return toNumber(String(content || '').replace(/^```\w*\s*|\s*```$/g, '').trim());
         }, (t) => withNames(t, list, []));
         return { prompt: withNames(prompt, list, []), model: key };
@@ -933,7 +959,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       let out;
       try {
         // A schematic stays a diagram: without its style the frame editor makes it a photograph.
-        out = await storyboardKeyframe({ body: src.plan ? `${instruction}\nIt stays a ${SCHEMATIC_STYLE_LOCK}.` : instruction, refs: [mediaOf(marks || src)], imageModel, frameEdit: true, frameEditAnnotated: !!marks }, ctx);
+        out = await storyboardKeyframe({ body: src.plan ? `${instruction}\n${await promptStep('film-agent', 'schematic-stays', { style: SCHEMATIC_STYLE_LOCK })}` : instruction, refs: [mediaOf(marks || src)], imageModel, frameEdit: true, frameEditAnnotated: !!marks }, ctx);
       } catch (e) {
         return keep(project, vid, `The edit of ${src.name}`, { status: 'failed', error: e.message || String(e) }, settle);
       }

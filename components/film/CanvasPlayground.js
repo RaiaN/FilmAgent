@@ -64,8 +64,7 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
   // WHICH LLM PLANS. App-level, not per-project (it lives in the client config beside
   // the model table); the state here exists only so the Select re-renders on change.
 
-  // Opening the canvas mints a WORKING TITLE (a film-flavoured word pair from
-  // randomFilmTitle) instead of another "Untitled" — rename any time in the header.
+  // A new project has no title until the user names it in the header.
   const makeScratch = useCallback(() => emptyProject({
     id: randomId(),
     title: '',
@@ -119,7 +118,7 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
           cloudAutoRef.current.bases[r.project.id] = r.savedAt;
           setCloudSavedAt(r.savedAt ? new Date(r.savedAt) : null);
           prefetchCloudMedia(r.media);
-          Message.success(`Restored “${r.name}” from cloud autosave${r.savedAt ? ` (${new Date(r.savedAt).toLocaleTimeString()})` : ''}`);
+          Message.success(`Restored “${r.name || 'Untitled'}” from cloud autosave${r.savedAt ? ` (${new Date(r.savedAt).toLocaleTimeString()})` : ''}`);
           return;
         } catch { /* stale pointer / TOS unavailable — fall through to scratch */ }
       }
@@ -249,7 +248,7 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
       setCloudSavedAt(r.savedAt ? new Date(r.savedAt) : null);
       setLastProjectPointer({ kind: 'cloud', id });
       prefetchCloudMedia(r.media);
-      Message.success(`“${r.name}” loaded from cloud — previews stream in as tiles first paint`);
+      Message.success(`“${r.name || 'Untitled'}” loaded from cloud — previews stream in as tiles first paint`);
       if (demo) setDemoNonce((n) => n + 1); // the canvas starts the replay once the board lands
     } catch (e) {
       Message.error(`Cloud load failed: ${e.message}`);
@@ -330,7 +329,7 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
             {cloudPicker.items.map((it) => (
               <div key={it.projectId} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                 <Button long onClick={() => handleCloudPick(it.projectId)} style={{ display: 'flex', justifyContent: 'space-between', flex: 1, minWidth: 0 }}>
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.name || it.projectId}</span>
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.name || `Untitled · ${it.projectId}`}</span>
                   <Text type="secondary" style={{ fontSize: 11 }}>
                     {it.savedAt ? new Date(it.savedAt).toLocaleString() : ''} · {it.mediaCount} media
                   </Text>
@@ -368,7 +367,7 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
                   onClick={(e) => {
                     e.stopPropagation();
                     Modal.confirm({
-                      title: `Delete “${it.name || it.projectId}” from the cloud?`,
+                      title: `Delete “${it.name || `Untitled · ${it.projectId}`}” from the cloud?`,
                       content: 'Removes its manifest, save history, and every media object no other project references (shared media is kept). This cannot be undone.',
                       okText: 'Delete permanently',
                       okButtonProps: { status: 'danger' },
@@ -503,7 +502,7 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 8, flexWrap: 'wrap' }}>
         <div style={{ minWidth: 0 }}>
           <Space align="center" size={4} wrap>
-            <Title heading={6} style={{ margin: '0 4px 0 0' }}>{project.title}</Title>
+            <Title heading={6} style={{ margin: '0 4px 0 0' }}>{project.title || 'Untitled'}</Title>
           </Space>
         </div>
 

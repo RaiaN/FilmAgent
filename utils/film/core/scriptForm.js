@@ -30,7 +30,7 @@ export const parseScript = (script) => {
       scenes.push({ n: scenes.length + 1, slug: line.trim(), intExt: m[1].toUpperCase().replace(/\s+/g, ''), place, time, lines: [] });
     } else if (scenes.length) scenes[scenes.length - 1].lines.push(line);
   });
-  if (!scenes.length) return { form: words(text) > 150 ? 'treatment' : 'idea', words: words(text), scenes: [] };
+  if (!scenes.length) return { form: 'prose', words: words(text), scenes: [] };
   return {
     form: 'screenplay',
     words: words(text),

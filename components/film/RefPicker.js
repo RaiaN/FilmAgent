@@ -141,7 +141,7 @@ export const RefField = ({ value, onChange, results = [], kinds, library = [], o
         // placed on the window, so a scrolling side panel can't clip it: under the field, its right edge
         // on the field's, and inside the window
         <div style={{ position: 'fixed', top: at.bottom + 4, width: Math.max(at.width, 340), left: Math.max(8, Math.min(at.right, window.innerWidth - 8) - Math.max(at.width, 340)), background: T.panel, border: `1px solid ${T.line}`, borderRadius: 12, padding: 5, zIndex: 1000, boxShadow: T.shadow, display: 'grid', gap: 4 }}>
-          <Input size="small" autoFocus allowClear placeholder="Type a name, e.g. Morwen or R4" value={q} onChange={(v) => { setQ(v); setActive(0); }} onKeyDown={keys} />
+          <Input size="small" autoFocus allowClear placeholder="Type a name" value={q} onChange={(v) => { setQ(v); setActive(0); }} onKeyDown={keys} />
           <RefList tone={tone} options={options} active={active} onActive={setActive} onChoose={choose} onBrowse={() => { setOpen(false); setBrowsing(true); onBrowse(); }} empty={pool.length ? 'Nothing matches.' : 'Nothing to pick in this film yet.'} />
         </div>
       )}

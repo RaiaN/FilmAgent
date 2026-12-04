@@ -82,13 +82,20 @@ export const skillsFor = (modelKey, task = 'generate') => (modelKey
   ? allSkills().filter((s) => (s.models || []).includes(modelKey) && taskOf(s).includes(task) && String(s.text || '').trim())
   : []);
 
+// A vendor spec can open with a section telling an agent with a shell to update the spec's own
+// files. A planner call has no shell, so that section, found by its exact heading, does not ride.
+const SELF_UPDATE = /^## Self-update before triggering[ \t]*\n[\s\S]*?(?=^## )/m;
+export const specText = (text) => String(text || '').replace(SELF_UPDATE, '').trim();
+
 // The line a verb sends. The document rides whole, fenced so the model can tell the spec
-// apart from the instruction wrapped around it.
+// apart from the instruction wrapped around it. The wrapper's words are the film-agent file's
+// `spec` step (`specs` for several); the fenced documents go in untouched.
+const SPECS_SLOT = '{specs}';
 export const skillLineOf = (modelKey, task = 'generate') => {
   const found = skillsFor(modelKey, task);
   if (!found.length) return '';
-  const body = found.map((s) => `<<<SPEC name: ${s.name}\n${String(s.text).trim()}\nSPEC>>>`).join('\n\n');
-  return `THE OFFICIAL PROMPT ${found.length === 1 ? 'SPEC' : 'SPECS'} for this model follow${found.length === 1 ? 's' : ''}, verbatim. ${found.length === 1 ? 'It OUTRANKS' : 'They OUTRANK'} any habit or general practice: where ${found.length === 1 ? 'it and this instruction disagree' : 'they and this instruction disagree'}, the spec wins. Follow ${found.length === 1 ? 'its' : 'their'} formulas, notation and checklists.\n\n${body}`;
+  const body = found.map((s) => `<<<SPEC name: ${s.name}\n${specText(s.text)}\nSPEC>>>`).join('\n\n');
+  return stepText('film-agent', found.length === 1 ? 'spec' : 'specs').split(SPECS_SLOT).join(body);
 };
 
 // THE SKILL IS MANDATORY. A verb that would otherwise fall back to house doctrine

@@ -1,17 +1,34 @@
 // WHAT HOLDS WHATEVER THE MODEL DECIDES, per run of the agent. A model told to report a failed render
 // and stop keeps trying other ways to get it, so the harness counts: past these limits the tool is
-// refused, and the refusal tells the model to report.
+// refused, and the refusal tells the model to report, in the words of the agent's skill file.
 
 export const RUN_LIMITS = { calls: 60, failedRenders: 2, errors: 6, hardStopAfter: 5 };
 
 export const RENDERS = ['generate_image', 'edit_image', 'cast', 'variations', 'scene_views', 'storyboard', 'previz_video', 'generate_video', 'edit_video', 'finish'];
 const BATCH_MS = 5000;
-const REPORT = 'Start no more work. Tell the director plainly what is done, what is not and why.';
+
+// THE AGENT'S SKILL FILE as the harness reads it. The method is everything before the first
+// `## step:`; each step is a text the harness says to the agent. Slots fill in one pass, so words
+// put into a slot are never read as slots themselves.
+export const agentSkill = (file) => {
+  const parts = String(file).replace(/^---\n[\s\S]*?\n---\s*/, '').split(/^## step: (.+)$/m);
+  const steps = new Map();
+  for (let i = 1; i < parts.length; i += 2) steps.set(parts[i].trim(), parts[i + 1].trim());
+  return {
+    method: parts[0].trim(),
+    say: (step, vars = {}) => {
+      if (!steps.has(step)) throw new Error(`The agent's skill file has no "## step: ${step}" section.`);
+      return steps.get(step).replace(/\{(\w+)\}/g, (whole, key) => (key in vars ? String(vars[key]) : whole));
+    },
+  };
+};
 
 // A connection that dropped says nothing about the call: the same call can work a moment later.
 export const isNetworkError = (message) => /fetch failed|socket|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|TLS connection|network|timed out|terminated/i.test(String(message));
 
-export const createRunRules = (limits = RUN_LIMITS) => {
+// `say` reads a step of the agent's skill file.
+export const createRunRules = (say, limits = RUN_LIMITS) => {
+  const report = () => say('stop-and-report');
   let calls = 0;
   let errors = 0;
   const failed = new Set();
@@ -25,13 +42,13 @@ export const createRunRules = (limits = RUN_LIMITS) => {
     // A reason to refuse this call, or nothing. A refusal is not counted as work done.
     before: (tool, params) => {
       calls += 1;
-      if (calls > limits.calls) return `This run reached its limit of ${limits.calls} tool calls. ${REPORT}`;
-      if (errors >= limits.errors) return `This run has had ${errors} tool errors. ${REPORT}`;
-      if (blocked.has(tool)) return `${tool} is closed for this run: ${blocked.get(tool)} ${REPORT}`;
+      if (calls > limits.calls) return `This run reached its limit of ${limits.calls} tool calls. ${report()}`;
+      if (errors >= limits.errors) return `This run has had ${errors} tool errors. ${report()}`;
+      if (blocked.has(tool)) return `${tool} is closed for this run: ${blocked.get(tool)} ${report()}`;
       // A source that was refused stays refused: another route to the same result is not an answer.
       const closed = videosIn(params).find((n) => closedSources.has(n));
-      if (RENDERS.includes(tool) && closed) return `${closed} was refused: ${closedSources.get(closed)} Don't render from it another way. ${REPORT}`;
-      if (RENDERS.includes(tool) && failed.size >= limits.failedRenders) return `${failed.size} renders failed in this run (${[...failed].join(', ')}). ${REPORT}`;
+      if (RENDERS.includes(tool) && closed) return `${closed} was refused: ${closedSources.get(closed)} ${say('no-other-route')} ${report()}`;
+      if (RENDERS.includes(tool) && failed.size >= limits.failedRenders) return `${failed.size} renders failed in this run (${[...failed].join(', ')}). ${report()}`;
       return '';
     },
     // Only what this run rendered counts: a render's own answer, or wait on it. Reading the film

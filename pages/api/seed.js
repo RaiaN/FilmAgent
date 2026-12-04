@@ -1,4 +1,4 @@
-import { CONFIG, arkKey, ARK_KEY_MISSING } from '../../utils/config';
+import { CONFIG, getEndpointUrl, arkKey, ARK_KEY_MISSING } from '../../utils/config';
 import { getModel, resolveModelId, REASONER_OPTIONS, REASONING_EFFORTS_ALL, MODEL_ENV_VARS } from '../../utils/film/suiteConfig';
 import { supportsReasoningEffort } from '../../utils/modelCapabilities';
 import { storeKeyFromUrl, readStoreBytes } from '../../utils/server/mediaStore';
@@ -19,7 +19,7 @@ async function seedHandler(req, res) {
     return res.status(405).end(`Method ${req.method} Not Allowed`);
   }
 
-  const { prompt, modelId, baseUrl, systemPrompt, images, video, reasoningEffort } = req.body;
+  const { prompt, modelId, systemPrompt, images, video, reasoningEffort } = req.body;
   const imageList = Array.isArray(images) ? images : (images ? [images] : []);
 
   if (!prompt) {
@@ -31,9 +31,8 @@ async function seedHandler(req, res) {
     return res.status(500).json({ error: ARK_KEY_MISSING });
   }
 
-  // Use config-defined base URL, fallback to passed baseUrl if provided
-  const endpointBase = baseUrl || CONFIG.API_BASE_URL;
-  if (!endpointBase) return res.status(500).json({ error: 'MODELARK_API_BASE_URL is not configured — set it in .env.local (see .env.example).' });
+  // The key goes to the base URL the server is configured with, and nowhere else.
+  if (!CONFIG.API_BASE_URL) return res.status(500).json({ error: 'MODELARK_API_BASE_URL is not configured — set it in .env.local (see .env.example).' });
   // Honor a caller-provided model; else the env-configured reasoner — NO built-in default.
   let resolvedModelId = modelId;
   if (!resolvedModelId) {
@@ -120,7 +119,7 @@ async function seedHandler(req, res) {
       // Thinking is on by default for these models; effort sets how deep it goes.
       if (effort) payload.reasoning = { effort };
 
-      const responsesEndpoint = `${endpointBase}/responses`;
+      const responsesEndpoint = getEndpointUrl('responses');
       const callResponses = (body) => fetch(responsesEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -176,9 +175,7 @@ async function seedHandler(req, res) {
     }
 
     // Chat completions (MODELARK_REASONER_PROTOCOL=chat).
-    const messages = [
-      { role: 'system', content: systemPrompt || 'You are a helpful assistant.' }
-    ];
+    const messages = systemPrompt ? [{ role: 'system', content: systemPrompt }] : [];
 
     if (imageList.length > 0 || videoUrl) {
       const content = [{ type: 'text', text: prompt }];
@@ -193,8 +190,7 @@ async function seedHandler(req, res) {
       messages.push({ role: 'user', content: prompt });
     }
 
-    // Construct endpoint manually since we might have custom baseUrl
-    const chatEndpoint = `${endpointBase}/chat/completions`;
+    const chatEndpoint = getEndpointUrl('chat');
 
     const response = await fetch(chatEndpoint, {
       method: 'POST',

@@ -51,10 +51,11 @@ export const resultToEdit = (results, word) => {
 // for a picture it resolves with { name, mention, words, marked }, for a video with { kind: 'video',
 // name, mention, marks, map }, or with { cancelled: true }. `cancelWork`
 // lets go of whatever waits on the director, and `onReset` hears that a new session has begun.
+// `say(step, slots)` reads a step of the agent's skill file: what the harness tells the agent.
 // The plan a tool's answer names, when it answered with one.
 const planOf = (content) => { try { const out = JSON.parse(content?.[0]?.text || ''); return /^P\d+$/.test(out?.name || '') ? out.name : null; } catch { return null; } };
 
-export const filmAgentExtension = ({ tools, execute, openEdit, onError, openScene = () => {}, cancelWork = () => {}, onReset = () => {} }) => (pi) => {
+export const filmAgentExtension = ({ tools, execute, openEdit, onError, say, openScene = () => {}, cancelWork = () => {}, onReset = () => {} }) => (pi) => {
   tools.forEach((t) => pi.registerTool({
     name: t.name,
     label: t.name,
@@ -71,7 +72,7 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, openScen
     name: 'open_edit',
     label: 'open_edit',
     description: "Open the Edit workbench on a picture or a video, so the director can mark what changes and say what it becomes. Waits for them. A picture answers with their words and any marks picture: then call edit_image. A video answers with a region map and a note per colour: then write_prompt for video_edit and edit_video. Use it when words can't show where.",
-    parameters: { type: 'object', properties: { source: { type: 'string', description: 'The picture or video, e.g. R1, T3 or @Morwen.' }, words: { type: 'string', description: 'What they have said so far, unchanged.' } }, required: ['source'] },
+    parameters: { type: 'object', properties: { source: { type: 'string', description: 'The picture or video, by its name, e.g. R1 or T3, or @ and a Cast & World name.' }, words: { type: 'string', description: 'What they have said so far, unchanged.' } }, required: ['source'] },
     execute: async (id, params) => ({ content: [{ type: 'text', text: JSON.stringify(await openEdit(params.source, params.words || '')) }], details: undefined }),
   });
   pi.registerTool({
@@ -79,7 +80,7 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, openScen
     label: 'open_scene',
     description: "Open FilmJam for the director to lay out a shot from above: who stands where, how they move, the cameras. It opens empty unless they have a layout in progress. Use it when they ask for previz. It returns at once; when they press Render previz there, you are asked to render that layout.",
     parameters: { type: 'object', properties: {} },
-    execute: async () => { openScene(); return { content: [{ type: 'text', text: 'FilmJam is open. The director lays the shot out there; tell them to press Render previz when it is ready.' }], details: undefined }; },
+    execute: async () => { openScene(); return { content: [{ type: 'text', text: say('scene-open') }], details: undefined }; },
   });
   // The Edit control on a picture or a video sends /edit; it is not in the typed list.
   pi.registerCommand('edit', {
@@ -91,12 +92,12 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, openScen
         if (out.cancelled) return;
         if (out.kind === 'video') {
           await pi.sendUserMessage([
-            `Edit @${out.mention} in the areas marked on @${out.map}, a region map: each colour marks one change, black stays as it is.`,
-            ...out.marks.map((k) => `- ${k.color}: ${k.note}${k.ref ? ` (it looks like @${k.ref})` : ''}`),
+            say('edit-video', { mention: out.mention, map: out.map }),
+            ...out.marks.map((k) => say(k.ref ? 'edit-video-mark-ref' : 'edit-video-mark', { color: k.color, note: k.note, ref: k.ref })),
           ].join('\n'));
           return;
         }
-        await pi.sendUserMessage([`Edit @${out.mention}: ${out.words}`, out.marked ? `Attached: ${out.marked} (the picture with their marks).` : ''].filter(Boolean).join('\n\n'));
+        await pi.sendUserMessage([say('edit-picture', { mention: out.mention, words: out.words }), out.marked ? say('edit-picture-marked', { marked: out.marked }) : ''].filter(Boolean).join('\n\n'));
       } catch (e) { onError(e.message); }
     },
   });

@@ -2,6 +2,7 @@
 // normalized scene (see format.js). The lens maths is the lens test's (tools/lens_test/blockout.py): a
 // 36 mm full-frame sensor, horizontal field of view 2·atan(18 / f), the frame's height set by its ratio.
 import { CHARACTER, camerasOf } from './format';
+import { hydrateSkills, promptStepNow, promptsReady } from '../skills';
 
 export const SENSOR_W = 36;
 const NEAR = 0.1;
@@ -135,18 +136,29 @@ export const moveSeen = (scene, from, to, p, pEnd = p) => {
   return { from: a, to: b, kinds: kinds.length ? kinds : ['stays in place in frame'] };
 };
 
-// THE LENS TABLE: what a focal length looks like. A bare number never goes to Seedance (the lens test:
-// the number alone was ignored; the visible description held).
+// THE LENS TABLE: which description a focal length takes. The descriptions are the scene prompt
+// file's lens steps; a bare number never goes to Seedance (the lens test: the number alone was
+// ignored; the visible description held).
 export const LENSES = [
-  { max: 20, words: 'an ultra-wide lens: a very wide view takes in the whole space and plenty of ceiling or sky, lines rush toward the distance, near things look big and far things tiny, edges stretch slightly, everything sharp' },
-  { max: 30, words: 'a wide lens: a wide view shows the surroundings around the subjects, depth feels exaggerated, the background looks small and far, nearly everything sharp' },
-  { max: 45, words: 'a moderately wide lens: a natural, slightly wide view, the space reads clearly around the subjects, the background in normal proportion and only slightly soft' },
-  { max: 65, words: 'a normal lens: perspective as the eye sees it, the background in natural proportion behind the subjects, a little soft' },
-  { max: 110, words: 'a short telephoto lens: a tighter view, the subject separated from a softly blurred background, the background slightly enlarged and flattened toward the subject' },
-  { max: 180, words: 'a telephoto lens: a narrow view, the background compressed and enlarged close behind the subject, strongly blurred, little of the surroundings visible' },
-  { max: Infinity, words: 'a long telephoto lens: a very narrow view, the background flattened into a wall right behind the subject and heavily blurred, depth almost gone' },
+  { max: 20, step: 'lens-ultra-wide' },
+  { max: 30, step: 'lens-wide' },
+  { max: 45, step: 'lens-moderately-wide' },
+  { max: 65, step: 'lens-normal' },
+  { max: 110, step: 'lens-short-telephoto' },
+  { max: 180, step: 'lens-telephoto' },
+  { max: Infinity, step: 'lens-long-telephoto' },
 ];
-export const lensWords = (lens) => `${LENSES.find((l) => lens <= l.max).words} (about ${Math.round(hfovOf(lens))}° across)`;
+export const lensStep = (lens) => LENSES.find((l) => lens <= l.max).step;
+const acrossWords = (lens) => `about ${Math.round(hfovOf(lens))}° across`;
+// A lens as a prompt says it. The prompt files must have been read.
+const lensText = (lens) => `${promptStepNow('scene', lensStep(lens))} (${acrossWords(lens)})`;
+// The same for a screen: until the prompt files are read it shows the angle alone, and asks for them.
+let asked = false;
+export const lensWords = (lens) => {
+  if (promptsReady()) return lensText(lens);
+  if (!asked) { asked = true; hydrateSkills().catch(() => { asked = false; }); }
+  return acrossWords(lens);
+};
 
 // Every fact a shot's prompt needs, per camera in cut order: the camera, what is in frame at the start
 // and at the end, and how each move in the shot reads from it.
@@ -171,16 +183,20 @@ export const shotFacts = (scene) => camerasOf(scene).map((cam) => {
     });
   });
   return {
-    camera: { ...cam, lensWords: lensWords(cam.lens) },
+    camera: { ...cam, lensStep: lensStep(cam.lens) },
     start: view(start, 'start'),
     end: view(end, 'end'),
     moves,
   };
 });
 
-// What a thing is called in an animatic: its colour, then a figure or the object's kind, without
-// an article of its own ("The Kite" is the purple kite).
-export const blockName = (x) => `the ${x.color} ${x.type === 'character' ? 'figure' : String(x.preset || x.name).toLowerCase().replace(/^(the|an?)\s+/, '')}`;
+// What a thing is called in an animatic, in three fixed forms: a person is "<colour> figure", a thing
+// with a preset is "<colour> <preset>", and any other thing goes by its own name, unchanged, with its
+// colour after it. blockToken is the fixed form (none for a thing that goes by its name); blockMark
+// is the words a prompt must carry for it.
+export const blockToken = (x) => (x.type === 'character' ? `${x.color} figure` : x.preset ? `${x.color} ${x.preset}` : '');
+export const blockName = (x) => (blockToken(x) ? `the ${blockToken(x)}` : `${String(x.name).trim()} (${x.color})`);
+export const blockMark = (x) => blockToken(x) || String(x.name).trim();
 
 const cameraMoveWords = (cam) => {
   if (cam.move === 'push') return `the camera pushes straight in about ${(cam.push ?? 1.5).toFixed(1)} m`;
@@ -200,7 +216,7 @@ const placeWords = (x) => `${blockName(x)}${x.type === 'character' ? ` (${x.name
 export const factsText = (facts) => facts.map((shot, i) => {
   const c = shot.camera;
   return [
-    `SHOT ${i + 1}: ${c.seconds} s. Seen through ${c.lensWords}, the camera ${c.height} m above the ground; ${cameraMoveWords(c)}.`,
+    `SHOT ${i + 1}: ${c.seconds} s. Seen through ${lensText(c.lens)}, the camera ${c.height} m above the ground; ${cameraMoveWords(c)}.`,
     `At the start, in frame, nearest first: ${shot.start.map(placeWords).join('; ') || 'nothing'}.`,
     shot.moves.length ? `Moves in this shot, in order: ${shot.moves.map((m, k) => `${k + 1}. ${blockName({ ...m, type: 'character' })} (${m.name}) ${m.action}; from this camera it ${m.kinds.join(' and ')}${m.from.inFrame && m.to.inFrame ? `, from ${m.from.where} of frame to ${m.to.where} of frame` : ''}, ${m.from.distance.toFixed(1)} m → ${m.to.distance.toFixed(1)} m from the camera`).join('; ')}.` : 'Nobody moves in this shot.',
     `At the end, in frame, nearest first: ${shot.end.map(placeWords).join('; ') || 'nothing'}.`,

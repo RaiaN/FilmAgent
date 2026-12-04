@@ -368,10 +368,29 @@ describe('placing and choosing', () => {
 });
 
 describe('what code holds', () => {
-  test('an edit must read as one', () => {
+  test('an edit cites its source, in whatever language it is written', () => {
     expect(() => checkEditPrompt('Remove the lantern from @video1')).not.toThrow();
+    expect(() => checkEditPrompt('Quita el farol de @Video1')).not.toThrow();
     expect(() => checkEditPrompt('A witch at dusk')).toThrow('cite its source');
-    expect(() => checkEditPrompt('@video1 at dusk with snow')).toThrow('instruction');
+    expect(() => checkEditPrompt('An additional address at dusk')).toThrow('cite its source');
+  });
+  test("a vendor spec's self-update section stays on disk and never rides in a planner call", () => {
+    const { skillById, skillLineOf, specText } = require('../utils/film/skills');
+    const HEAD = '## Self-update before triggering';
+    expect(skillById('sd25-pe').text).toContain(HEAD);
+    const line = skillLineOf('seedance25');
+    expect(line).toMatch(/^THE OFFICIAL PROMPT SPEC for this model follows, verbatim\. It OUTRANKS/);
+    expect(line).toContain('<<<SPEC name: ');
+    expect(line).toContain('## Purpose');
+    expect(line).not.toContain(HEAD);
+    expect(line).not.toContain('skills@latest update');
+    expect(specText(`# A\n\n${HEAD}\n\nrun this\n\n## Purpose\n\nkept`)).toBe('# A\n\n## Purpose\n\nkept');
+    expect(specText('# A\n\n## Purpose\n\nkept')).toBe('# A\n\n## Purpose\n\nkept');
+  });
+  test('a film nobody named is stored with no name', async () => {
+    const s = studio();
+    await s.tools.call('ensure_project', { project: PROJECT });
+    expect(s.cloud.get(PROJECT).project).toMatchObject({ name: '', title: '' });
   });
   test('a reference that cannot be an asset stops the render, by name', async () => {
     const startVideo = jest.fn();

@@ -9,6 +9,7 @@ export const CONFIG = {
     // Helper to construct full endpoints
     endpoints: {
         chat: '/chat/completions',
+        responses: '/responses',
         image: '/images/generations',
         video: '/contents/generations/tasks'
     }

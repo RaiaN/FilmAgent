@@ -150,8 +150,8 @@ export default async function handler(req, res) {
     s.busy = true;
     const added = [];
     try {
-    // The film may be new: its first sentence is what makes it worth keeping.
-    await tools('ensure_project', { project, name: name || 'Untitled film' });
+    // The film may be new: its first sentence is what makes it worth keeping. Its name is the director's, or none.
+    await tools('ensure_project', { project, name: String(name || '').trim() });
     // What the director attaches comes in first, under its short name.
     for (const a of attachments) {
       // eslint-disable-next-line no-await-in-loop
@@ -159,13 +159,12 @@ export default async function handler(req, res) {
       added.push({ name: r.name, file: a.name, ...(r.not_usable_as_reference ? { problem: r.not_usable_as_reference } : {}) });
     }
     } catch (e) { s.busy = false; throw e; }
-    const said = [String(text || '').trim(), added.length ? `Attached: ${added.map((a) => `${a.name} (${a.file})`).join(', ')}.` : ''].filter(Boolean).join('\n\n');
     add(s, { type: 'you', text: String(text || '').trim(), attached: added });
     s.stopped = false;
     if (!s.child) await start(s, tools, req.headers.host);
     if (!s.child) { s.busy = false; throw new Error('The agent did not start.'); }
     s.busy = true;
-    s.child.stdin.write(`${JSON.stringify({ type: 'say', text: said })}\n`);
+    s.child.stdin.write(`${JSON.stringify({ type: 'say', text: String(text || '').trim(), attached: added.map((a) => `${a.name} (${a.file})`) })}\n`);
     return res.status(200).json({ busy: true, attached: added });
   } catch (e) {
     return res.status(400).json({ error: e.message || String(e) });

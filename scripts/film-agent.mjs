@@ -13,13 +13,16 @@ import path from 'path';
 import readline from 'readline';
 import { createAgentSessionFromServices, createAgentSessionRuntime, createAgentSessionServices, ModelRuntime, SessionManager, SettingsManager } from '@earendil-works/pi-coding-agent';
 import { FILM_COMMANDS, createWorkbenches, filmAgentExtension, resultToEdit } from './film-agent-extension.mjs';
-import { RENDERS, createRunRules } from '../utils/film/agentRules.mjs';
+import { RENDERS, agentSkill, createRunRules } from '../utils/film/agentRules.mjs';
 
 const BASE = process.env.FILM_TOOLS_URL || 'http://localhost:3000';
 const TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime' };
 // Tools the harness uses for the agent: it never picks a project, files arrive as attachments, and the
 // script is the director's own.
 const HARNESS_ONLY = ['ensure_project', 'read_skill', 'add_media', 'archive', 'forget_media', 'enhance_prompt', 'merge_film', 'settle_renders', 'results', 'read_transcript', 'save_transcript', 'save_scene', 'write_screenplay', 'set_script'];
+
+// The agent's skill file: its method is the system prompt, its steps are what the harness says to the agent.
+const { method, say } = agentSkill(fs.readFileSync(path.join('skills', 'agent', 'film-agent', 'SKILL.md'), 'utf8'));
 
 const argv = process.argv.slice(2);
 const option = (flag) => { const i = argv.indexOf(flag); return i >= 0 ? argv.splice(i, 2)[1] : null; };
@@ -91,7 +94,7 @@ for (const file of attachments) {
   attached.push(`${r.name} (${path.basename(file)})`);
 }
 
-let rules = createRunRules();
+let rules = createRunRules(say);
 const trace = [];
 const toToolResult = async (name, out) => {
   if (name !== 'look' || (!out.frames && !out.image_url)) return [{ type: 'text', text: JSON.stringify(out) }];
@@ -111,7 +114,7 @@ const WRITTEN = ['generate_video', 'edit_video', 'generate_image'];
 const written = new Set();
 const runTool = async (t, params) => {
   const refused = rules.before(t.name, params) || (WRITTEN.includes(t.name) && !written.has(String(params.prompt || '').trim())
-    ? `${t.name} takes a prompt from write_prompt, unchanged. Write this one with write_prompt first.` : '');
+    ? say('written-first', { tool: t.name }) : '');
   if (refused) { trace.push({ tool: t.name, refused }); throw new Error(refused); }
   try {
     const out = await call(t.name, t.usesProject ? { ...params, project } : params);
@@ -144,13 +147,8 @@ fs.writeFileSync(path.join(agentDir, 'models.json'), JSON.stringify({ providers:
 const modelRuntime = await ModelRuntime.create({ authPath: path.join(agentDir, 'auth.json'), modelsPath: path.join(agentDir, 'models.json') });
 const model = modelRuntime.getModel('ark', modelId) || die(`Pi did not take the model ${modelId}.`);
 
-const method = fs.readFileSync(path.join('skills', 'agent', 'film-agent', 'SKILL.md'), 'utf8').replace(/^---[\s\S]*?---\s*/, '');
 // What the agent can offer: the director's commands. The models' prompt specs are write_prompt's.
-const offer = [
-  '## What the director can type',
-  ...FILM_COMMANDS.map((c) => `- /${c.name}: ${c.description}`),
-  'When they ask what you can do, or whether you can do something one of these does, tell them the command.',
-].join('\n');
+const offer = say('commands', { commands: FILM_COMMANDS.map((c) => `- /${c.name}: ${c.description}`).join('\n') });
 // A model call that goes silent ends after three minutes: a planner thinking hard at high effort can
 // stay quiet for over a minute before it writes. It gets one retry, said out loud in the session: nothing has been rendered or spent at that point.
 const settingsManager = SettingsManager.inMemory({ retry: { enabled: true, maxRetries: 1, baseDelayMs: 500 }, httpIdleTimeoutMs: 180000 });
@@ -160,7 +158,7 @@ const createRuntime = async ({ cwd, sessionManager, sessionStartEvent }) => {
     cwd, agentDir, modelRuntime, settingsManager,
     resourceLoaderOptions: {
       noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, systemPrompt: `${method}\n\n${offer}`,
-      extensionFactories: [filmAgentExtension({ tools: agentTools, execute: runTool, openEdit, openScene: (plan) => emit({ type: 'open_view', view: 'scene', ...(plan ? { plan } : {}) }), onError: (text) => emit({ type: 'error', text }), cancelWork: () => workbenches.cancelAll(), onReset: () => emit({ type: 'reset' }) })],
+      extensionFactories: [filmAgentExtension({ tools: agentTools, execute: runTool, openEdit, say, openScene: (plan) => emit({ type: 'open_view', view: 'scene', ...(plan ? { plan } : {}) }), onError: (text) => emit({ type: 'error', text }), cancelWork: () => workbenches.cancelAll(), onReset: () => emit({ type: 'reset' }) })],
     },
   });
   return { ...(await createAgentSessionFromServices({ services, sessionManager, sessionStartEvent, model, thinkingLevel: thinking, noTools: 'builtin' })), services, diagnostics: services.diagnostics };
@@ -217,7 +215,7 @@ const bind = async () => {
     waitForIdle: () => runtime.session.waitForIdle(),
     newSession: async (o) => {
       const out = await runtime.newSession(o);
-      rules = createRunRules();
+      rules = createRunRules(say);
       await bind();
       return out;
     },
@@ -233,7 +231,7 @@ if (serve) {
   let running = false;
   const run = async (text) => {
     running = true;
-    rules = createRunRules();
+    rules = createRunRules(say);
     modelError = '';
     try {
       await runtime.session.prompt(text);
@@ -253,13 +251,15 @@ if (serve) {
     } else if (m.type === 'answer') {
       workbenches.answer(m.id, m.value);
     } else if (m.type === 'say') {
-      if (running && m.text.startsWith('/')) runtime.session.prompt(m.text).catch((e) => emit({ type: 'error', text: e.message || String(e) }));
-      else if (running) runtime.session.steer(m.text).catch((e) => emit({ type: 'error', text: e.message || String(e) }));
-      else run(m.text);
+      // What came attached is named after the director's words.
+      const told = [m.text, m.attached?.length ? say('attached', { list: m.attached.join(', ') }) : ''].filter(Boolean).join('\n\n');
+      if (running && m.text.startsWith('/')) runtime.session.prompt(told).catch((e) => emit({ type: 'error', text: e.message || String(e) }));
+      else if (running) runtime.session.steer(told).catch((e) => emit({ type: 'error', text: e.message || String(e) }));
+      else run(told);
     }
   });
 } else {
-  const message = [sentence, attached.length ? `Attached: ${attached.join(', ')}.` : ''].filter(Boolean).join('\n\n');
+  const message = [sentence, attached.length ? say('attached', { list: attached.join(', ') }) : ''].filter(Boolean).join('\n\n');
   console.log(`project ${project}${attached.length ? ` · attached ${attached.join(', ')}` : ''}`);
   try {
     await runtime.session.prompt(message);

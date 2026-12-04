@@ -12,7 +12,8 @@ import { isValidAssetGroupId } from '../assetGroupId';
 //   3. nothing — the caller generates once, creates the group, and persists it here.
 // The file lives next to the media store: one identity per machine, all projects.
 
-const STORE_DIR = path.join(os.homedir(), '.modelark-starter-kit');
+// The app's folder on this machine: the media store and the small files beside it.
+export const STORE_DIR = path.join(os.homedir(), '.modelark-starter-kit');
 const GROUP_FILE = path.join(STORE_DIR, 'asset-group.json');
 
 export const readPersistedAssetGroupId = () => {

@@ -6,11 +6,14 @@
 //
 // Result: { nodes, focusId, link? } — nodes to add (top-level positions relative to where the
 // Canvas places them), the node to show, and for a shot the link to record in the Studio.
-import { findShot, pickedOf, shotRefs, modelText, shotNumber } from './model';
+import { defaultVideoModelKey } from '../suiteConfig';
+import { DEFAULT_SHOT_SECONDS, findShot, modelOfShot, pickedOf, shotRefs, modelText, shotNumber } from './model';
 
 const BOARD_PLATE = /^v-b-bible-(.+)$/; // a plate the mirror brought in from a Canvas node
 const BOARD_TAKE = /^v-(.+)$/;
 const GRID = { pad: 12, header: 34, cols: 5, cellW: 240, cellH: 212 };
+// The longest first cut a SHOT card opens with, in seconds.
+const CARD_CUT_SECONDS = 6;
 
 const imageNode = (id, { url, cacheUrl, label, position, extra = {} }) => ({
   id, type: 'asset', position,
@@ -21,7 +24,7 @@ const videoNode = (id, v, { label, position, parentId, hidden }) => ({
   data: {
     kind: 'video', url: v.url, cacheUrl: v.cacheUrl || null, posterUrl: v.posterUrl || '', lastFrameUrl: v.lastFrameUrl || '', format: v.format || '',
     label, locked: false, layerId: null, sourceRefs: [], meta: {}, preserved: true, createdAt: Date.now(), studioVersionId: v.id,
-    ...(v.draft?.taskId ? { draft: { taskId: v.draft.taskId, modelKey: v.draft.modelKey || 'seedance25', createdAt: v.draft.at || Date.now() } } : {}),
+    ...(v.draft?.taskId ? { draft: { taskId: v.draft.taskId, modelKey: v.draft.modelKey || v.model || defaultVideoModelKey(), createdAt: v.draft.at || Date.now() } } : {}),
   },
 });
 
@@ -75,9 +78,9 @@ export const shotToCanvas = (s, sceneId, shotId) => {
     id: cardId, type: 'cut', position: { x: 0, y: 0 },
     data: {
       cut: Math.max(0, n - 1), beat: shot.title, job: shot.turn || '',
-      cuts: [{ action: '', seconds: Math.min(6, Number(shot.seconds) || 6) }],
-      promptOverride: modelText(s, shot.motion || shot.quote, imageOf), videoModel: 'seedance25', audio: shot.audio || '',
-      durationSec: Number(shot.seconds) || 8, refIds, direct: true,
+      cuts: [{ action: '', seconds: Math.min(CARD_CUT_SECONDS, Number(shot.seconds) || CARD_CUT_SECONDS) }],
+      promptOverride: modelText(s, shot.motion || shot.quote, imageOf), videoModel: modelOfShot(s, shot), audio: shot.audio || '',
+      durationSec: Number(shot.seconds) || DEFAULT_SHOT_SECONDS, refIds, direct: true,
       assetRefs: [],
       keyframes: [],
       audioRefs: [], videoRefs: [],

@@ -1,6 +1,9 @@
 import crypto from 'crypto';
 import { TosClient } from '@volcengine/tos-sdk';
 
+// How long a signed link works, in seconds: 7 days.
+export const PRESIGN_SECONDS = 604800;
+
 // NO default region — MODELARK_TOS_REGION is required wherever TOS is used
 // (configured-or-error, like every other deployment value; a silent region default
 // pointed misconfigured deployments at the wrong geography).
@@ -97,7 +100,7 @@ export async function uploadLocalMediaToTos({
     bucket: tosBucket,
     key: objectKey,
     method: 'GET',
-    expires: 604800,
+    expires: PRESIGN_SECONDS,
   });
   const fetchUrl = String(tosPublicBaseUrl || '').trim() ? objectUrl : signedUrl;
 
@@ -198,7 +201,7 @@ export async function putTosObject({ accessKey, secretKey, tosBucket, tosRegion,
 // Presigned GET for an EXISTING object — the way to hand a model service (Seedance
 // fetching a reference clip) something it can download from a private bucket WITHOUT
 // moving any bytes through us. 7 days = the presign maximum.
-export function presignTosObject({ accessKey, secretKey, tosBucket, tosRegion, tosEndpoint, objectKey, expires = 604800 }) {
+export function presignTosObject({ accessKey, secretKey, tosBucket, tosRegion, tosEndpoint, objectKey, expires = PRESIGN_SECONDS }) {
   const client = makeClient({ accessKey, secretKey, tosRegion, tosEndpoint });
   return client.getPreSignedUrl({ bucket: tosBucket, key: objectKey, method: 'GET', expires });
 }

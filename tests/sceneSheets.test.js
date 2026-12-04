@@ -23,6 +23,7 @@ const sheet = (over = {}) => ({
   seconds: 12,
   landmarks: 'front door at one end; coat rack on the right as you come in',
   views: [{ name: 'Doorway', from: 'just inside the front door, looking down the hall' }, { name: 'Side', from: 'against the left wall, door at frame left' }],
+  targets: ['the sigils on the left wall', 'the front door'],
   start: 'Dan seen from behind, just inside the door, looking at the sigils on the left wall.',
   beats: [
     { view: 'Doorway', seconds: 7, size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan walks slowly down the hall.', looksAt: 'the sigils on the left wall' },
@@ -59,17 +60,25 @@ describe('the 1st AD blocks one scene', () => {
     expect(prompt).toMatch(/ends on this frame: Dan at the back-room door\./);
     expect(out.landmarks).toBe('the fixed landmarks');
   });
-  test('people with no plate are named by the script', async () => {
-    const ctx = reasoner(sheet());
-    await blockScene({ ...ARGS, unplated: ['The Doll'] }, ctx);
-    expect(ctx.client.reason.mock.calls[0][0].prompt).toMatch(/with no plate \(use these script names\): The Doll/);
-  });
-  test('a beat that looks at the lens is re-asked once, then an error naming the scene', async () => {
+  test('eyes go to one of the sheet\'s own targets or people, by its exact name: anything else is re-asked once, then an error naming the scene', async () => {
     const bad = sheet({ beats: [{ view: 'Doorway', seconds: 12, size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan walks.', looksAt: 'the camera' }] });
     const ctx = reasoner(bad, bad);
-    await expect(blockScene(ARGS, ctx)).rejects.toThrow(/INT\. ENTRY HALL – NIGHT failed the checks: .*someone looks at the camera/);
+    await expect(blockScene(ARGS, ctx)).rejects.toThrow(/INT\. ENTRY HALL – NIGHT failed the checks: beat 1: looksAt "the camera" is not one of the sheet's targets or people \(the sigils on the left wall, the front door, Dan\)/);
     expect(ctx.client.reason).toHaveBeenCalledTimes(2);
-    expect(ctx.client.reason.mock.calls[1][0].prompt).toMatch(/RETRY/);
+    expect(ctx.client.reason.mock.calls[1][0].prompt).toMatch(/RETRY — your previous answer broke these rules; fix every one:\n• beat 1: looksAt "the camera"/);
+    const person = sheet({ beats: [{ view: 'Doorway', seconds: 12, size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan walks.', looksAt: 'dan' }] });
+    expect((await blockScene(ARGS, reasoner(person))).beats[0].looksAt).toBe('dan');
+  });
+  test('the brief is the step\'s lines, a line with nothing to say left out, the scene\'s words untouched', async () => {
+    const ctx = reasoner(sheet());
+    await blockScene({ ...ARGS, scene: { ...SCENE, text: 'DAN  steps {note} inside.\n\nHe stops.' } }, ctx);
+    expect(ctx.client.reason.mock.calls[0][0].prompt).toBe('THE SCENE TO BLOCK — INT. ENTRY HALL – NIGHT\nPlace: Entry Hall.\nThe place has no landmarks yet — set them.\nThe scene\'s words:\n"""\nDAN  steps {note} inside.\n\nHe stops.\n"""\nBlock this scene and return the JSON.');
+    await expect(blockScene({ ...ARGS, scene: { place: 'Entry Hall', text: 'Dan steps inside.' } }, reasoner(sheet()))).rejects.toThrow(/no slugline or title/);
+  });
+  test('a blocked scene carries its shot text', async () => {
+    const out = await blockScene(ARGS, reasoner(sheet()));
+    expect(out.motion).toBe(sceneMotion(sheet()));
+    expect(sceneMotion({ ...sheet(), motion: 'kept' })).toBe('kept');
   });
   test('a beat on an unlisted view or a length out of range is re-asked', async () => {
     const ctx = reasoner(sheet({ seconds: 40, beats: [{ view: 'Overhead', seconds: 40, size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan walks.', looksAt: 'the floor' }] }), sheet());
@@ -93,23 +102,35 @@ describe('the 1st AD blocks one scene', () => {
     expect(retry).toMatch(/beat 1: "Mia" is not one of the scene's people \(Dan\)/);
     expect(retry).toMatch(/beat 2: seconds must be a whole number, 2 or more/);
   });
+  test('a person named in other letter case is that person, under the film\'s spelling', async () => {
+    const out = await blockScene({ ...ARGS, people: [{ name: 'DAN', aka: [] }] }, reasoner(sheet()));
+    expect(out.beats.map((b) => b.who)).toEqual([['DAN'], ['DAN']]);
+  });
   test('the sheet reads as the shot text: a new view is a cut, every beat says where eyes go', () => {
     const text = sceneMotion(sheet());
     expect(text).toMatch(/Shot 1 — the camera is just inside the front door[^\n]*Wide shot, the camera holds still\. Dan walks/);
     expect(text).toMatch(/Close shot, camera: pan\./);
     expect(text).toMatch(/Shot 2 — the shot cuts to the camera against the left wall/);
     expect(text).toMatch(/Eyes on: the front door\./);
+    expect(text.split('\n')[0]).toBe('Landmarks: front door at one end; coat rack on the right as you come in');
+    expect(text.split('\n').pop()).toBe('At the end: Dan walks out of frame toward the back room.');
   });
 });
 
 const SCRIPT = 'EXT. TERRACE – DAY\nELIAS VOSS (40) parks. LILA (8) hugs a rabbit.\n\nINT. FLAT – NIGHT\nElias opens the door. Lila follows.\n\nINT. FLAT – NIGHT\nElias finds the closet.';
 
 describe('the shot list', () => {
-  test('one person is listed once: "Elias" beside "Elias Voss" is re-asked', async () => {
-    const ctx = reasoner({ people: [{ name: 'ELIAS VOSS' }, { name: 'Elias' }, { name: 'Lila' }] }, { people: [{ name: 'ELIAS VOSS', aka: ['Elias'] }, { name: 'LILA' }] });
+  test('one name under two people is re-asked; names keep the script\'s spelling', async () => {
+    const ctx = reasoner({ people: [{ name: 'ELIAS VOSS', aka: ['Elias'] }, { name: 'Elias' }, { name: 'Lila' }] }, { people: [{ name: 'ELIAS VOSS', aka: ['Elias'] }, { name: 'LILA' }] });
     const people = await peopleOfScript({ script: SCRIPT }, ctx);
-    expect(ctx.client.reason.mock.calls[1][0].prompt).toMatch(/RETRY[\s\S]*look like one person/);
-    expect(people).toEqual([{ name: 'Elias Voss', aka: ['Elias'] }, { name: 'Lila', aka: [] }]);
+    expect(ctx.client.reason.mock.calls[0][0].prompt).toBe(`THE SCRIPT:\n"""\n${SCRIPT}\n"""\n\nReturn the JSON.`);
+    expect(ctx.client.reason.mock.calls[1][0].prompt).toMatch(/RETRY — your previous answer broke these rules; fix every one:\n• "ELIAS VOSS" and "Elias" both go by "Elias"/);
+    expect(people).toEqual([{ name: 'ELIAS VOSS', aka: ['Elias'] }, { name: 'LILA', aka: [] }]);
+  });
+  test('two people whose names share a word are two people: nothing is guessed from the words', async () => {
+    const ctx = reasoner({ people: [{ name: 'ELIAS VOSS' }, { name: 'Elias' }, { name: 'Lila' }] });
+    expect(await peopleOfScript({ script: SCRIPT }, ctx)).toHaveLength(3);
+    expect(ctx.client.reason).toHaveBeenCalledTimes(1);
   });
   test('a name the script never uses is re-asked, then an error', async () => {
     const bad = { people: [{ name: 'Elias Voss', aka: ['Eli'] }] };
@@ -119,7 +140,7 @@ describe('the shot list', () => {
     const nobody = (over = {}) => sheet({ ...over, beats: sheet().beats.map((b) => ({ ...b, who: [] })) });
     const ctx = reasoner({ people: [{ name: 'Elias Voss', aka: ['Elias'] }, { name: 'Lila' }] }, nobody(), nobody(), nobody({ landmarks: 'ignored' }));
     const list = await shotList({ script: SCRIPT }, ctx);
-    expect(list.scenes.map((sc) => [sc.n, sc.place, sc.people])).toEqual([[1, 'Terrace', ['Elias Voss', 'Lila']], [2, 'Flat', ['Elias Voss', 'Lila']], [3, 'Flat', ['Elias Voss']]]);
+    expect(list.scenes.map((sc) => [sc.n, sc.place, sc.people])).toEqual([[1, 'TERRACE', ['Elias Voss', 'Lila']], [2, 'FLAT', ['Elias Voss', 'Lila']], [3, 'FLAT', ['Elias Voss']]]);
     const third = ctx.client.reason.mock.calls[3][0].prompt;
     expect(third).toMatch(/landmarks are FIXED/);
     expect(third).toMatch(/ends on this frame: Dan walks out of frame/);
@@ -211,14 +232,5 @@ describe('Camera never sends anyone toward the lens', () => {
     expect(ctx.client.reason).toHaveBeenCalledTimes(1);
     expect(ctx.client.reason.mock.calls[0][0].systemPrompt).toMatch(/EYES: in every beat/);
     expect(ctx.client.reason.mock.calls[0][0].systemPrompt).toMatch(/"toCamera": after writing the prompt, read it back/);
-  });
-});
-
-describe('names from capitals', () => {
-  const { display } = require('../utils/film/core/shotList');
-  test('every word starts with a capital, and nothing after an apostrophe does', () => {
-    expect(display("MORWEN'S COTTAGE")).toBe("Morwen's Cottage");
-    expect(display('HEMLOCK VILLAGE-SQUARE')).toBe('Hemlock Village-Square');
-    expect(display('Already Written')).toBe('Already Written');
   });
 });

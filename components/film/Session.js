@@ -299,7 +299,7 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
     >
       <div style={{ padding: '12px 18px', borderBottom: `1px solid ${C.line}`, minHeight: 28 }}>{head}</div>
       <div style={{ overflowY: 'auto', padding: 18, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, alignContent: 'start' }}>
-        {thread.length === 0 && <div style={{ color: C.text, fontSize: 15, lineHeight: 1.6 }}>Attach references or a clip and say what you want. Type @ to refer to anything in the film: “@T3 at 0:04, keep this light”.</div>}
+        {thread.length === 0 && <div style={{ color: C.text, fontSize: 15, lineHeight: 1.6 }}>Attach references or a clip and say what you want. Type @ to refer to anything in the film.</div>}
         {thread.map((m) => <Line key={m.n} m={m} live={busy} onShow={onShowResult} results={results} />)}
         {pending && (
           <div style={{ justifySelf: 'end', maxWidth: '90%', background: C.accentSoft, border: '1px solid rgba(255,150,38,0.22)', borderRadius: '12px 12px 4px 12px', padding: '9px 12px', fontSize: 14.5, color: C.ink, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>

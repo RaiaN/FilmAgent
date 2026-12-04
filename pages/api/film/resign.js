@@ -1,5 +1,5 @@
 import { TosClient } from '@volcengine/tos-sdk';
-import { requireTosRegion, getDefaultTosEndpoint, tosObjectKeyFromUrl } from '../../../utils/server/tosUpload';
+import { PRESIGN_SECONDS, requireTosRegion, getDefaultTosEndpoint, tosObjectKeyFromUrl } from '../../../utils/server/tosUpload';
 
 // Mint a fresh presigned GET link for an object this app already owns in TOS.
 // The "stable" URL preserve hands out is only truly stable when the bucket is
@@ -43,7 +43,7 @@ export default async function resignHandler(req, res) {
       region: resolvedRegion,
       endpoint: String(tosEndpoint || '').trim() || getDefaultTosEndpoint(resolvedRegion),
     });
-    const signed = client.getPreSignedUrl({ bucket: tosBucket, key, method: 'GET', expires: 604800 });
+    const signed = client.getPreSignedUrl({ bucket: tosBucket, key, method: 'GET', expires: PRESIGN_SECONDS });
     return res.status(200).json({ url: signed, objectKey: key });
   } catch (error) {
     return res.status(500).json({ error: 'Re-sign failed', details: error.message });

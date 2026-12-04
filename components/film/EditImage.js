@@ -70,7 +70,7 @@ export const EditImage = ({ result, words = '', onCancel, onUse }) => {
         {strokes.length > 0 && <span role="button" className="st-ghost" onClick={() => setStrokes((st) => st.slice(0, -1))} style={{ cursor: 'pointer', textDecoration: 'underline' }}>Undo</span>}
         {strokes.length > 0 && <span role="button" className="st-ghost" onClick={() => setStrokes([])} style={{ cursor: 'pointer', textDecoration: 'underline' }}>Clear</span>}
       </div>
-      <Input.TextArea aria-label="What changes" autoFocus value={text} onChange={setText} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="What changes, e.g. make the wreath red" style={{ fontSize: 15, flex: '0 0 auto' }} />
+      <Input.TextArea aria-label="What changes" autoFocus value={text} onChange={setText} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="What changes" style={{ fontSize: 15, flex: '0 0 auto' }} />
       {problem && <div style={{ color: C.bad, fontSize: 13, flex: '0 0 auto' }}>{problem}</div>}
       <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flex: '0 0 auto' }}>
         <Button onClick={onCancel}>Cancel</Button>

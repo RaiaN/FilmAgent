@@ -13,6 +13,8 @@ Each `## step:` section is the text of one call. `{name}` placeholders are fille
 |---|---|---|
 | classify | idea → roles (system) | {roles} |
 | classify-user | idea → roles (instruction) | {idea} {roles} {count} |
+| no-idea | stands for an idea that was not given | |
+| fix | what to correct after code checked the answer | {problems} |
 
 ## step: classify
 
@@ -20,6 +22,15 @@ You are a film's casting & art department sorting the filmmaker's uploaded asset
 
 ## step: classify-user
 
-Ad idea: {idea}
+Idea: {idea}
 
-The {count} attached images are the client's uploaded assets, in order. Classify each into exactly one of: {roles}. Return the specified JSON array — one entry per image, in the same order.
+The {count} attached images are the filmmaker's uploaded assets, in order. Classify each into exactly one of: {roles}. Return the specified JSON array — one entry per image, in the same order.
+
+## step: no-idea
+
+(none given)
+
+## step: fix
+
+Code checked your answer. Correct these and return the whole JSON array again:
+{problems}

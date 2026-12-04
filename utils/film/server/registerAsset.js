@@ -1,4 +1,4 @@
-import { callAssetApi, getAssetApiConfig, sleep } from '../../server/assetApi';
+import { ASSET_PROJECT_NAME, callAssetApi, getAssetApiConfig, sleep } from '../../server/assetApi';
 import { getDefaultAssetGroupId } from '../../assetGroupId';
 import { getStableAssetGroupId, persistAssetGroupId } from '../../server/assetGroup';
 
@@ -26,7 +26,7 @@ async function waitForAssetActive({ accessKey, secretKey, assetId, projectName }
     try {
       resp = await callAssetApi({
         action: 'GetAsset',
-        payload: { Id: assetId, ProjectName: projectName || 'default' },
+        payload: { Id: assetId, ProjectName: projectName || ASSET_PROJECT_NAME },
         accessKey,
         secretKey,
       });
@@ -41,7 +41,7 @@ async function waitForAssetActive({ accessKey, secretKey, assetId, projectName }
 }
 
 export async function registerAsset({ accessKey, secretKey, url, name, assetType = 'Image', waitForActive = false }) {
-  const projectName = 'default';
+  const projectName = ASSET_PROJECT_NAME;
   // STABLE group: env override, else the persisted machine-wide id. Only the very
   // first registration ever generates a name (and persists the group it creates) —
   // previously this generated per CALL, minting one throwaway group per asset.

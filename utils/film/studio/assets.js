@@ -16,7 +16,7 @@ export const ASSET_GROUPS = [
 const ONE = { frame: 'Frame', cast: 'Cast', place: 'Place', prop: 'Prop', take: 'Take', cut: 'Cut', upload: 'Upload', picture: 'Picture', plan: 'Plan' };
 const ELEMENT_GROUP = { character: 'cast', location: 'place', prop: 'prop' };
 
-// A name as one word for an @: Morwen's Cottage → Morwens-Cottage.
+// A name as one word for an @: apostrophes go, anything else that is not a letter or digit becomes a hyphen.
 export const mentionSlug = (name) => String(name || '').replace(/['’]/g, '').trim().replace(/[^\p{L}\p{N}_]+/gu, '-').replace(/^-|-$/g, '');
 
 const groupOf = (s, { ref, v }) => {

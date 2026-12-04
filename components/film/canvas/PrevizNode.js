@@ -122,7 +122,7 @@ const PrevizNodeInner = ({ id, data, selected }) => {
                       <Text style={{ ...BLOCK_LABEL, color: '#86909c' }}>HOW TO CORRECT · edits {anim.label || 'the animatic'}</Text>
                       <DraftText
                         textarea value={data.animaticNote} onCommit={(v) => patch({ animaticNote: v })}
-                        placeholder="e.g. at the end, cut to a close-up of Robber 2; Robber 1 stops at the counter instead of walking past it"
+                        placeholder="what to correct"
                         autoSize={{ minRows: 4, maxRows: 8 }} style={{ fontSize: 11 }}
                       />
                       <Button

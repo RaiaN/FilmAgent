@@ -3,7 +3,7 @@ import { Button, Input, InputNumber, Message, Select } from '@arco-design/web-re
 import { MONO } from '../studio/ui';
 import { FILMJAM_CSS, L } from './filmjamTheme';
 import { RefField, resultOf, wordOf } from './RefPicker';
-import { PALETTE, PALETTE_RGB, PLATED, PRESETS, normalizeScene, sceneProblems } from '../../utils/film/scene/format';
+import { CAMERA_DEFAULTS, MAX_SECONDS, MIN_SECONDS, PALETTE, PALETTE_RGB, PLATED, PRESETS, RATIOS, normalizeScene, sceneProblems } from '../../utils/film/scene/format';
 import { usePlayable } from './usePlayable';
 import { hfovOf, lensWords } from '../../utils/film/scene/geometry';
 import { TEMPLATES } from '../../utils/film/scene/templates';
@@ -21,14 +21,28 @@ const RAD = Math.PI / 180;
 const CONE = 14; // metres a camera's view is drawn out to
 const FIT_EDGE = 110; // pixels kept free around a fitted layout, for its icons, names and the board's controls
 const UNIT_PX = 13; // the size on screen of one drawing unit: a label's height
+const SPAN_MAX = 200; // metres across the widest view
+const SPAN_MIN = 4; // metres across the closest view zoomed to by hand
+const FIT_SPAN_MIN = 6; // metres across the closest view Fit goes to
+const FIT_PX_MIN = 120; // pixels of the board a fitted layout is given at least
+const LABEL_SIZE = 1.05; // a name's height, in drawing units
+const CHAR_W = 0.56; // a letter's width, as a share of its height
+const LINE_H = 1.15; // a line of text's height, as a share of its letters' height
+const BASELINE = 0.35; // how far a line's middle sits above its baseline, as a share of its height
+const LABEL_STEP = 0.6; // how far a name moves down to clear another, as a share of its height
+const LABEL_TRIES = 16; // the most times a name moves down
+const FIGURE_UNITS = 1.3; // a person's icon radius on screen, in drawing units
+const FIGURE_MIN_R = 0.3; // a person's true radius in metres: the icon is never smaller
+const SAME_SPOT = 0.3; // metres within which two people share a spot
+const SIDE_BY_SIDE = 2.15; // radii between people drawn side by side
 const hex = (c) => `rgb(${(PALETTE_RGB[c] || PALETTE_RGB.grey).join(',')})`;
 const snap = (v) => Math.round(v * 10) / 10;
 const popup = (node) => node.closest('.filmjam') || document.body;
 const draftKey = (project) => `film-scene-draft:${project || 'none'}`;
 
 const firstScene = () => ({ title: '', ratio: '16:9', seconds: 10, elements: [{ id: 'cam1', type: 'camera', name: 'Camera 1', color: 'grey', x: 0, y: -6, facing: 0, lens: 35, height: 1.5, move: 'static', order: 1 }] });
-// a layout with no duration of its own: the sum of its shots, within 5–30 s
-const durationOf = (scene) => scene.seconds ?? Math.min(30, Math.max(5, scene.elements.filter((e) => e.type === 'camera').reduce((n, c) => n + (c.seconds || 5), 0)));
+// a layout with no duration of its own: the sum of its cameras, within a take's bounds
+const durationOf = (scene) => scene.seconds ?? Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, scene.elements.filter((e) => e.type === 'camera').reduce((n, c) => n + (c.seconds || CAMERA_DEFAULTS.seconds), 0)));
 
 // The board is the plan it came from when nothing on it changed.
 export const sameLayout = (scene, plan) => {
@@ -99,10 +113,15 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
   const [blockout, setBlockout] = useState(null);
   const [busy, setBusy] = useState('');
   const svg = useRef(null);
-  // the board's size on screen: icons and labels are drawn in pixels of it, whatever the zoom
-  const [box, setBox] = useState({ w: 840, h: 520 });
+  // the board's size on screen: icons and labels are drawn in pixels of it, whatever the zoom.
+  // Nothing is drawn or fitted until it is measured.
+  const [box, setBox] = useState(null);
+  const toFit = useRef(null);
   useEffect(() => {
-    if (!svg.current || typeof ResizeObserver === 'undefined') return undefined;
+    if (!svg.current) return undefined;
+    const { width, height } = svg.current.getBoundingClientRect();
+    if (width > 0 && height > 0) setBox({ w: width, h: height });
+    if (typeof ResizeObserver === 'undefined') return undefined;
     const seen = new ResizeObserver(([e]) => { const { width: w, height: h } = e.contentRect; if (w > 0 && h > 0) setBox({ w, h }); });
     seen.observe(svg.current);
     return () => seen.disconnect();
@@ -200,18 +219,21 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
     }
   };
   const onUp = () => { drag.current = null; };
-  const zoomBy = (f) => setView((v) => ({ ...v, span: Math.min(200, Math.max(4, v.span * f)) }));
+  const zoomBy = (f) => setView((v) => ({ ...v, span: Math.min(SPAN_MAX, Math.max(SPAN_MIN, v.span * f)) }));
   // Frame the action: the people, where they go, and the cameras on them. A far tree line or a sky is
   // background, and would shrink everyone to dots. A layout with no people frames all it holds.
   const fit = (list = els) => {
+    if (!box) { toFit.current = list; return; }
     const action = list.filter((e) => e.type === 'character' || e.type === 'camera');
     const pts = (action.some((e) => e.type === 'character') ? action : list).flatMap((e) => [e, ...(e.moves || []), ...(e.path || [])]);
     if (!pts.length) return;
     const xs = pts.map((p) => p.x); const ys = pts.map((p) => p.y);
     const w = Math.max(...xs) - Math.min(...xs); const h = Math.max(...ys) - Math.min(...ys);
-    setView({ cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, span: Math.min(200, Math.max(6, (w * box.w) / Math.max(120, box.w - 2 * FIT_EDGE), (h * box.w) / Math.max(120, box.h - 2 * FIT_EDGE))) });
+    setView({ cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, span: Math.min(SPAN_MAX, Math.max(FIT_SPAN_MIN, (w * box.w) / Math.max(FIT_PX_MIN, box.w - 2 * FIT_EDGE), (h * box.w) / Math.max(FIT_PX_MIN, box.h - 2 * FIT_EDGE))) });
   };
-  const onWheel = (e) => setView((v) => ({ ...v, span: Math.min(200, Math.max(4, v.span * (e.deltaY > 0 ? 1.12 : 1 / 1.12))) }));
+  // a fit asked for before the board was measured happens once it is
+  useEffect(() => { if (box && toFit.current) { const list = toFit.current; toFit.current = null; fit(list); } }, [box]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onWheel = (e) => setView((v) => ({ ...v, span: Math.min(SPAN_MAX, Math.max(SPAN_MIN, v.span * (e.deltaY > 0 ? 1.12 : 1 / 1.12))) }));
 
   const run = async (what, fn) => {
     if (problems.length) { Message.error(problems[0]); return; }
@@ -308,8 +330,8 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
   const startOver = () => { setScene(firstScene()); setFrom(''); setSelected(null); setMode(null); };
 
   // the view takes the board's shape; text, icons and handles keep their size on screen as you zoom
-  const spanH = view.span * (box.h / box.w);
-  const u = (UNIT_PX * view.span) / box.w;
+  const spanH = box ? view.span * (box.h / box.w) : 0;
+  const u = box ? (UNIT_PX * view.span) / box.w : 0;
   const Y = (y) => -y;
   // FigJam's dotted sheet: a dot every grid step, the two axes through the origin a shade darker
   const step = view.span > 60 ? 10 : view.span > 24 ? 5 : 1;
@@ -331,15 +353,15 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
   // on an icon or on another name moves down a line until it is clear.
   const labels = [];
   const icons = [];
-  const label = (x, y, text, { size = 1.05, weight = 600, fill = L.ink } = {}) => { labels.push({ x, y, text: String(text), size: u * size, weight, fill }); return null; };
+  const label = (x, y, text, { size = LABEL_SIZE, weight = 600, fill = L.ink } = {}) => { labels.push({ x, y, text: String(text), size: u * size, weight, fill }); return null; };
   const keepOff = (x, y, w, h = w) => { icons.push({ x, y, w, h }); return null; };
   const laidOut = () => {
     const taken = [...icons];
-    const boxOf = (l, y) => ({ x: l.x, y: y - l.size * 0.35, w: l.text.length * l.size * 0.56, h: l.size * 1.15 });
+    const boxOf = (l, y) => ({ x: l.x, y: y - l.size * BASELINE, w: l.text.length * l.size * CHAR_W, h: l.size * LINE_H });
     const hits = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
     return [...labels].sort((a, b) => a.y - b.y).map((l, i) => {
       let y = l.y;
-      for (let n = 0; n < 16 && taken.some((o) => hits(o, boxOf(l, y))); n += 1) y += l.size * 0.6;
+      for (let n = 0; n < LABEL_TRIES && taken.some((o) => hits(o, boxOf(l, y))); n += 1) y += l.size * LABEL_STEP;
       taken.push(boxOf(l, y));
       return <text key={i} x={l.x} y={y} fontSize={l.size} fill={l.fill} textAnchor="middle" stroke={L.canvas} strokeWidth={4} vectorEffect="non-scaling-stroke" paintOrder="stroke" strokeLinejoin="round" style={{ pointerEvents: 'none', fontWeight: l.weight }}>{l.text}</text>;
     });
@@ -384,7 +406,7 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
   // A person from above: one round icon in their colour, wearing their plate when they have one, with
   // a pointer the way they face. True size when zoomed in, never smaller than a readable icon. Drag
   // the icon to move them, the pointer to turn them. A step of their path is a small numbered dot.
-  const R = Math.max(0.3, u * 1.3);
+  const R = Math.max(FIGURE_MIN_R, u * FIGURE_UNITS);
   const figure = (el, at, facing, { step = 0, onBody, onArrow } = {}) => {
     const col = hex(el.color); const on = selected === el.id && !step;
     const r = step ? R * 0.62 : R;
@@ -423,8 +445,8 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
   // path, so every one of them can be seen and picked. Their places in the layout stay as they are.
   const folk = els.filter((e) => e.type === 'character');
   const asideOf = (el) => {
-    const group = folk.filter((o) => Math.hypot(o.x - el.x, o.y - el.y) < 0.3);
-    return (group.indexOf(el) - (group.length - 1) / 2) * R * 2.15;
+    const group = folk.filter((o) => Math.hypot(o.x - el.x, o.y - el.y) < SAME_SPOT);
+    return (group.indexOf(el) - (group.length - 1) / 2) * R * SIDE_BY_SIDE;
   };
   const drawCharacter = (given) => {
     const aside = asideOf(given);
@@ -450,7 +472,7 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
       <g transform={`translate(${el.x} ${Y(el.y)}) rotate(${el.facing || 0})`} style={{ cursor: 'move' }} onPointerDown={(e) => { setSelected(el.id); begin(e, { kind: 'el', id: el.id, orig: { x: el.x, y: el.y } }); }}>
         <rect x={-el.w / 2} y={-el.d / 2} width={el.w} height={el.d} fill={hex(el.color)} fillOpacity={0.9} rx={Math.min(el.w, el.d) * 0.08} stroke={selected === el.id ? L.select : L.outline} strokeWidth={selected === el.id ? 2 : 1} vectorEffect="non-scaling-stroke" />
       </g>
-      {label(el.x, Y(el.y) + (el.w > el.name.length * u * 0.6 ? u * 0.4 : el.d / 2 + u * 1.3), el.name, { weight: 400 })}
+      {label(el.x, Y(el.y) + (el.w > el.name.length * u * LABEL_SIZE * CHAR_W ? u * 0.4 : el.d / 2 + u * 1.3), el.name, { weight: 400 })}
       {thumb(el, el.x + el.w / 2, Y(el.y) - el.d / 2)}
       {selected === el.id && handle(el, Math.max(el.w, el.d) / 2 + 0.8)}
     </g>
@@ -466,8 +488,8 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
       <style dangerouslySetInnerHTML={{ __html: FILMJAM_CSS }} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderBottom: `1px solid ${L.line}`, flexWrap: 'wrap' }}>
         <span style={{ width: 220 }}><Input size="small" aria-label="Shot title" placeholder="Shot title" value={scene.title} onChange={(v) => setScene((s) => ({ ...s, title: v }))} /></span>
-        <span style={{ width: 90 }}><Select getPopupContainer={popup} size="small" aria-label="Frame shape" value={scene.ratio} onChange={(v) => setScene((s) => ({ ...s, ratio: v }))} options={['16:9', '21:9']} /></span>
-        <span style={{ width: 110 }}><InputNumber size="small" aria-label="Duration in seconds" min={5} max={30} step={1} suffix="s" value={durationOf(scene)} onChange={(v) => { if (typeof v === 'number') setScene((s) => ({ ...s, seconds: v })); }} /></span>
+        <span style={{ width: 90 }}><Select getPopupContainer={popup} size="small" aria-label="Frame shape" value={scene.ratio} onChange={(v) => setScene((s) => ({ ...s, ratio: v }))} options={RATIOS} /></span>
+        <span style={{ width: 110 }}><InputNumber size="small" aria-label="Duration in seconds" min={MIN_SECONDS} max={MAX_SECONDS} step={1} suffix="s" value={durationOf(scene)} onChange={(v) => { if (typeof v === 'number') setScene((s) => ({ ...s, seconds: v })); }} /></span>
         <span style={{ flex: 1 }} />
         {from && <span style={{ fontSize: 12.5, color: L.muted }}>from <span style={{ fontFamily: MONO, color: L.select }}>{from}</span></span>}
         {plans.length > 0 && <span style={{ width: 170 }}><Select getPopupContainer={popup} size="small" aria-label="Open a saved layout" placeholder="Open a saved layout" value={undefined} onChange={openPlan} options={plans.map((p) => ({ label: `${p.name} · ${p.label || p.scene.title || 'Layout'}`, value: p.name }))} /></span>}
@@ -479,7 +501,7 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
         <div style={{ position: 'relative', minHeight: 0, background: L.canvas }} onDragOver={(e) => { if (held.current) e.preventDefault(); }} onDrop={(e) => { if (!held.current) return; e.preventDefault(); place(held.current, world(e)); held.current = null; }}>
           <svg
             ref={svg}
-            viewBox={`${view.cx - view.span / 2} ${Y(view.cy) - spanH / 2} ${view.span} ${spanH}`}
+            viewBox={box ? `${view.cx - view.span / 2} ${Y(view.cy) - spanH / 2} ${view.span} ${spanH}` : undefined}
             preserveAspectRatio="xMidYMid meet"
             style={{ width: '100%', height: '100%', display: 'block', touchAction: 'none', cursor: mode ? 'crosshair' : 'default', userSelect: 'none' }}
             onPointerDown={onBackground}
@@ -487,9 +509,9 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
             onPointerUp={onUp}
             onWheel={onWheel}
           >
-            <g style={{ pointerEvents: 'none' }}>{grid}</g>
-            {drawn.map((el) => (el.type === 'camera' ? drawCamera(el) : el.type === 'character' ? drawCharacter(el) : drawBox(el)))}
-            {laidOut()}
+            {box && <g style={{ pointerEvents: 'none' }}>{grid}</g>}
+            {box && drawn.map((el) => (el.type === 'camera' ? drawCamera(el) : el.type === 'character' ? drawCharacter(el) : drawBox(el)))}
+            {box && laidOut()}
           </svg>
           <div style={{ position: 'absolute', left: 12, top: 14, right: 150, fontSize: 12, color: mode ? L.select : L.muted, pointerEvents: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
             {mode === 'moves' ? `Click where ${sel?.name} goes next. Done in the panel when finished.` : mode === 'track' ? `Click where ${sel?.name} tracks to.` : `Dots every ${step} m`}
@@ -573,7 +595,7 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
                   {(sel.moves || []).map((m, k) => (
                     <div key={k} style={{ display: 'grid', gridTemplateColumns: '18px minmax(0, 1fr) auto', gap: 6, alignItems: 'center' }}>
                       <span style={{ fontFamily: MONO, fontSize: 12, color: hex(sel.color) }}>{k + 1}</span>
-                      <Input size="small" placeholder="What they do, e.g. walks to the table" value={m.action} onChange={(v) => change(sel.id, { moves: sel.moves.map((x, i) => (i === k ? { ...x, action: v } : x)) })} />
+                      <Input size="small" placeholder="What they do" value={m.action} onChange={(v) => change(sel.id, { moves: sel.moves.map((x, i) => (i === k ? { ...x, action: v } : x)) })} />
                       <span role="button" className="st-ghost" onClick={() => change(sel.id, { moves: sel.moves.filter((_, i) => i !== k).map((x, i) => ({ ...x, step: i + 1 })) })} style={link}>✕</span>
                     </div>
                   ))}

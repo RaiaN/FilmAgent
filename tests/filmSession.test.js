@@ -3,7 +3,7 @@
 import fs from 'fs';
 import path from 'path';
 import { createRoot } from 'react-dom/client';
-import { act } from 'react';
+import React, { act } from 'react';
 import { Session, threadOf, stepText, mentionAt, matchMentions, putMention, matchCommands, parseCommand } from '../components/film/Session';
 import { belongsTo, filmAssets, usesOf } from '../utils/film/libraryMatch';
 import { Preview, arrange } from '../components/film/Preview';
@@ -77,13 +77,13 @@ describe('the preview', () => {
     expect(box.textContent).toContain('4 of 4');
     expect(box.querySelector('video')).toBeTruthy();
   });
-  test('a picked and a rejected take say so, and a result with no label is named by its place', async () => {
+  test('a rejected take says so, a picked one carries no mark, and a result with no label is named by its place', async () => {
     const made = [
       { name: 'T1', type: 'video', by: 'generated', status: 'picked', url: 'b.mp4', format: 'mp4', at: 2, tags: [], place: '01 The ridge' },
       { name: 'T2', type: 'video', by: 'generated', status: 'rejected', url: 'c.mp4', format: 'mp4', at: 1, tags: [], place: '01 The ridge' },
     ];
     const { box } = await mount(<Preview results={made} onLabel={() => {}} />);
-    expect(box.textContent).toContain('★ Picked');
+    expect(box.textContent).not.toContain('Picked');
     expect(box.textContent).toContain('Rejected');
     expect(box.textContent).toContain('T101 The ridge');
     expect(box.textContent).toContain('T201 The ridge');
@@ -491,6 +491,61 @@ describe('the script tab', () => {
     expect(box.querySelector('textarea').value).toBe('EXT. FARM – DAY');
     jest.useRealTimers();
   });
+  describe('its shots', () => {
+    const shot = (id, extra = {}) => ({ id, title: '', takes: { versions: [], picked: null }, ...extra });
+    const blocked = { sheet: { beats: [{ action: 'Mia runs.' }] } };
+    const film = { ...emptyStudio(), script: 'EXT. FARM – DAY', scenes: [
+      { id: 'sc1', title: 'Farm · Day', shots: [shot('a', blocked)] },
+      { id: 'sc2', title: 'Kitchen · Night', shots: [shot('b', { ...blocked, takes: { versions: [{ id: 'v-old', kind: 'take', status: 'picked', at: 1 }, { id: 'v-new', kind: 'take', status: 'review', at: 9 }], picked: null } })] },
+      { id: 'sc3', title: 'Farm · Day', shots: [shot('c', blocked)] },
+      { id: 'sc4', title: 'Road · Dusk', shots: [shot('d')] },
+    ] };
+    const results = [
+      { name: 'P1', id: 'p1', type: 'plan', status: 'review', scene: {}, url: 'p1.png', shot_id: 'a', at: 2 },
+      { name: 'P2', id: 'p2', type: 'plan', status: 'review', scene: {}, url: 'p2.png', shot_id: 'a', at: 3 },
+      { name: 'T1', id: 't1', type: 'video', status: 'review', poster: 't1.jpg', shot_id: 'a', at: 4 },
+      { name: 'T2', id: 't2', type: 'video', status: 'failed', poster: 't2.jpg', shot_id: 'a', at: 5 },
+      { name: 'T3', id: 'v-old', type: 'video', status: 'picked', poster: 'old.jpg', shot_id: 'b', at: 1 },
+      { name: 'T4', id: 'v-new', type: 'video', status: 'review', poster: 'new.jpg', shot_id: 'b', at: 9 },
+    ];
+    const open = async (studio = film, more = {}) => {
+      const said = []; const shown = [];
+      const Both = () => { const [on, setOn] = React.useState(false); return <ScriptView studio={studio} onSave={async () => {}} results={results} say={(x) => said.push(x)} show={(x) => shown.push(x)} shots={on} onShots={setOn} {...more} />; };
+      const { box } = await mount(<Both />);
+      const to = async (label) => act(async () => { box.querySelector(`[data-way="${label}"]`).click(); });
+      return { box, said, shown, to };
+    };
+    test('a film with a script switches between the script and its shots; a film with neither has no switch', async () => {
+      const { box, to } = await open();
+      expect(box.querySelector('textarea')).not.toBeNull();
+      await to('Shots');
+      expect(box.querySelector('textarea')).toBeNull();
+      expect([...box.querySelectorAll('[data-shot]')].map((r) => r.textContent)).toEqual(['Farm · Day', 'Kitchen · Night', 'Farm · Day', 'Road · Dusk']);
+      await to('Script');
+      expect(box.querySelector('textarea')).not.toBeNull();
+      expect((await open(emptyStudio())).box.querySelector('[data-way]')).toBeNull();
+    });
+    test('a row shows one picture: the take the cut uses, else the newest take of its layout, else nothing', async () => {
+      const { box, to } = await open();
+      await to('Shots');
+      const picture = (id) => box.querySelector(`[data-shot="${id}"] img`)?.getAttribute('src') || '';
+      expect(['a', 'b', 'c', 'd'].map(picture)).toEqual(['t1.jpg', 'old.jpg', '', '']);
+    });
+    test('a click opens the shot’s newest layout, asks for one, or does nothing when the shot has no sheet', async () => {
+      const { box, to, said, shown } = await open();
+      await to('Shots');
+      for (const id of ['a', 'b', 'c', 'd']) await act(async () => { box.querySelector(`[data-shot="${id}"]`).click(); });
+      expect(shown).toEqual(['P2']);
+      expect(said).toEqual(['Lay out the shot “Kitchen · Night”', 'Lay out shot 3, “Farm · Day”']);
+    });
+    test('a script with no shots yet offers its breakdown, said to the agent', async () => {
+      const { box, to, said } = await open({ ...emptyStudio(), script: 'EXT. FARM – DAY' });
+      await to('Shots');
+      expect(box.querySelector('[data-shot]')).toBeNull();
+      await act(async () => { box.querySelector('button').click(); });
+      expect(said).toEqual(['Break down the script']);
+    });
+  });
   test('a script edited after its shots were made says so', async () => {
     const script = 'EXT. FARM – DAY\nMia runs.';
     const fresh = { ...emptyStudio(), script, shotList: { scriptHash: scriptHash(script) } };
@@ -517,10 +572,12 @@ describe('FilmJam', () => {
   });
   test('the footer holds three decisions, and its messages are one line each', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'SceneBoard.js'), 'utf8');
-    ['Send blockout video', 'Write prompt', 'dry_run', 'Look pass', 'label="Plate"', 'label="Cut order"'].forEach((word) => expect(src).not.toContain(word));
-    ['Render with looks', 'label="Looks like"', 'label="Shot order"', 'Render a previz of this layout first', 'Give a shape a look first (Looks like)'].forEach((word) => expect(src).toContain(word));
-    expect(src).toContain('say(`@${out.name} is the previz of @${name}. Check people and cameras against the layout.`)');
-    expect(src).toContain('say(`@${out.name} renders @${previz.name} with looks. Check each shape became its look.`)');
+    ['Send blockout video', 'Write prompt', 'dry_run', 'Look pass', 'label="Plate"', 'label="Cut order"', 'label="Shot order"', 'During shot'].forEach((word) => expect(src).not.toContain(word));
+    ['Render with looks', 'label="Looks like"', 'label="Order"', 'label="During camera"', 'Render a previz of this layout first', 'Give a shape a look first (Looks like)'].forEach((word) => expect(src).toContain(word));
+    // each Render button asks in the chat; the board itself starts no render
+    expect(src).toContain('say(`Render the previz of @${name}`)');
+    expect(src).toContain('say(`Render @${previz.name} with looks: ${looks.join(\', \')}`)');
+    ["tool('previz_video'", "tool('look_pass'"].forEach((call) => expect(src).not.toContain(call));
   });
 });
 

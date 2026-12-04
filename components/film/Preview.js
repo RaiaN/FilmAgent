@@ -12,7 +12,7 @@ const SORTS = [{ label: 'Newest first', value: 'new' }, { label: 'Oldest first',
 const KINDS = [{ label: 'Everything', value: '' }, { label: 'Videos', value: 'video' }, { label: 'Pictures', value: 'image' }, { label: 'Yours', value: 'you' }, { label: 'Rendering', value: 'running' }, { label: 'Failed', value: 'failed' }];
 const BY = { you: 'yours', generated: 'generated', edit: 'edit', final: 'final' };
 // The director's decision on a result, shown wherever the result is.
-const DECIDED = { picked: ['★ Picked', C.gold], rejected: ['Rejected', C.muted] };
+const DECIDED = { rejected: ['Rejected', C.muted] };
 // What a result is called when it has no label of its own: where it belongs.
 const nameOf = (r) => r.label || r.place || BY[r.by] || '';
 
@@ -109,7 +109,7 @@ const Organise = ({ r, onLabel, allTags }) => {
       {adding
         ? (
           <span style={{ width: 150 }}>
-            <Input aria-label="Add a tag" size="small" autoFocus value={tag} onChange={setTag} onBlur={addTag} onPressEnter={addTag} placeholder="scene 2" list="film-tags" />
+            <Input aria-label="Add a tag" size="small" autoFocus value={tag} onChange={setTag} onBlur={addTag} onPressEnter={addTag} placeholder="night" list="film-tags" />
             <datalist id="film-tags">{allTags.map((t) => <option key={t} value={t} />)}</datalist>
           </span>
         )

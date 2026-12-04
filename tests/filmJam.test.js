@@ -74,15 +74,6 @@ describe('the FilmJam palette', () => {
     });
     expect(panelOf(box).querySelectorAll('[title]').length).toBe(0);
   });
-  test('blocked scenes of the script are listed, and a click asks for that scene laid out', async () => {
-    const said = [];
-    const box = await mount({ scenes: [{ n: 2, title: 'Kitchen' }], say: async (t) => { said.push(t); } });
-    const row = box.querySelector('[data-scene="2"]');
-    expect(row.textContent).toBe('Kitchen');
-    await click(row);
-    expect(said).toEqual(['Lay out the scene “Kitchen”']);
-    expect((await mount()).querySelector('[data-scene]')).toBeNull();
-  });
   test('a film with no cast has no Cast section', async () => {
     const box = await mount({ results: CAST.slice(2) });
     expect(panelOf(box).textContent.startsWith('Add')).toBe(true);

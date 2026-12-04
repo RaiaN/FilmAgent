@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Dropdown, Input, Menu, Message } from '@arco-design/web-react';
-import { IconEdit, IconSettings } from '@arco-design/web-react/icon';
+import { IconEdit, IconMenuFold, IconMenuUnfold, IconSettings } from '@arco-design/web-react/icon';
 import { C, MONO, STUDIO_CSS } from '../studio/ui';
 import { emptyStudio } from '../../utils/film/studio/model';
 import { deleteFromLibrary, listLibrary } from '../../utils/film/libraryStore';
 import { Session } from './Session';
 import { Preview } from './Preview';
 import { ScriptView } from './ScriptView';
+import { shotsOf } from './ShotsView';
 import { EditImage } from './EditImage';
 import { EditVideo } from './EditVideo';
 import { SceneBoard } from './SceneBoard';
@@ -71,6 +72,10 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
   const [away, setAway] = useState({ archived: [], archivedMedia: [] });
   // the plan the session last opened FilmJam on (a layout it made)
   const [jamPlan, setJamPlan] = useState(null);
+  // the chat can be folded away, so the right side takes the whole width; it keeps running
+  const [folded, setFolded] = useState(false);
+  // the Script tab shows the script, or the film's shots
+  const [onShots, setOnShots] = useState(false);
   const [studio, setStudio] = useState(emptyStudio());
   const [view, setView] = useState('preview');
   const jamOpen = useRef(false);
@@ -150,6 +155,8 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     await postJson('/api/film/session', { action: 'say', project: id, name: project?.title || 'Untitled film', text, attachments });
     nudge.current();
   };
+  // a control on the right side that asks in the chat brings the chat back into sight
+  const ask = (text) => { setFolded(false); return say(text); };
   const stop = () => postJson('/api/film/session', { action: 'stop', project: id }).catch((e) => Message.error(e.message));
   const [library, setLibrary] = useState([]);
   const loadLibrary = () => { if (id) listLibrary(id).then(setLibrary); };
@@ -239,20 +246,19 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     await tool('set_script', { project: id, script });
     await refresh();
   };
-  // The film's shots, once its script has been broken down: Generations shows one shot's takes.
-  const shots = String(studio.script || '').trim() ? studio.scenes.flatMap((sc, i) => sc.shots.map((sh, k) => ({ id: sh.id, label: [sc.title || `Scene ${i + 1}`, sc.shots.length > 1 && (sh.title || String.fromCharCode(65 + (k % 26)))].filter(Boolean).join(' · ') }))) : [];
-  // The script's scenes that have been blocked: FilmJam offers each one to lay out.
-  const blocked = String(studio.script || '').trim() ? studio.scenes.map((sc, i, all) => ({ n: i + 1, title: sc.title, twin: all.some((x) => x !== sc && x.title === sc.title), sheet: sc.shots.some((sh) => sh.sheet?.beats?.length) })).filter((sc) => sc.sheet) : [];
+  // The film's shots, once its script has been broken down: Generations shows what was made for one.
+  const shots = String(studio.script || '').trim() ? shotsOf(studio) : [];
 
   return (
     <div className="studio" style={{ position: 'relative', height: 'calc(100vh - 84px)', background: C.bg, border: '1px solid #000', borderRadius: 14, overflow: 'hidden', color: C.ink, textAlign: 'left' }}>
       <style dangerouslySetInnerHTML={{ __html: STUDIO_CSS }} />
-      <div style={{ display: 'grid', gridTemplateColumns: `minmax(340px, ${SESSION_WIDTH}px) minmax(0, 1fr)`, height: '100%' }}>
-        <div style={{ borderRight: `1px solid ${C.line}`, minHeight: 0 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: folded ? 'minmax(0, 1fr)' : `minmax(340px, ${SESSION_WIDTH}px) minmax(0, 1fr)`, height: '100%' }}>
+        <div style={{ borderRight: `1px solid ${C.line}`, minHeight: 0, display: folded ? 'none' : 'block' }}>
           <Session events={events} busy={busy} say={say} stop={stop} running={running} results={results} commands={commands} library={library} archived={away.archived} archivedMedia={away.archivedMedia} onArchive={archive} onDelete={deleteArchived} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onShowResult={show} onShowRunning={showRunning} onCancelRunning={cancel} head={<Head project={project} />} />
         </div>
         <div style={{ minHeight: 0, minWidth: 0, display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)' }}>
-          <div style={{ display: 'flex', gap: 4, padding: '10px 16px', borderBottom: `1px solid ${C.line}` }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '10px 16px', borderBottom: `1px solid ${C.line}` }}>
+            <span role="button" aria-label={folded ? 'Show the chat' : 'Hide the chat'} aria-pressed={folded} className={`st-stage${folded && busy ? ' st-pulse' : ''}`} onClick={() => setFolded((f) => !f)} style={{ padding: '6px 8px', borderRadius: 9, cursor: 'pointer', fontSize: 16, color: folded && busy ? C.work : C.text, display: 'inline-flex' }}>{folded ? <IconMenuUnfold /> : <IconMenuFold />}</span>
             {VIEWS.map(([k, label]) => (
               // While an edit is open the tabs wait: only Cancel or Use this closes it.
               <span key={k} role="button" aria-disabled={!!workbench} title={workbench ? 'Finish the edit: Use this or Cancel' : undefined} className="st-stage" onClick={() => { if (!workbench) setView(k); }} style={{ padding: '6px 14px', borderRadius: 9, cursor: workbench ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 600, color: workbench ? C.muted : view === k ? C.ink : C.text, background: !workbench && view === k ? C.hover : 'transparent', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
@@ -263,10 +269,10 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
           <div style={{ minHeight: 0, minWidth: 0, overflow: 'hidden', display: 'grid' }}>
             {workbench && workbench.type === 'video' && <EditVideo key={open.id} result={workbench} words={open.words} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onCancel={cancelEdit} onUse={useVideoEdit} />}
             {workbench && workbench.type !== 'video' && <EditImage key={open.id} result={workbench} words={open.words} onCancel={cancelEdit} onUse={useEdit} />}
-            {!workbench && view === 'script' && <ScriptView key={id || 'none'} studio={studio} onSave={saveScript} loading={!!id && !loaded} />}
+            {!workbench && view === 'script' && <ScriptView key={id || 'none'} studio={studio} onSave={saveScript} loading={!!id && !loaded} results={results} say={ask} show={show} shots={onShots} onShots={setOnShots} />}
             {!workbench && view === 'preview' && <Preview results={results} onLabel={onLabel} onEdit={(name) => say(`/edit @${name}`)} onFinal={(name) => say(`Make @${name} final`)} shots={shots} focus={focus} kindFocus={kindFocus} loading={!!id && !loaded} />}
             {/* FilmJam stays mounted once opened, so its board and blockout survive a look at another view */}
-            {jamOpen.current && <div style={{ display: !workbench && view === 'scene' ? 'grid' : 'none', minHeight: 0, minWidth: 0 }}><SceneBoard key={id || 'none'} project={id} plans={results.filter((r) => r.scene)} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} say={say} tool={tool} open={jamPlan} scenes={blocked} active={!workbench && view === 'scene'} /></div>}
+            {jamOpen.current && <div style={{ display: !workbench && view === 'scene' ? 'grid' : 'none', minHeight: 0, minWidth: 0 }}><SceneBoard key={id || 'none'} project={id} plans={results.filter((r) => r.scene)} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} say={ask} tool={tool} open={jamPlan} active={!workbench && view === 'scene'} /></div>}
           </div>
         </div>
       </div>

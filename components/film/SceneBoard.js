@@ -8,10 +8,10 @@ import { usePlayable } from './usePlayable';
 import { hfovOf, lensWords } from '../../utils/film/scene/geometry';
 import { TEMPLATES } from '../../utils/film/scene/templates';
 
-// FILMJAM: a top-down layout of one scene in metres. Place characters, cameras and set
+// FILMJAM: a top-down layout of one shot in metres. Place characters, cameras and set
 // pieces from the palette beside the board (a click adds one, a drag drops it where it is let go) or
 // start from a template, give each a colour, drag to move, drag the handle to turn, click out a
-// character's moves and a camera's track. The layout is data: Show blockout draws the whole scene as a grey video and keeps it
+// character's moves and a camera's track. The layout is data: Show blockout draws the whole shot as a grey video and keeps it
 // drawn as the layout changes, Render previz keeps the layout as a plan (the same plan while the board
 // is unchanged) and renders it, the take playing beside the blockout, and Render with looks turns that
 // previz into the looks the shapes are given.
@@ -19,6 +19,8 @@ import { TEMPLATES } from '../../utils/film/scene/templates';
 const SET_PRESETS = ['wall', 'door', 'window', 'building', 'tree'];
 const RAD = Math.PI / 180;
 const CONE = 14; // metres a camera's view is drawn out to
+const FIT_EDGE = 110; // pixels kept free around a fitted layout, for its icons, names and the board's controls
+const UNIT_PX = 13; // the size on screen of one drawing unit: a label's height
 const hex = (c) => `rgb(${(PALETTE_RGB[c] || PALETTE_RGB.grey).join(',')})`;
 const snap = (v) => Math.round(v * 10) / 10;
 const popup = (node) => node.closest('.filmjam') || document.body;
@@ -87,7 +89,7 @@ const Plan = ({ scene }) => {
   );
 };
 
-export const SceneBoard = ({ project, plans = [], results = [], library = [], onBrowse, onUseLibrary, say, tool, open = null, active = true, scenes = [] }) => {
+export const SceneBoard = ({ project, plans = [], results = [], library = [], onBrowse, onUseLibrary, say, tool, open = null, active = true }) => {
   const saved = useMemo(() => loadDraft(project), [project]);
   const [scene, setScene] = useState(saved?.scene || firstScene());
   const [from, setFrom] = useState(saved?.from || '');
@@ -97,6 +99,14 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
   const [blockout, setBlockout] = useState(null);
   const [busy, setBusy] = useState('');
   const svg = useRef(null);
+  // the board's size on screen: icons and labels are drawn in pixels of it, whatever the zoom
+  const [box, setBox] = useState({ w: 840, h: 520 });
+  useEffect(() => {
+    if (!svg.current || typeof ResizeObserver === 'undefined') return undefined;
+    const seen = new ResizeObserver(([e]) => { const { width: w, height: h } = e.contentRect; if (w > 0 && h > 0) setBox({ w, h }); });
+    seen.observe(svg.current);
+    return () => seen.disconnect();
+  }, []);
   const drag = useRef(null);
 
   useEffect(() => { localStorage.setItem(draftKey(project), JSON.stringify({ scene, from })); }, [project, scene, from]);
@@ -180,24 +190,26 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
       change(d.id, { x: snap(d.orig.x + p.x - d.start.x), y: snap(d.orig.y + p.y - d.start.y) });
     } else if (d.kind === 'turn') {
       const el = els.find((x) => x.id === d.id);
-      const deg = Math.atan2(p.x - el.x, p.y - el.y) / RAD;
+      const deg = Math.atan2(p.x - el.x - (d.aside || 0), p.y - el.y) / RAD;
       change(d.id, { facing: ((Math.round(deg / 5) * 5) % 360 + 360) % 360 });
     } else if (d.kind === 'step') {
       const el = els.find((x) => x.id === d.id);
-      change(d.id, { moves: el.moves.map((m, k) => (k === d.k ? { ...m, x: snap(p.x), y: snap(p.y) } : m)) });
+      change(d.id, { moves: el.moves.map((m, k) => (k === d.k ? { ...m, x: snap(p.x - (d.aside || 0)), y: snap(p.y) } : m)) });
     } else if (d.kind === 'track') {
       change(d.id, { path: [{ x: snap(p.x), y: snap(p.y) }] });
     }
   };
   const onUp = () => { drag.current = null; };
   const zoomBy = (f) => setView((v) => ({ ...v, span: Math.min(200, Math.max(4, v.span * f)) }));
-  // Frame every element, with room around them.
+  // Frame the action: the people, where they go, and the cameras on them. A far tree line or a sky is
+  // background, and would shrink everyone to dots. A layout with no people frames all it holds.
   const fit = (list = els) => {
-    const pts = list.flatMap((e) => [e, ...(e.moves || []), ...(e.path || [])]);
+    const action = list.filter((e) => e.type === 'character' || e.type === 'camera');
+    const pts = (action.some((e) => e.type === 'character') ? action : list).flatMap((e) => [e, ...(e.moves || []), ...(e.path || [])]);
     if (!pts.length) return;
     const xs = pts.map((p) => p.x); const ys = pts.map((p) => p.y);
     const w = Math.max(...xs) - Math.min(...xs); const h = Math.max(...ys) - Math.min(...ys);
-    setView({ cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, span: Math.min(200, Math.max(6, w * 1.4, (h / 0.62) * 1.4)) });
+    setView({ cx: (Math.max(...xs) + Math.min(...xs)) / 2, cy: (Math.max(...ys) + Math.min(...ys)) / 2, span: Math.min(200, Math.max(6, (w * box.w) / Math.max(120, box.w - 2 * FIT_EDGE), (h * box.w) / Math.max(120, box.h - 2 * FIT_EDGE))) });
   };
   const onWheel = (e) => setView((v) => ({ ...v, span: Math.min(200, Math.max(4, v.span * (e.deltaY > 0 ? 1.12 : 1 / 1.12))) }));
 
@@ -230,13 +242,9 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
     const kept = from && sameLayout(scene, plans.find((p) => p.name === from));
     const name = kept ? from : (await tool('save_scene', { project, scene, ...(from ? { from } : {}) })).name;
     setFrom(name);
-    // The button renders: the layout's own tool starts the take, so no model decides how. Pressing it
-    // is the director asking, so inputs that failed before render again. The session is then told
-    // which take it is, to watch it and say how it matches the layout.
-    const out = await tool('previz_video', { project, plan: name, director_asked_retry: true });
-    Message.success(`${out.name} is rendering from ${name}.`);
     setShowBlockout(true);
-    await say(`@${out.name} is the previz of @${name}. Check people and cameras against the layout.`);
+    // The board keeps the layout; the render is asked for in the chat, where every step of it shows.
+    await say(`Render the previz of @${name}`);
   });
   // The look pass works on the newest finished previz of the layout last rendered, with the plates
   // the board gives now: a plate changes how a shape looks, never where it goes.
@@ -246,11 +254,12 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
   const rendering = from ? results.find((r) => r.type === 'video' && r.parent === from && r.status === 'running') : null;
   const { url: previzUrl } = usePlayable(previz);
   const lookWaits = !previz ? 'Render a previz of this layout first' : !plated.length ? 'Give a shape a look first (Looks like)' : '';
+  // The looks are the board's as it stands now: each is named in the sentence, and one taken off a
+  // shape since the layout was kept is said too.
   const lookPass = () => run('look', async () => {
-    const plates = Object.fromEntries(els.filter((e) => PLATED.includes(e.type)).map((e) => [e.id, e.plate || '']));
-    const out = await tool('look_pass', { project, source: previz.name, plates });
-    Message.success(`${out.name} renders ${previz.name} with looks.`);
-    await say(`@${out.name} renders @${previz.name} with looks. Check each shape became its look.`);
+    const kept = plans.find((p) => p.name === from)?.scene.elements || [];
+    const looks = els.filter((e) => PLATED.includes(e.type)).map((e) => (e.plate ? `${e.name} as @${e.plate}` : kept.find((k) => k.id === e.id)?.plate ? `${e.name} with no look` : '')).filter(Boolean);
+    await say(`Render @${previz.name} with looks: ${looks.join(', ')}`);
   });
   const openPlan = (name) => {
     const p = plans.find((x) => x.name === name);
@@ -259,6 +268,7 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
     setFrom(name);
     setSelected(null);
     setMode(null);
+    fit(p.scene.elements);
   };
   // The session opened FilmJam on a plan it made (a layout): the board shows it, and a board in
   // progress is kept to go back to.
@@ -297,9 +307,9 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
   const cast = results.filter((r) => r.group === 'cast' && r.lead && r.type === 'image' && r.url);
   const startOver = () => { setScene(firstScene()); setFrom(''); setSelected(null); setMode(null); };
 
-  // the plan's drawing scale: text and handles keep their size on screen as you zoom
-  const u = view.span / 60;
-  const spanH = view.span * 0.62;
+  // the view takes the board's shape; text, icons and handles keep their size on screen as you zoom
+  const spanH = view.span * (box.h / box.w);
+  const u = (UNIT_PX * view.span) / box.w;
   const Y = (y) => -y;
   // FigJam's dotted sheet: a dot every grid step, the two axes through the origin a shade darker
   const step = view.span > 60 ? 10 : view.span > 24 ? 5 : 1;
@@ -317,12 +327,30 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
     </>
   );
 
+  // Every name on the board, drawn last and over a halo of the sheet's colour. A name that would sit
+  // on an icon or on another name moves down a line until it is clear.
+  const labels = [];
+  const icons = [];
+  const label = (x, y, text, { size = 1.05, weight = 600, fill = L.ink } = {}) => { labels.push({ x, y, text: String(text), size: u * size, weight, fill }); return null; };
+  const keepOff = (x, y, w, h = w) => { icons.push({ x, y, w, h }); return null; };
+  const laidOut = () => {
+    const taken = [...icons];
+    const boxOf = (l, y) => ({ x: l.x, y: y - l.size * 0.35, w: l.text.length * l.size * 0.56, h: l.size * 1.15 });
+    const hits = (a, b) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+    return [...labels].sort((a, b) => a.y - b.y).map((l, i) => {
+      let y = l.y;
+      for (let n = 0; n < 16 && taken.some((o) => hits(o, boxOf(l, y))); n += 1) y += l.size * 0.6;
+      taken.push(boxOf(l, y));
+      return <text key={i} x={l.x} y={y} fontSize={l.size} fill={l.fill} textAnchor="middle" stroke={L.canvas} strokeWidth={4} vectorEffect="non-scaling-stroke" paintOrder="stroke" strokeLinejoin="round" style={{ pointerEvents: 'none', fontWeight: l.weight }}>{l.text}</text>;
+    });
+  };
+
   const handle = (el, r) => {
     const hx = el.x + Math.sin(el.facing * RAD) * r; const hy = el.y + Math.cos(el.facing * RAD) * r;
     return (
       <g>
         <line x1={el.x} y1={Y(el.y)} x2={hx} y2={Y(hy)} stroke={L.select} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
-        <circle cx={hx} cy={Y(hy)} r={u * 0.55} fill={L.paper} stroke={L.select} strokeWidth={2} vectorEffect="non-scaling-stroke" style={{ cursor: 'grab' }} onPointerDown={(e) => begin(e, { kind: 'turn', id: el.id })} />
+        <circle cx={hx} cy={Y(hy)} r={u * 0.7} fill={L.paper} stroke={L.select} strokeWidth={2} vectorEffect="non-scaling-stroke" style={{ cursor: 'grab' }} onPointerDown={(e) => begin(e, { kind: 'turn', id: el.id })} />
       </g>
     );
   };
@@ -346,38 +374,44 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
           <rect x={-u * 1.1} y={-u * 0.2} width={u * 2.2} height={u * 1.5} rx={u * 0.3} fill="#2b2b2b" stroke={selected === el.id ? L.select : L.outline} strokeWidth={selected === el.id ? 2 : 1} vectorEffect="non-scaling-stroke" />
           <polygon points={`${-u * 0.7},${-u * 0.2} ${u * 0.7},${-u * 0.2} ${u * 0.4},${-u * 0.9} ${-u * 0.4},${-u * 0.9}`} fill="#5c5c5c" />
         </g>
-        <text x={el.x} y={Y(el.y) + u * 2.6} fontSize={u * 1.15} fill={L.ink} textAnchor="middle" style={{ pointerEvents: 'none', fontWeight: 700 }}>{el.order}. {el.name}</text>
+        {keepOff(el.x, Y(el.y), u * 2.6)}
+        {label(el.x, Y(el.y) + u * 2.9, `${el.order}. ${el.name}`, { weight: 700 })}
         {selected === el.id && handle(el, 2.2)}
       </g>
     );
   };
 
-  // A person seen from above: shoulders, a head, and an arrow the way they face. Drawn at true size
-  // when zoomed in, never smaller than a readable icon when zoomed out. Drag the body to move them,
-  // the arrow to turn them.
-  const figureScale = Math.max(1, (u * 3.2) / 0.6);
-  const figure = (el, at, facing, { ghost = false, onBody, onArrow } = {}) => {
-    const k = figureScale; const col = hex(el.color); const on = selected === el.id && !ghost;
+  // A person from above: one round icon in their colour, wearing their plate when they have one, with
+  // a pointer the way they face. True size when zoomed in, never smaller than a readable icon. Drag
+  // the icon to move them, the pointer to turn them. A step of their path is a small numbered dot.
+  const R = Math.max(0.3, u * 1.3);
+  const figure = (el, at, facing, { step = 0, onBody, onArrow } = {}) => {
+    const col = hex(el.color); const on = selected === el.id && !step;
+    const r = step ? R * 0.62 : R;
+    const pic = !step && el.plate && plateOf(el.plate);
+    const id = `fj-face-${el.id}`;
     return (
-      <g transform={`translate(${at.x} ${Y(at.y)}) rotate(${facing}) scale(${k})`} opacity={ghost ? 0.45 : 1}>
-        {on && <circle r={0.52} fill={L.selectSoft} stroke={L.select} strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+      <g transform={`translate(${at.x} ${Y(at.y)})`}>
+        {keepOff(at.x, Y(at.y), r * 2.2)}
+        {on && <circle r={r * 1.3} fill={L.selectSoft} stroke={L.select} strokeWidth={2} vectorEffect="non-scaling-stroke" />}
+        <polygon transform={`rotate(${facing})`} points={`0,${-r * 1.75} ${-r * 0.5},${-r * 1.02} ${r * 0.5},${-r * 1.02}`} fill={col} fillOpacity={step ? 0.55 : 1} stroke={L.outline} strokeWidth={1} vectorEffect="non-scaling-stroke" style={{ cursor: onArrow ? 'grab' : 'inherit' }} onPointerDown={onArrow} />
         <g style={{ cursor: 'move' }} onPointerDown={onBody}>
-          <circle r={0.5} fill="transparent" />
-          <ellipse cx={0} cy={0.04} rx={0.3} ry={0.14} fill={col} stroke={L.outline} strokeWidth={1} vectorEffect="non-scaling-stroke" />
-          <circle cx={0} cy={-0.01} r={0.12} fill={col} stroke={L.outline} strokeWidth={1} vectorEffect="non-scaling-stroke" style={{ filter: 'brightness(1.25)' }} />
+          <circle r={r} fill={col} fillOpacity={step ? 0.55 : 1} stroke={L.outline} strokeWidth={1} vectorEffect="non-scaling-stroke" />
+          {pic && <><clipPath id={id}><circle r={r * 0.84} /></clipPath><image href={pic.url} x={-r * 0.84} y={-r * 0.84} width={r * 1.68} height={r * 1.68} preserveAspectRatio="xMidYMid slice" clipPath={`url(#${id})`} /></>}
+          {step > 0 && <text y={r * 0.36} fontSize={r * 1.05} fill="#fff" textAnchor="middle" style={{ fontWeight: 700, pointerEvents: 'none' }}>{step}</text>}
         </g>
-        <polygon points="0,-0.62 -0.15,-0.34 0.15,-0.34" fill={col} stroke={L.outline} strokeWidth={1} vectorEffect="non-scaling-stroke" style={{ cursor: onArrow ? 'grab' : 'inherit' }} onPointerDown={onArrow} />
       </g>
     );
   };
 
-  // A plated element wears its picture as a round badge at its corner, so the board shows who is who.
+  // A plated object wears its picture as a round badge at its corner.
   const thumb = (el, cx, cy) => {
     const pic = el.plate && plateOf(el.plate);
     if (!pic) return null;
-    const r = u * 1.3; const id = `fj-plate-${el.id}`;
+    const r = u * 1.1; const id = `fj-plate-${el.id}`;
     return (
       <g style={{ pointerEvents: 'none' }}>
+        {keepOff(cx, cy, r * 2)}
         <clipPath id={id}><circle cx={cx} cy={cy} r={r} /></clipPath>
         <image href={pic.url} x={cx - r} y={cy - r} width={r * 2} height={r * 2} preserveAspectRatio="xMidYMid slice" clipPath={`url(#${id})`} />
         <circle cx={cx} cy={cy} r={r} fill="none" stroke={hex(el.color)} strokeWidth={2} vectorEffect="non-scaling-stroke" />
@@ -385,25 +419,28 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
     );
   };
 
-  const drawCharacter = (el) => {
+  // People who share a spot (one carried by another) are drawn side by side, each with their own
+  // path, so every one of them can be seen and picked. Their places in the layout stay as they are.
+  const folk = els.filter((e) => e.type === 'character');
+  const asideOf = (el) => {
+    const group = folk.filter((o) => Math.hypot(o.x - el.x, o.y - el.y) < 0.3);
+    return (group.indexOf(el) - (group.length - 1) / 2) * R * 2.15;
+  };
+  const drawCharacter = (given) => {
+    const aside = asideOf(given);
+    const el = { ...given, x: given.x + aside, moves: (given.moves || []).map((m) => ({ ...m, x: m.x + aside })) };
     const pts = [{ x: el.x, y: el.y }, ...(el.moves || [])];
     // each step faces the way they walked to it
     const heading = (a, b) => ((Math.atan2(b.x - a.x, b.y - a.y) / RAD) + 360) % 360;
     return (
       <g key={el.id}>
         {pts.length > 1 && <polyline points={pts.map((p) => `${p.x},${Y(p.y)}`).join(' ')} fill="none" stroke={hex(el.color)} strokeDasharray="6 4" strokeWidth={2} vectorEffect="non-scaling-stroke" />}
-        {(el.moves || []).map((m, k) => (
-          <g key={k}>
-            {figure(el, m, heading(pts[k], m), { ghost: true, onBody: (e) => { setSelected(el.id); begin(e, { kind: 'step', id: el.id, k }); } })}
-            <text x={m.x} y={Y(m.y) - figureScale * 0.75} fontSize={u * 1.1} fill={hex(el.color)} textAnchor="middle" style={{ pointerEvents: 'none', fontWeight: 700 }}>{k + 1}</text>
-          </g>
-        ))}
+        {(el.moves || []).map((m, k) => <g key={k}>{figure(el, m, heading(pts[k], m), { step: k + 1, onBody: (e) => { setSelected(el.id); begin(e, { kind: 'step', id: el.id, k, aside }); } })}</g>)}
         {figure(el, el, el.facing || 0, {
-          onBody: (e) => { setSelected(el.id); begin(e, { kind: 'el', id: el.id, orig: { x: el.x, y: el.y } }); },
-          onArrow: (e) => { setSelected(el.id); begin(e, { kind: 'turn', id: el.id }); },
+          onBody: (e) => { setSelected(el.id); begin(e, { kind: 'el', id: el.id, orig: { x: given.x, y: given.y } }); },
+          onArrow: (e) => { setSelected(el.id); begin(e, { kind: 'turn', id: el.id, aside }); },
         })}
-        <text x={el.x} y={Y(el.y) + figureScale * 0.5 + u * 1.2} fontSize={u * 1.1} fill={L.ink} textAnchor="middle" style={{ pointerEvents: 'none', fontWeight: 600 }}>{el.name}</text>
-        {thumb(el, el.x + figureScale * 0.55, Y(el.y) - figureScale * 0.55)}
+        {label(el.x, Y(el.y) + R + u * 1.25, el.name)}
       </g>
     );
   };
@@ -413,7 +450,7 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
       <g transform={`translate(${el.x} ${Y(el.y)}) rotate(${el.facing || 0})`} style={{ cursor: 'move' }} onPointerDown={(e) => { setSelected(el.id); begin(e, { kind: 'el', id: el.id, orig: { x: el.x, y: el.y } }); }}>
         <rect x={-el.w / 2} y={-el.d / 2} width={el.w} height={el.d} fill={hex(el.color)} fillOpacity={0.9} rx={Math.min(el.w, el.d) * 0.08} stroke={selected === el.id ? L.select : L.outline} strokeWidth={selected === el.id ? 2 : 1} vectorEffect="non-scaling-stroke" />
       </g>
-      <text x={el.x} y={Y(el.y) + u * 0.4} fontSize={u * 1.05} fill={L.ink} textAnchor="middle" style={{ pointerEvents: 'none' }}>{el.name}</text>
+      {label(el.x, Y(el.y) + (el.w > el.name.length * u * 0.6 ? u * 0.4 : el.d / 2 + u * 1.3), el.name, { weight: 400 })}
       {thumb(el, el.x + el.w / 2, Y(el.y) - el.d / 2)}
       {selected === el.id && handle(el, Math.max(el.w, el.d) / 2 + 0.8)}
     </g>
@@ -428,12 +465,12 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
     <div className="filmjam" style={{ height: '100%', display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr) auto', minHeight: 0, background: L.paper }}>
       <style dangerouslySetInnerHTML={{ __html: FILMJAM_CSS }} />
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', borderBottom: `1px solid ${L.line}`, flexWrap: 'wrap' }}>
-        <span style={{ width: 220 }}><Input size="small" aria-label="Scene title" placeholder="Scene title" value={scene.title} onChange={(v) => setScene((s) => ({ ...s, title: v }))} /></span>
+        <span style={{ width: 220 }}><Input size="small" aria-label="Shot title" placeholder="Shot title" value={scene.title} onChange={(v) => setScene((s) => ({ ...s, title: v }))} /></span>
         <span style={{ width: 90 }}><Select getPopupContainer={popup} size="small" aria-label="Frame shape" value={scene.ratio} onChange={(v) => setScene((s) => ({ ...s, ratio: v }))} options={['16:9', '21:9']} /></span>
         <span style={{ width: 110 }}><InputNumber size="small" aria-label="Duration in seconds" min={5} max={30} step={1} suffix="s" value={durationOf(scene)} onChange={(v) => { if (typeof v === 'number') setScene((s) => ({ ...s, seconds: v })); }} /></span>
         <span style={{ flex: 1 }} />
         {from && <span style={{ fontSize: 12.5, color: L.muted }}>from <span style={{ fontFamily: MONO, color: L.select }}>{from}</span></span>}
-        {plans.length > 0 && <span style={{ width: 170 }}><Select getPopupContainer={popup} size="small" aria-label="Open a saved layout" placeholder="Open a saved layout" value={undefined} onChange={openPlan} options={plans.map((p) => ({ label: `${p.name} · ${p.label || p.scene.title || 'Scene'}`, value: p.name }))} /></span>}
+        {plans.length > 0 && <span style={{ width: 170 }}><Select getPopupContainer={popup} size="small" aria-label="Open a saved layout" placeholder="Open a saved layout" value={undefined} onChange={openPlan} options={plans.map((p) => ({ label: `${p.name} · ${p.label || p.scene.title || 'Layout'}`, value: p.name }))} /></span>}
         <span role="button" className="st-ghost" onClick={startOver} style={link}>Start over</span>
       </div>
 
@@ -452,9 +489,10 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
           >
             <g style={{ pointerEvents: 'none' }}>{grid}</g>
             {drawn.map((el) => (el.type === 'camera' ? drawCamera(el) : el.type === 'character' ? drawCharacter(el) : drawBox(el)))}
+            {laidOut()}
           </svg>
           <div style={{ position: 'absolute', left: 12, top: 14, right: 150, fontSize: 12, color: mode ? L.select : L.muted, pointerEvents: 'none', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {mode === 'moves' ? `Click where ${sel?.name} goes next. Done in the panel when finished.` : mode === 'track' ? `Click where ${sel?.name} tracks to.` : `Dots every ${step} m · scroll to zoom · drag empty space to pan · north is up`}
+            {mode === 'moves' ? `Click where ${sel?.name} goes next. Done in the panel when finished.` : mode === 'track' ? `Click where ${sel?.name} tracks to.` : `Dots every ${step} m`}
           </div>
           <div style={{ position: 'absolute', right: 12, top: 10, display: 'flex', alignItems: 'center', gap: 2, padding: 3, background: L.paper, borderRadius: 8, boxShadow: L.shadow }}>
             <span role="button" aria-label="Zoom out" className="fj-tool" style={{ padding: '3px 9px', fontSize: 14 }} onClick={() => zoomBy(1.25)}>−</span>
@@ -494,7 +532,6 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
               <div style={tiles(4)}>{ADD.map((it) => tile(it, it.preset ? footprint(it.preset) : ICONS[it.type]))}</div>
               <b style={head}>Templates</b>
               <div style={tiles(2)}>{TEMPLATES.map((t) => <span key={t.key} role="button" className="fj-tool" onClick={() => loadTemplate(t)} style={tileStyle}><Plan scene={t.scene} /><span style={tileName}>{t.name}</span></span>)}</div>
-              {scenes.length > 0 && <><b style={head}>Scenes</b><div style={{ display: 'grid', gap: 2 }}>{scenes.map((sc) => <span key={sc.n} role="button" className="fj-tool" data-scene={sc.n} onClick={() => say(sc.twin ? `Lay out scene ${sc.n}, “${sc.title}”` : `Lay out the scene “${sc.title}”`)} style={{ padding: '6px 8px', display: 'block', textAlign: 'left', ...tileName }}>{sc.title}</span>)}</div></>}
             </>
           )}
           {sel && (
@@ -541,8 +578,8 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
                     </div>
                   ))}
                   {(sel.moves || []).length > 0 && els.filter((e) => e.type === 'camera').length > 1 && (
-                    <Field label="During shot">
-                      <Select getPopupContainer={popup} size="small" value={sel.moves[0].shot || ''} onChange={(v) => change(sel.id, { moves: sel.moves.map((x) => ({ ...x, shot: v || undefined })) })} options={[{ label: 'the first shot', value: '' }, ...els.filter((e) => e.type === 'camera').sort((a, b) => a.order - b.order).map((c) => ({ label: `${c.order}. ${c.name}`, value: c.id }))]} />
+                    <Field label="During camera">
+                      <Select getPopupContainer={popup} size="small" value={sel.moves[0].shot || ''} onChange={(v) => change(sel.id, { moves: sel.moves.map((x) => ({ ...x, shot: v || undefined })) })} options={[{ label: 'the first camera', value: '' }, ...els.filter((e) => e.type === 'camera').sort((a, b) => a.order - b.order).map((c) => ({ label: `${c.order}. ${c.name}`, value: c.id }))]} />
                     </Field>
                   )}
                 </div>
@@ -553,7 +590,7 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
                   <Field label="Lens mm">{num(sel.lens, (v) => change(sel.id, { lens: v }), { min: 8, max: 800, step: 5 })}</Field>
                   <div style={{ fontSize: 12, color: L.muted, lineHeight: 1.45 }}>{lensWords(sel.lens || 35)}</div>
                   <Field label="Height m">{num(sel.height, (v) => change(sel.id, { height: v }), { min: 0.1, step: 0.1 })}</Field>
-                  <Field label="Shot order">{num(sel.order, (v) => change(sel.id, { order: v }), { min: 1, step: 1 })}</Field>
+                  <Field label="Order">{num(sel.order, (v) => change(sel.id, { order: v }), { min: 1, step: 1 })}</Field>
                   <Field label="Move">
                     <Select getPopupContainer={popup} size="small" value={sel.move || 'static'} onChange={(v) => { change(sel.id, { move: v }); if (v === 'track' && !sel.path?.length) setMode('track'); }} options={['static', 'push', 'pan', 'track']} />
                   </Field>
@@ -570,7 +607,7 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 16px', borderTop: `1px solid ${L.line}`, background: L.paper }}>
         <span style={{ fontSize: 12.5, color: problems.length ? L.warn : L.muted, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={problems.join(' ')}>
-          {problems.length ? problems[0] : [(() => { const n = els.filter((e) => e.type === 'camera').length; return n > 1 ? `${n} shots of about ${Math.round((durationOf(scene) / n) * 10) / 10} s` : '1 shot'; })(), lookWaits].filter(Boolean).join(' · ')}
+          {problems.length ? problems[0] : [(() => { const n = els.filter((e) => e.type === 'camera').length; return n > 1 ? `${n} cameras, about ${Math.round((durationOf(scene) / n) * 10) / 10} s each` : '1 camera'; })(), lookWaits].filter(Boolean).join(' · ')}
         </span>
         <Button size="small" onClick={() => setShowBlockout((v) => !v)}>{showBlockout ? 'Hide blockout' : 'Show blockout'}</Button>
         <Button size="small" type="primary" loading={busy === 'render'} disabled={!!busy && busy !== 'render'} onClick={render}>Render previz</Button>

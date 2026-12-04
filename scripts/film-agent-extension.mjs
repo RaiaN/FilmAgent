@@ -77,9 +77,9 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, openScen
   pi.registerTool({
     name: 'open_scene',
     label: 'open_scene',
-    description: "Open FilmJam for the director to lay out a scene from above: who stands where, how they move, the cameras. It opens empty unless they have a layout in progress. Use it when they ask for previz. It returns at once; when they press Render previz the take starts by itself and you are told its name.",
+    description: "Open FilmJam for the director to lay out a shot from above: who stands where, how they move, the cameras. It opens empty unless they have a layout in progress. Use it when they ask for previz. It returns at once; when they press Render previz there, you are asked to render that layout.",
     parameters: { type: 'object', properties: {} },
-    execute: async () => { openScene(); return { content: [{ type: 'text', text: 'FilmJam is open. The director lays the scene out there; tell them to press Render previz when it is ready.' }], details: undefined }; },
+    execute: async () => { openScene(); return { content: [{ type: 'text', text: 'FilmJam is open. The director lays the shot out there; tell them to press Render previz when it is ready.' }], details: undefined }; },
   });
   // The Edit control on a picture or a video sends /edit; it is not in the typed list.
   pi.registerCommand('edit', {

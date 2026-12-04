@@ -44,11 +44,11 @@ export const sizeOf = (el) => {
 // Every problem with a scene, as plain sentences; an empty list is a valid scene.
 export const sceneProblems = (scene) => {
   const out = [];
-  if (!scene || typeof scene !== 'object') return ['The scene is not an object.'];
+  if (!scene || typeof scene !== 'object') return ['The layout is not an object.'];
   if (scene.ratio !== undefined && !RATIOS.includes(scene.ratio)) out.push(`ratio must be one of ${RATIOS.join(', ')}.`);
   if (scene.seconds !== undefined && !(num(scene.seconds) && scene.seconds >= 5 && scene.seconds <= 30)) out.push('The duration must be 5–30 s.');
   const els = Array.isArray(scene.elements) ? scene.elements : null;
-  if (!els) return [...out, 'The scene has no elements list.'];
+  if (!els) return [...out, 'The layout has no elements list.'];
   const ids = new Set();
   els.forEach((el, i) => {
     const tag = `${el?.name || el?.id || `element ${i + 1}`}`;
@@ -84,7 +84,7 @@ export const sceneProblems = (scene) => {
     }
   });
   const cams = els.filter((e) => e.type === 'camera');
-  if (!cams.length) out.push('The scene has no camera.');
+  if (!cams.length) out.push('The layout has no camera.');
   const orders = cams.map((c) => c.order);
   if (new Set(orders).size !== orders.length) out.push('Two cameras share a place in the cut (order).');
   const total = cams.reduce((n, c) => n + (num(c.seconds) ? c.seconds : CAMERA_DEFAULTS.seconds), 0);
@@ -95,7 +95,7 @@ export const sceneProblems = (scene) => {
 // A scene with every default filled in, or an error naming what is wrong.
 export const normalizeScene = (scene) => {
   const problems = sceneProblems(scene);
-  if (problems.length) throw new Error(`The scene is not valid: ${problems.join(' ')}`);
+  if (problems.length) throw new Error(`The layout is not valid: ${problems.join(' ')}`);
   let next = 0;
   const colour = (el) => el.color || (el.type === 'character' ? PALETTE[next++ % PALETTE.length] : 'grey');
   const elements = scene.elements.map((el) => {

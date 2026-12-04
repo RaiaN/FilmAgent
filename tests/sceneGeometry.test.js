@@ -1,7 +1,8 @@
 // THE SCENE FORMAT AND ITS GEOMETRY: a layout is checked before anything uses it, and each camera's
 // view is computed with the lens test's maths, so what the prompt says matches the layout exactly.
 import { normalizeScene, sceneProblems, camerasOf } from '../utils/film/scene/format';
-import { hfovOf, project, pose, seen, moveSeen, shotFacts, lensWords, shotSize } from '../utils/film/scene/geometry';
+import { hfovOf, project, pose, seen, moveSeen, shotFacts, lensWords, shotSize, blockName, factsText } from '../utils/film/scene/geometry';
+import { sceneGaps } from '../utils/film/core/previz';
 
 const scene = (extra = []) => ({
   ratio: '16:9',
@@ -88,6 +89,15 @@ describe('the geometry', () => {
     expect(shot.start[0]).toMatchObject({ where: 'left' });
     expect(shot.end.find((x) => x.id === 'mara')).toMatchObject({ where: 'right' });
     expect(shot.moves[0]).toMatchObject({ id: 'mara', action: 'walks to the table', kinds: ['crosses frame'] });
+  });
+  test('a thing named with an article is called by its colour and its name alone', () => {
+    expect(blockName({ type: 'prop', name: 'The Kite', color: 'purple' })).toBe('the purple kite');
+    expect(blockName({ type: 'prop', name: 'An Umbrella', color: 'red' })).toBe('the red umbrella');
+    const facts = shotFacts(normalizeScene(scene([{ id: 'kite', type: 'prop', name: 'The Kite', color: 'purple', x: 0, y: 3, w: 1, d: 1, h: 1 }])));
+    expect(factsText(facts)).toContain('the purple kite');
+    const said = (kite) => `Shot 1 (6 s): the red figure walks past the grey table and ${kite}.`.replace('red', facts[0].start.find((x) => x.id === 'mara').color);
+    expect(sceneGaps(said('the purple kite'), facts)).toEqual([]);
+    expect(sceneGaps(said('nothing else'), facts)).toEqual(['the purple kite']);
   });
   test('a camera tracking alongside a walker keeps them in the same part of the frame', () => {
     const s = normalizeScene({ elements: [

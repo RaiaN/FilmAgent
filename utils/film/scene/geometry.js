@@ -178,8 +178,9 @@ export const shotFacts = (scene) => camerasOf(scene).map((cam) => {
   };
 });
 
-// What a thing is called in an animatic: its colour, then a figure or the object's kind.
-export const blockName = (x) => `the ${x.color} ${x.type === 'character' ? 'figure' : String(x.preset || x.name).toLowerCase()}`;
+// What a thing is called in an animatic: its colour, then a figure or the object's kind, without
+// an article of its own ("The Kite" is the purple kite).
+export const blockName = (x) => `the ${x.color} ${x.type === 'character' ? 'figure' : String(x.preset || x.name).toLowerCase().replace(/^(the|an?)\s+/, '')}`;
 
 const cameraMoveWords = (cam) => {
   if (cam.move === 'push') return `the camera pushes straight in about ${(cam.push ?? 1.5).toFixed(1)} m`;

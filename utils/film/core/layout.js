@@ -100,8 +100,9 @@ const toScene = ({ raw, shots, people, props, title, seconds }) => {
 };
 
 // Everyone a shot's beats name, in that shot's frame at its start or end. A miss says where they are
-// against the camera, in numbers the planner can correct by.
-export const framingProblems = (scene, shots, people) => {
+// against the camera, in numbers the planner can correct by. The planner reads each cut as a shot;
+// the director, for whom a shot is the whole take, reads it as a camera.
+export const framingProblems = (scene, shots, people, cut = 'shot') => {
   const norm = normalizeScene(scene);
   const facts = shotFacts(norm);
   const cams = camerasOf(norm);
@@ -113,17 +114,17 @@ export const framingProblems = (scene, shots, people) => {
       const cam = cams[i]; const at = pose(cam, 'start');
       const el = norm.elements.find((e) => e.type === 'character' && key(e.name) === key(p.name));
       const where = el ? placeAt(norm, el, cam, 'start') : null;
-      if (!where) return `${p.name} is out of frame in shot ${shot.n} (${shot.view}), which shows them`;
+      if (!where) return `${p.name} is out of frame in ${cut} ${shot.n} (${shot.view}), which shows them`;
       const bearing = ((Math.atan2(where.x - at.x, where.y - at.y) * 180) / Math.PI - at.facing + 540) % 360 - 180;
       const side = Math.abs(bearing) > 90 ? 'behind the camera' : `${Math.abs(Math.round(bearing))}° to the ${bearing > 0 ? 'right' : 'left'} of where it looks`;
-      return `${p.name} is out of frame in shot ${shot.n} (${shot.view}), which shows them: at its start they are ${Math.hypot(where.x - at.x, where.y - at.y).toFixed(1)} m from the camera, ${side}; its ${cam.lens} mm lens sees ${Math.round(hfovOf(cam.lens) / 2)}° either side. Move them, the camera or its facing, or give them a move in that shot`;
+      return `${p.name} is out of frame in ${cut} ${shot.n} (${shot.view}), which shows them: at its start they are ${Math.hypot(where.x - at.x, where.y - at.y).toFixed(1)} m from the camera, ${side}; its ${cam.lens} mm lens sees ${Math.round(hfovOf(cam.lens) / 2)}° either side. Move them, the camera or its facing, or give them a move ${cut === 'shot' ? 'in that shot' : `while that ${cut} is on`}`;
     });
   });
 };
 
 export const layoutScene = async ({ sheet, title = '', people = [], props = [], note = '', config } = {}, ctx) => {
   const shots = shotsOfSheet(sheet);
-  if (!shots.length) throw new Error('The scene sheet has no beats, so there is nothing to lay out.');
+  if (!shots.length) throw new Error("The shot's sheet has no beats, so there is nothing to lay out.");
   const views = sheet.views || [];
   const lost = shots.filter((s) => !views.some((v) => key(v.name) === key(s.view)));
   if (lost.length) throw new Error(`The sheet's beats use views it does not describe: ${lost.map((s) => s.view).join(', ')}.`);
@@ -156,5 +157,5 @@ export const layoutScene = async ({ sheet, title = '', people = [], props = [], 
   if (!out.scene || sceneProblems(out.scene).length || out.problems.some((p) => !/is out of frame/.test(p))) {
     throw new Error(`The layout could not be made: ${out.problems.join('; ')}.`);
   }
-  return { scene: out.scene, shots, outOfFrame: out.problems, seconds, sheetSeconds: Number(sheet.seconds) || null };
+  return { scene: out.scene, shots, outOfFrame: framingProblems(out.scene, shots, people, 'camera'), seconds, sheetSeconds: Number(sheet.seconds) || null };
 };

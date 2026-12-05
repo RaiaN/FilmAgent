@@ -1236,7 +1236,7 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
           )}
         </div>
       ),
-      okText: 'Delete permanently',
+      okText: 'Delete permanently', cancelText: 'Exit',
       okButtonProps: { status: 'danger' },
       cancelText: 'Cancel',
       onOk: async () => {
@@ -1265,7 +1265,7 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
           your TOS bucket and the Assets library. It can&apos;t be undone, and anything on a board that references them will break.
         </div>
       ),
-      okText: 'Clear all',
+      okText: 'Clear all', cancelText: 'Exit',
       okButtonProps: { status: 'danger' },
       cancelText: 'Cancel',
       onOk: async () => {

@@ -733,7 +733,9 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const [least, most] = sheetSeconds();
       const asked = seconds === undefined ? null : Math.min(most, Math.max(least, Math.round(Number(seconds))));
       const { studio: s } = await load(project);
-      const text = String(script ?? s.script ?? '').trim();
+      // The film keeps the script as it was written; the breakdown reads it without its outer blank lines.
+      const written = String(script ?? s.script ?? '');
+      const text = written.trim();
       if (!text) fail('There is no script: the film has none and none was given.');
       if (parseScript(text).form !== 'screenplay') fail('Nothing in the script starts with INT. or EXT., so it is not a screenplay: each shot needs its heading.');
       if (s.scenes.length && !replace) fail(`The film already has ${s.scenes.length} shot${s.scenes.length === 1 ? '' : 's'}: breaking it down again rebuilds the shot list from the script. A shot whose heading stays keeps its number and takes, and nothing made is deleted. Only the director can agree to that.`);
@@ -744,7 +746,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         ...list.scenes.map((sc, i) => (sc.sheet && lengthOff(sc.sheet.seconds, asked) ? `Shot ${i + 1} runs ${sc.sheet.seconds} s, not ${asked} s.` : '')),
       ].filter(Boolean);
       return change(project, (film) => {
-        const next = withRemovals(film, applyShotList({ ...film, script: text, scriptAt: now() }, payload));
+        const next = withRemovals(film, { ...applyShotList({ ...film, script: text, scriptAt: now() }, payload), script: written });
         return [next, {
           ...(changed.length ? { seconds_changed: changed.join(' ') } : {}),
           scenes: next.scenes.map((sc, i) => ({ id: sc.id, n: i + 1, title: sc.title, shots: sc.shots.map((sh) => ({ id: sh.id, shot: sh.code, title: sh.title, seconds: sh.seconds })), ...(list.scenes[i].error ? { error: list.scenes[i].error } : {}) })),

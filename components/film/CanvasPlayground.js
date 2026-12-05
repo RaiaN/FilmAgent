@@ -369,7 +369,7 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
                     Modal.confirm({
                       title: `Delete “${it.name || `Untitled · ${it.projectId}`}” from the cloud?`,
                       content: 'Removes its manifest, save history, and every media object no other project references (shared media is kept). This cannot be undone.',
-                      okText: 'Delete permanently',
+                      okText: 'Delete permanently', cancelText: 'Exit',
                       okButtonProps: { status: 'danger' },
                       onOk: async () => {
                         try {

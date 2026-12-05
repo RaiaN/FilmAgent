@@ -560,6 +560,133 @@ export const storyboardPanels = async ({ script = '', style = '', references = [
   return { panels: moments.map(({ badFigures, ...m }) => ({ ...m, missingDialogue: [] })), references: refs };
 };
 
+// ONE SHOT'S BOARD. The shot's own words in the script become panels, from its first frame to its
+// last, so the director sees the shot before anything is filmed. `before` and `after` say what the
+// shot picks up from and hands on to: { panel } is a neighbour's panel as its board has it,
+// { words } its words in the script when it has no board, and none of them the film's first or
+// last shot. `before.figures` are the plates that panel shows, by their number here: a first panel
+// that shows none of them does not follow from it, unless the script jumps. The answer's `follows`
+// are the plates the first panel shares with it.
+const MIN_BOARD_PANELS = 2;
+// How many plates one board's planner is shown.
+export const BOARD_PLATES = 10;
+// A sheet's grid holds its panels and nothing else: one row up to this many, then two rows, then three.
+const BOARD_ROW = 3;
+const SAYS_SOMETHING = /[\p{L}\p{N}]/u;
+// What of a shot's words no panel quotes (`left`), and which panels quote words that are not there
+// after the panel before (`stray`, by number). Words are compared without their layout: case,
+// spacing and punctuation.
+export const boardCoverage = (words, quotes) => {
+  const src = normText(words);
+  const left = [];
+  const stray = [];
+  let at = 0;
+  quotes.forEach((q, i) => {
+    const n = normText(q);
+    const found = n ? src.indexOf(n, at) : -1;
+    if (found < 0) { stray.push(i + 1); return; }
+    const gap = src.slice(at, found).trim();
+    if (SAYS_SOMETHING.test(gap)) left.push(gap);
+    at = found + n.length;
+  });
+  const tail = src.slice(at).trim();
+  if (SAYS_SOMETHING.test(tail)) left.push(tail);
+  return { left, stray };
+};
+const neighbourNote = async (given, { panel, words, none }) => {
+  if (given?.panel) return stepWords('storyboard', panel, {}, { body: given.panel });
+  if (given?.words) return stepWords('storyboard', words, {}, { words: given.words });
+  return promptStep('storyboard', none);
+};
+export const shotBoard = async ({ words = '', script = '', heading = '', landmarks = '', before = null, after = null, references = [], labels = [], note = '', config } = {}, ctx) => {
+  const text = String(words || '').trim();
+  if (!text) throw new Error('The shot has no words in the script.');
+  if (labels.length !== references.length) throw new Error(`${references.length} plates but ${labels.length} names for them.`);
+  const refs = fitList(references, BOARD_PLATES, "plates for the shot's board");
+  fitText(text, 12000, "The shot's words");
+  const film = String(script || '').trim() ? `${await stepWords('storyboard', 'shot-board-film', {}, { script: fitText(String(script).trim(), 12000, 'The script') })}\n` : '';
+  fitText(String(note || ''), 1500, "The director's note");
+  const system = await stepWords('storyboard', 'shot-board', { refCount: String(refs.length) });
+  const place = String(landmarks || '').trim() ? `${await stepWords('storyboard', 'shot-board-place', {}, { landmarks })}\n` : '';
+  const beforeNote = await neighbourNote(before, { panel: 'shot-board-before', words: 'shot-board-before-words', none: 'shot-board-first' });
+  const afterNote = await neighbourNote(after, { panel: 'shot-board-after-panel', words: 'shot-board-after', none: 'shot-board-last' });
+  const world = await worldNote(labels, []);
+  const noteLine = String(note || '').trim() ? `\n${await stepWords('storyboard', 'moments-note', {}, { note })}\n` : '';
+  const ask = async (retry) => {
+    const { content } = await ctx.client.reason({
+      prompt: await stepWords('storyboard', 'shot-board-user', {}, { heading, words: text, film, place, before: beforeNote, after: afterNote, world, note: noteLine, retry }),
+      systemPrompt: system,
+      images: refs,
+      modelId: getModel('reasoner', config),
+      reasoningEffort: getRuntime(config).reasoningEffort,
+    });
+    const raw = parseJson(content) || {};
+    return {
+      carries: String(raw.carries || '').replace(/\s+/g, ' ').trim(),
+      // The film's first shot follows nothing, so it cannot jump from it.
+      jump: !!(before?.panel || before?.words) && raw.jump === true,
+      panels: (Array.isArray(raw.panels) ? raw.panels : []).map((m) => {
+        const figs = Array.isArray(m?.figures) ? [...new Set(m.figures.map((x) => Number(x)))] : [];
+        return {
+          // The quote keeps its line breaks: it is the script's own text.
+          quote: String(m?.quote || '').trim(),
+          body: String(m?.body || '').replace(/\s+/g, ' ').trim(),
+          figures: figs.filter((x) => x >= 1 && x <= refs.length),
+          badFigures: figs.filter((x) => !(x >= 1 && x <= refs.length)),
+        };
+      }),
+    };
+  };
+  const carried = before?.panel ? (before.figures || []).filter((n) => n >= 1 && n <= refs.length) : [];
+  const followsOf = (board) => carried.filter((n) => board.panels[0]?.figures.includes(n));
+  const problemsOf = (board) => {
+    if (board.panels.length < MIN_BOARD_PANELS) return [`${board.panels.length} panels came back: a shot's board has at least ${MIN_BOARD_PANELS}, its first frame and its last`];
+    const out = [];
+    const src = normText(text);
+    board.panels.forEach((m, i) => {
+      const tag = `panel ${i + 1}`;
+      if (!normText(m.quote) || !src.includes(normText(m.quote))) out.push(`${tag}: its quote is not word-for-word in the shot's words`);
+      if (!m.body) out.push(`${tag}: no body`);
+      if (m.badFigures.length) out.push(`${tag}: figures ${m.badFigures.join(', ')} are not attached (${refs.length} references)`);
+    });
+    const { left, stray } = boardCoverage(text, board.panels.map((m) => m.quote));
+    if (stray.length) out.push(`panels ${stray.join(', ')} quote words out of the script's order, or words another panel already quotes`);
+    left.forEach((gap) => out.push(`no panel shows these words of the shot: ${quotedList([gap])}`));
+    if (carried.length && !board.jump && !followsOf(board).length) out.push(`the first panel shows none of what the shot before ended on (${carried.map((n) => `[Image ${n}]`).join(', ')}): it picks up from there, or jump is true when the script jumps`);
+    return out;
+  };
+  let board = await ask('');
+  let problems = problemsOf(board);
+  if (problems.length) {
+    board = await ask(await retryAsk('storyboard', problems));
+    problems = problemsOf(board);
+  }
+  if (problems.length) throw new Error(`The board failed the checks: ${problems.join(' · ')}`);
+  const follows = followsOf(board);
+  // A shot that picks up what the one before ended on follows it, whatever the planner called it.
+  return { follows, jump: board.jump && !follows.length, carries: follows.length ? board.carries : '', panels: board.panels.map(({ badFigures, ...m }) => m), references: refs };
+};
+
+// A shot's board as one picture: its panels in order on one sheet, drawn from the shot's plates
+// ([Image N] in a panel's body is the Nth of `references`). `style` is the director's look; with
+// none, the look boards are drawn in.
+export const shotBoardSheet = async ({ panels = [], style = '', references = [], imageModel = defaultImageModelKey(), config } = {}, ctx) => {
+  const images = fitList(references, imageRefCap(imageModel), 'reference images');
+  const count = panels.length;
+  const rows = Math.min(BOARD_ROW, Math.ceil(count / BOARD_ROW));
+  const cols = Math.ceil(count / rows);
+  const lines = (await Promise.all(panels.map((m, i) => stepWords('storyboard', 'shot-sheet-panel', { n: String(i + 1) }, { body: m.body })))).join(' ');
+  const look = String(style || '').trim() ? `${await stepWords('storyboard', 'keyframe-style', {}, { style: String(style).trim() })}.` : await promptStep('storyboard', 'shot-sheet-look');
+  const { url, cacheUrl } = await ctx.client.generateImage({
+    prompt: await stepWords('storyboard', 'shot-sheet-image', { rows: String(rows), cols: String(cols), count: String(count) }, { panels: lines, style: look }),
+    referenceImages: images,
+    size: keyframeImageSize(imageModel),
+    model: getModel(imageModel, config),
+  });
+  if (!url) throw new Error('No storyboard sheet URL in response');
+  return { url, cacheUrl };
+};
+
 // SINGLE-IMAGE mode: render the WHOLE storyboard as ONE sheet (a grid of numbered panels). Composed
 // from the division `shots` + the full reference pool (attached in [Image 1..N] order, so the panel
 // bodies' [Image N] map correctly and the cast stays consistent). One image call → one image.

@@ -5,7 +5,7 @@
 // planner promises is checked against names and lists, never against a guess at its wording;
 // what the caller did not give is not sent.
 const path = require('path');
-const { spanDialogueLines, withDialogueGate, storyboardMoments, storyboardShotBody, storyboardAuthor, castFromIdea, castDraftFromParsed, castPlanFromIdea, maskFrame } = require('../utils/film/core/storyboard');
+const { spanDialogueLines, withDialogueGate, boardCoverage, shotBoard, storyboardMoments, storyboardShotBody, storyboardAuthor, castFromIdea, castDraftFromParsed, castPlanFromIdea, maskFrame } = require('../utils/film/core/storyboard');
 const { composeKeyframePrompt, composeStoryboardSheetPrompt, shotTemplateCatalog, SHOT_TEMPLATES } = require('../utils/film/recipes');
 const { applyDeployModels, MODEL_ENV_VARS, maxShotSeconds, defaultVideoModelKey } = require('../utils/film/suiteConfig');
 
@@ -123,6 +123,57 @@ describe('key moments', () => {
     const { systemPrompt, prompt } = ctx.client.reason.mock.calls[0][0];
     expect(systemPrompt).toMatch(/^You are a cinematographer writing ONE storyboard keyframe's description\. 1 reference images are attached as \[Image 1\] … \[Image 1\]/);
     expect(prompt).toMatch(/"""\n\(none given\)\n"""\nShot: "this shot"\. Style \/ aesthetic: auto\.\nThis shot features reference images \[1\]/);
+  });
+});
+
+describe("a shot's board", () => {
+  const WORDS = 'Dan opens the door. The sea is gone.\nHe steps out.';
+  const panel = (quote, figures = []) => ({ quote, figures, body: `the frame of ${quote}` });
+  const WHOLE = { carries: '', jump: false, panels: [panel('Dan opens the door.'), panel('The sea is gone.'), panel('He steps out.')] };
+
+  test('the words no panel quotes are found, whatever the layout of the quotes', () => {
+    expect(boardCoverage(WORDS, ['DAN opens the door', 'the sea is gone.', 'He steps   out'])).toEqual({ left: [], stray: [] });
+    expect(boardCoverage(WORDS, ['Dan opens the door.', 'He steps out.'])).toEqual({ left: ['the sea is gone'], stray: [] });
+    expect(boardCoverage(WORDS, ['Dan opens the door.'])).toEqual({ left: ['the sea is gone he steps out'], stray: [] });
+  });
+  test('a quote out of the script\'s order, or quoted twice, is named by its panel', () => {
+    expect(boardCoverage(WORDS, ['The sea is gone.', 'Dan opens the door.', 'He steps out.'])).toEqual({ left: ['dan opens the door'], stray: [2] });
+    expect(boardCoverage(WORDS, ['Dan opens the door.', 'Dan opens the door.', 'The sea is gone. He steps out.'])).toEqual({ left: [], stray: [2] });
+  });
+  test('a board that shows every word in order is taken as it came, in one ask', async () => {
+    const ctx = answers(WHOLE);
+    const out = await shotBoard({ words: WORDS, heading: 'INT. FLAT - NIGHT' }, ctx);
+    expect(out.panels.map((m) => m.quote)).toEqual(WHOLE.panels.map((m) => m.quote));
+    expect(out).toMatchObject({ follows: [], jump: false });
+    expect(ctx.client.reason).toHaveBeenCalledTimes(1);
+    expect(ctx.client.reason.mock.calls[0][0].prompt).toContain(WORDS);
+  });
+  test('words left out are asked for once more by name, then the board is an error', async () => {
+    const short = { ...WHOLE, panels: WHOLE.panels.slice(0, 2) };
+    const fixed = answers(short, WHOLE);
+    await expect(shotBoard({ words: WORDS }, fixed)).resolves.toMatchObject({ panels: [{}, {}, {}] });
+    expect(fixed.client.reason.mock.calls[1][0].prompt).toContain('"he steps out"');
+    const never = answers(short, short);
+    await expect(shotBoard({ words: WORDS }, never)).rejects.toThrow(/The board failed the checks: no panel shows these words of the shot: "he steps out"/);
+    expect(never.client.reason).toHaveBeenCalledTimes(2);
+  });
+  test('one panel is no board, a quote that is not the script\'s is no quote, a plate not attached is no plate', async () => {
+    await expect(shotBoard({ words: WORDS }, answers({ ...WHOLE, panels: [panel(WORDS)] }, { ...WHOLE, panels: [panel(WORDS)] }))).rejects.toThrow(/1 panels came back/);
+    const reworded = { ...WHOLE, panels: [panel('Dan pushes the door open.'), ...WHOLE.panels.slice(1)] };
+    await expect(shotBoard({ words: WORDS }, answers(reworded, reworded))).rejects.toThrow(/panel 1: its quote is not word-for-word/);
+    const unattached = { ...WHOLE, panels: [panel('Dan opens the door.', [2]), ...WHOLE.panels.slice(1)] };
+    await expect(shotBoard({ words: WORDS, references: ['dan.png'], labels: ['Dan'] }, answers(unattached, unattached))).rejects.toThrow(/panel 1: figures 2 are not attached \(1 references\)/);
+  });
+  test('the first panel shows someone the shot before ended on, or the board says the script jumps', async () => {
+    const given = { words: WORDS, references: ['dan.png', 'flat.png'], labels: ['Dan', 'Flat'], before: { panel: 'Dan at the door', figures: [1] } };
+    const picksUp = { ...WHOLE, carries: 'Dan, hand on the door', jump: true, panels: [panel('Dan opens the door.', [1, 2]), ...WHOLE.panels.slice(1)] };
+    await expect(shotBoard(given, answers(picksUp))).resolves.toMatchObject({ follows: [1], jump: false, carries: 'Dan, hand on the door' });
+    const without = { ...WHOLE, carries: 'Dan', panels: [panel('Dan opens the door.', [2]), ...WHOLE.panels.slice(1)] };
+    await expect(shotBoard(given, answers(without, without))).rejects.toThrow(/the first panel shows none of what the shot before ended on \(\[Image 1\]\)/);
+    await expect(shotBoard(given, answers({ ...without, jump: true }))).resolves.toMatchObject({ follows: [], jump: true, carries: '' });
+  });
+  test('the film\'s first shot follows nothing, so it cannot jump', async () => {
+    await expect(shotBoard({ words: WORDS }, answers({ ...WHOLE, jump: true }))).resolves.toMatchObject({ jump: false });
   });
 });
 

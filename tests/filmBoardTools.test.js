@@ -113,6 +113,108 @@ describe('storyboard', () => {
   });
 });
 
+// A film with its shots gets one board for each: the shot's own words as panels, drawn from its
+// plates, each board written after the one before it.
+describe("a shot's board", () => {
+  const WORDS = ['Dan opens the door. The sea is gone.', 'Dan runs along the wall. He stops.'];
+  const SHEET = { seconds: 8, landmarks: 'door at one end', views: [{ name: 'Wide', from: 'by the window' }], start: 'Dan at the door', beats: [{ view: 'Wide', action: 'Dan opens the door', looksAt: 'the door' }], against: 'it sticks', sound: 'creak', end: 'door open' };
+  const plate = (n, url) => ({ picked: `p${n}`, versions: [{ id: `p${n}`, kind: 'plate', name: `R${n}`, status: 'picked', url, at: n }] });
+  const PLATES = { Dan: plate(1, 'dan.png'), Flat: plate(2, 'flat.png'), Street: plate(3, 'street.png') };
+  const filmOf = () => {
+    const layout = require('../utils/film/studio/layout');
+    const laid = layout.applyShotList({ ...emptyStudio(), script: `INT. FLAT - NIGHT\n${WORDS[0]}\n\nEXT. STREET - DAY\n${WORDS[1]}` }, { people: [{ name: 'Dan', aka: [] }], places: ['Flat', 'Street'], scriptHash: '0', scenes: [
+      { n: 1, slug: 'INT. FLAT - NIGHT', place: 'Flat', time: 'Night', text: WORDS[0], people: ['Dan'], sheet: SHEET },
+      { n: 2, slug: 'EXT. STREET - DAY', place: 'Street', time: 'Day', text: WORDS[1], people: ['Dan'], sheet: SHEET },
+    ] });
+    return { ...laid, names: { R: 3 }, elements: laid.elements.map((e) => ({ ...e, ...(PLATES[e.name] || {}) })) };
+  };
+  const panel = (quote, figures, body) => ({ quote, figures, body });
+  // [Image 1] is Dan and [Image 2] the shot's own place: the order a board's plates are given in.
+  const FIRST = { carries: '', jump: false, panels: [panel('Dan opens the door.', [1, 2], 'Dan in [Image 1] opens the door of [Image 2]'), panel('The sea is gone.', [1], 'Dan in [Image 1] stares at dry sand')] };
+  const SECOND = { carries: 'Dan, out of breath', jump: false, panels: [panel('Dan runs along the wall.', [1, 2], 'Dan in [Image 1] runs along the wall of [Image 2]'), panel('He stops.', [1], 'Dan in [Image 1] stands still')] };
+  const boards = (...list) => {
+    const s = setup({ studio: filmOf() });
+    const asked = [];
+    s.client.reason.mockImplementation(async (req) => { asked.push(req); return { content: JSON.stringify(list[Math.min(asked.length, list.length) - 1]) }; });
+    return { ...s, asked };
+  };
+
+  test('every shot gets its board, in the film\'s order, with its number and its panels', async () => {
+    const s = boards(FIRST, SECOND);
+    const out = await s.tools.call('storyboard', { project: 'film' });
+    expect(out.stopped).toBeUndefined();
+    expect(out.boards.map((b) => [b.name, b.shot, b.panels, b.status])).toEqual([['R4', '010', 2, 'review'], ['R5', '020', 2, 'review']]);
+    expect(s.asked).toHaveLength(2);
+    expect(s.asked.map((a) => a.images)).toEqual([['dan.png', 'flat.png'], ['dan.png', 'street.png']]);
+    WORDS.forEach((w, i) => expect(s.asked[i].prompt).toContain(w));
+    // a sheet is drawn from the plates its panels use
+    expect(s.seen.images.map((i) => i.referenceImages).sort()).toEqual([['dan.png', 'flat.png'], ['dan.png', 'street.png']]);
+    const { panels } = await s.tools.call('read_result', { project: 'film', name: 'R4' });
+    expect(panels).toEqual([
+      { quote: 'Dan opens the door.', body: 'Dan in @R1 opens the door of @R2', refs: ['R1', 'R2'] },
+      { quote: 'The sea is gone.', body: 'Dan in @R1 stares at dry sand', refs: ['R1'] },
+    ]);
+  });
+
+  test('a board is written from the last panel of the one before, and says what it picks up', async () => {
+    const s = boards(FIRST, SECOND);
+    const out = await s.tools.call('storyboard', { project: 'film' });
+    expect(s.asked[1].prompt).toContain('Dan in Dan stares at dry sand');
+    expect(s.asked[0].prompt).not.toContain('stares at dry sand');
+    expect(out.boards[0].follows).toBeUndefined();
+    expect(out.boards[1]).toMatchObject({ follows: ['R1'], carries: 'Dan, out of breath' });
+    expect(out.boards[1].jump).toBeUndefined();
+  });
+
+  test('a first panel with nobody the shot before ended on is asked for once more; a jump is said', async () => {
+    const empty = { ...SECOND, panels: [panel('Dan runs along the wall.', [2], 'The wall of [Image 2], nobody on it'), SECOND.panels[1]] };
+    const s = boards(FIRST, empty, { ...empty, jump: true });
+    const out = await s.tools.call('storyboard', { project: 'film' });
+    expect(s.asked).toHaveLength(3);
+    expect(s.asked[2].prompt).toContain('[Image 1]');
+    expect(out.boards[1]).toMatchObject({ shot: '020', jump: true });
+    expect(out.boards[1].follows).toBeUndefined();
+  });
+
+  test('a board that leaves words out stops the film there: the boards before it are drawn', async () => {
+    const short = { ...SECOND, panels: [SECOND.panels[0], panel('Dan runs along the wall.', [1], 'again')] };
+    const s = boards(FIRST, short);
+    const out = await s.tools.call('storyboard', { project: 'film' });
+    expect(s.asked).toHaveLength(3);
+    expect(s.asked[2].prompt).toContain('he stops');
+    expect(out.boards.map((b) => b.shot)).toEqual(['010']);
+    expect(out.stopped).toMatch(/^Shot 020: /);
+    expect(s.seen.images).toHaveLength(1);
+  });
+
+  test('one shot is drawn again with the director\'s note, towards the board the next shot has', async () => {
+    const s = boards(FIRST, SECOND, FIRST);
+    await s.tools.call('storyboard', { project: 'film' });
+    const out = await s.tools.call('storyboard', { project: 'film', shot: '10', note: 'He is afraid of the door' });
+    expect(out.boards.map((b) => [b.name, b.shot])).toEqual([['R6', '010']]);
+    expect(s.asked).toHaveLength(3);
+    expect(s.asked[2].prompt).toContain('He is afraid of the door');
+    expect(s.asked[2].prompt).toContain('Dan in Dan runs along the wall of Street');
+  });
+
+  test('what does not belong to a shot\'s board is refused before anything runs', async () => {
+    const s = boards(FIRST);
+    await expect(s.tools.call('storyboard', { project: 'film', shot: '010', panels: 3 })).rejects.toThrow(/leave panels out/);
+    await expect(s.tools.call('storyboard', { project: 'film', shot: '010', refs: ['R1'] })).rejects.toThrow(/leave refs out/);
+    await expect(s.tools.call('storyboard', { project: 'film', shot: '070' })).rejects.toThrow(/Shot 070 is not in the shot list[\s\S]*010, 020/);
+    expect(s.asked).toHaveLength(0);
+  });
+
+  test('someone with no plate is named with the board', async () => {
+    const studio = filmOf();
+    const s = setup({ studio: { ...studio, elements: studio.elements.map((e) => (e.name === 'Dan' ? { ...e, picked: null, versions: [] } : e)) } });
+    const board = { carries: '', jump: false, panels: [panel('Dan opens the door.', [1], 'A man opens the door of [Image 1]'), panel('The sea is gone.', [], 'Dry sand to the horizon')] };
+    s.client.reason.mockImplementation(async () => ({ content: JSON.stringify(board) }));
+    const out = await s.tools.call('storyboard', { project: 'film', shot: '010' });
+    expect(out.boards[0]).toMatchObject({ shot: '010', no_plate: ['Dan'] });
+  });
+});
+
 describe('enhance', () => {
   const withPicture = async (s) => { await s.tools.call('generate_image', { project: 'film', prompt: 'a' }); };
   test('the rewrite comes back in names, and nothing renders', async () => {

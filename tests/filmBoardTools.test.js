@@ -945,6 +945,14 @@ describe('the length the director asked for', () => {
     expect(out.scenes.map((sc) => sc.shots[0].seconds)).toEqual([12, 18]);
     expect(out.seconds_changed).toBe('Shot 1 runs 12 s, not 20 s.');
   });
+  test('a script that ends on a line break is kept so, and its shots are of that script', async () => {
+    const { shotListFresh } = require('../utils/film/studio/model');
+    const s = setup();
+    planner(s, [20], [20]);
+    await s.tools.call('shot_list', { project: 'film', script: `${SCRIPT2}\n`, seconds: 20 });
+    expect(s.film().script).toBe(`${SCRIPT2}\n`);
+    expect(shotListFresh(s.film())).toBe(true);
+  });
   test('within a fifth of the length, nothing is re-asked or said', async () => {
     const s = setup();
     planner(s, [16], [24]);

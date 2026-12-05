@@ -814,7 +814,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       if (parseScript(text).form !== 'screenplay') fail('Nothing in the script starts with INT. or EXT., so it is not a screenplay: each shot needs its heading.');
       if (s.scenes.length && !replace) fail(`The film already has ${s.scenes.length} shot${s.scenes.length === 1 ? '' : 's'}: breaking it down again rebuilds the shot list from the script. A shot whose heading stays keeps its number and takes, and nothing made is deleted. Only the director can agree to that.`);
       const list = await shotList({ script: text, note, seconds: asked }, ctx);
-      const payload = { ...list, scriptHash: scriptHash(text) };
+      // The list names the script it read as the film keeps it.
+      const payload = { ...list, scriptHash: scriptHash(written) };
       const changed = [
         asked && asked !== Number(seconds) ? `You asked for ${seconds} s a shot; a shot is one take of ${least} to ${most} s, so each aims at ${asked} s.` : '',
         ...list.scenes.map((sc, i) => (sc.sheet && lengthOff(sc.sheet.seconds, asked) ? `Shot ${i + 1} runs ${sc.sheet.seconds} s, not ${asked} s.` : '')),
@@ -1433,7 +1434,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const found = await peek(project);
       if (!found) return { name: '', results: [], shots: [], archived: [], archived_media: [], studio: emptyStudio() };
       const { project: p, studio: s } = found;
-      const row = (x) => ({ ...brief(s, x), ...describeAsset(s, x), shot: x.v.shot || '', at: x.v.at, id: x.v.id, url: mediaOf(x.v) || '', format: x.v.format || (/\.mov(\?|$)/i.test(mediaOf(x.v) || '') ? 'mov' : ''), prompt: x.v.prompt || '', tags: x.v.tags || [], poster: x.v.posterUrl || '', ...(x.v.text ? { text: x.v.text } : {}), ...(x.v.scene ? { scene: x.v.scene } : {}) });
+      const row = (x) => ({ ...brief(s, x), ...describeAsset(s, x), shot: x.v.shot || '', at: x.v.at, id: x.v.id, url: mediaOf(x.v) || '', format: x.v.format || (/\.mov(\?|$)/i.test(mediaOf(x.v) || '') ? 'mov' : ''), prompt: x.v.prompt || '', tags: x.v.tags || [], poster: x.v.posterUrl || '', ...(x.v.text ? { text: x.v.text } : {}), ...(x.v.scene ? { scene: x.v.scene } : {}), ...(x.v.panels?.length ? { panels: x.v.panels.length } : {}) });
       return {
         name: p.title || p.name,
         results: media(s).filter((x) => !x.v.archived).map(row),

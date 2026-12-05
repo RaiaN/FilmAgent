@@ -564,6 +564,23 @@ describe('the script tab', () => {
       expect(['010', '020', '025', '030', '040'].map(picture)).toEqual(['t1.jpg', 'old.jpg', 't5.jpg', '', 'p7.png']);
       expect(box.querySelectorAll('[data-shot] img').length).toBe(4);
     });
+    test('a shot with a storyboard shows its newest finished board whole, and a click opens that board', async () => {
+      const boards = [
+        { name: 'R8', type: 'image', status: 'review', url: 'board-old.png', shot: '010', panels: 3, at: 10 },
+        { name: 'R9', type: 'image', status: 'review', url: 'board.png', shot: '010', panels: 4, at: 11 },
+        { name: 'R10', type: 'image', status: 'running', url: '', shot: '010', panels: 4, at: 12 },
+        { name: 'R11', type: 'image', status: 'review', url: 'plate.png', shot: '020', at: 13 },
+      ];
+      const { box, to, said, shown } = await open(film, SHOTS, [...results, ...boards]);
+      await to('Shots');
+      expect(rowsOf(box).slice(0, 2)).toEqual([['010', 'First title'], ['020', 'Second title']]);
+      expect([...box.querySelectorAll('[data-shot] img[data-board]')].map((i) => i.getAttribute('src'))).toEqual(['board.png']);
+      expect(box.querySelectorAll('[data-shot="010"] img').length).toBe(1);
+      expect(box.querySelector('[data-shot="020"] img').getAttribute('src')).toBe('old.jpg');
+      await act(async () => { box.querySelector('[data-shot="010"]').click(); });
+      expect(shown).toEqual(['R9']);
+      expect(said).toEqual([]);
+    });
     test('a click opens the shot’s newest layout, asks for one by its number, or does nothing when the shot has no sheet', async () => {
       const { box, to, said, shown } = await open();
       await to('Shots');

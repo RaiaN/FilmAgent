@@ -541,7 +541,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const renumbered = (body, to) => body.replace(/\[Image (\d+)\]/g, (whole, n) => (plates[n - 1] ? to(plates[n - 1]) : whole));
         const panels = board.panels.map((m) => ({ quote: m.quote, body: renumbered(m.body, (v) => `@${v.name}`), refs: m.figures.map((n) => plates[n - 1].name) }));
         written.set(t.code, panels);
-        plans.push({ code: t.code, words: wordsOf(t), used, board, panels, noPlate, leftOut, follows: board.follows.map((n) => plates[n - 1].name), drawn: board.panels.map((m) => ({ body: renumbered(m.body, (v) => `[Image ${used.indexOf(v) + 1}]`) })) });
+        plans.push({ code: t.code, words: wordsOf(t), used, board, panels, noPlate, leftOut, follows: board.follows.map((n) => plates[n - 1].name), carries: renumbered(board.carries, (v) => `@${v.name}`), drawn: board.panels.map((m) => ({ body: renumbered(m.body, (v) => `[Image ${used.indexOf(v) + 1}]`) })) });
       } catch (e) {
         stopped = `Shot ${t.code}: ${e.message || String(e)}`;
         break;
@@ -551,7 +551,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     const rows = [];
     await runWithConcurrency(plans.map((plan, n) => async () => { rows[n] = await drawn(project, { kind: 'plate', label: `Storyboard · shot ${plan.code}`, prompt: plan.words, refs: plan.used.map((v) => v.name), model: imageModel, tags: ['storyboard'], shot: plan.code }, async () => {
       const out = await shotBoardSheet({ panels: plan.drawn, style, references: plan.used.map(mediaOf), imageModel }, ctx);
-      return { url: out.cacheUrl || out.url, panels: plan.panels, follows: plan.follows, carries: plan.board.carries, jump: plan.board.jump };
+      return { url: out.cacheUrl || out.url, panels: plan.panels, follows: plan.follows, carries: plan.carries, jump: plan.board.jump };
     }, (v) => ({ panels: v.panels.length, ...(v.follows.length ? { follows: v.follows, carries: v.carries } : {}), ...(v.jump ? { jump: true } : {}), ...(plan.noPlate.length ? { no_plate: plan.noPlate } : {}), ...(plan.leftOut.length ? { plates_left_out: plan.leftOut } : {}) })); }), BOARDS_AT_ONCE);
     return { boards: rows, ...(stopped ? { stopped } : {}) };
   };

@@ -131,7 +131,7 @@ describe("a shot's board", () => {
   const panel = (quote, figures, body) => ({ quote, figures, body });
   // [Image 1] is Dan and [Image 2] the shot's own place: the order a board's plates are given in.
   const FIRST = { carries: '', jump: false, panels: [panel('Dan opens the door.', [1, 2], 'Dan in [Image 1] opens the door of [Image 2]'), panel('The sea is gone.', [1], 'Dan in [Image 1] stares at dry sand')] };
-  const SECOND = { carries: 'Dan, out of breath', jump: false, panels: [panel('Dan runs along the wall.', [1, 2], 'Dan in [Image 1] runs along the wall of [Image 2]'), panel('He stops.', [1], 'Dan in [Image 1] stands still')] };
+  const SECOND = { carries: 'Dan in [Image 1], out of breath', jump: false, panels: [panel('Dan runs along the wall.', [1, 2], 'Dan in [Image 1] runs along the wall of [Image 2]'), panel('He stops.', [1], 'Dan in [Image 1] stands still')] };
   const boards = (...list) => {
     const s = setup({ studio: filmOf() });
     const asked = [];
@@ -162,7 +162,7 @@ describe("a shot's board", () => {
     expect(s.asked[1].prompt).toContain('Dan in Dan stares at dry sand');
     expect(s.asked[0].prompt).not.toContain('stares at dry sand');
     expect(out.boards[0].follows).toBeUndefined();
-    expect(out.boards[1]).toMatchObject({ follows: ['R1'], carries: 'Dan, out of breath' });
+    expect(out.boards[1]).toMatchObject({ follows: ['R1'], carries: 'Dan in @R1, out of breath' });
     expect(out.boards[1].jump).toBeUndefined();
   });
 

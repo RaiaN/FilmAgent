@@ -1233,7 +1233,9 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const [marks] = marked ? pictures(s, [marked]) : [];
       const { ref } = find(s, source);
       const vid = uid('v-');
-      const base = { id: vid, at: now(), by: BY, tags: src.plan ? ['previz'] : [], kind: 'plate', label: label ?? src.label ?? '', prompt: instruction, refs: [src.name, ...(marks ? [marks.name] : [])], parent: src.id, edit: true, model: imageModel, ...(src.plan ? { plan: src.plan } : {}), ...pictureShot(src) };
+      // An edited board is still its shot's board: the same panels, what it picks up from, and its tag.
+      const board = src.panels?.length ? { panels: src.panels, ...(src.follows?.length ? { follows: src.follows, carries: src.carries || '' } : {}), ...(src.jump ? { jump: true } : {}) } : {};
+      const base = { id: vid, at: now(), by: BY, tags: src.plan ? ['previz'] : src.panels?.length ? ['storyboard'] : [], kind: 'plate', label: label ?? src.label ?? '', prompt: instruction, refs: [src.name, ...(marks ? [marks.name] : [])], parent: src.id, edit: true, model: imageModel, ...(src.plan ? { plan: src.plan } : {}), ...board, ...pictureShot(src) };
       await change(project, (film) => [addVersion(film, ref, { ...base, ...RUNNING() }), null]);
       const settle = (patch) => change(project, (film) => {
         const x = media(film).find((y) => y.v.id === vid);

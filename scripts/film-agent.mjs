@@ -74,7 +74,8 @@ const call = async (tool, args) => {
     }
   }
 };
-// The film's state rides with each message of the director: one read of the film, answered at once.
+// The film's state rides with each message of the director, an Edit request included: one read of
+// the film, answered at once.
 // A read that fails is logged and the message goes on without it; the agent can still read the film.
 const STATE_READ_MS = 15000;
 const filmState = async () => {
@@ -175,7 +176,7 @@ const createRuntime = async ({ cwd, sessionManager, sessionStartEvent }) => {
     cwd, agentDir, modelRuntime, settingsManager,
     resourceLoaderOptions: {
       noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, systemPrompt: `${method}\n\n${offer}`,
-      extensionFactories: [filmAgentExtension({ tools: agentTools, execute: runTool, openEdit, say, openScene: (plan) => emit({ type: 'open_view', view: 'scene', ...(plan ? { plan } : {}) }), onError: (text) => emit({ type: 'error', text }), cancelWork: () => workbenches.cancelAll(), onReset: () => emit({ type: 'reset' }) })],
+      extensionFactories: [filmAgentExtension({ tools: agentTools, execute: runTool, openEdit, say, state: filmState, openScene: (plan) => emit({ type: 'open_view', view: 'scene', ...(plan ? { plan } : {}) }), onError: (text) => emit({ type: 'error', text }), cancelWork: () => workbenches.cancelAll(), onReset: () => emit({ type: 'reset' }) })],
     },
   });
   return { ...(await createAgentSessionFromServices({ services, sessionManager, sessionStartEvent, model, thinkingLevel: thinking, noTools: 'builtin' })), services, diagnostics: services.diagnostics };

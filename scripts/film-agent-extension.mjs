@@ -52,10 +52,12 @@ export const resultToEdit = (results, word) => {
 // name, mention, marks, map }, or with { cancelled: true }. `cancelWork`
 // lets go of whatever waits on the director, and `onReset` hears that a new session has begun.
 // `say(step, slots)` reads a step of the agent's skill file: what the harness tells the agent.
+// `state()` answers with the film's state as the agent is told it: an Edit request is the director's
+// message too, so it carries the film as it is when they send it.
 // The plan a tool's answer names, when it answered with one.
 const planOf = (content) => { try { const out = JSON.parse(content?.[0]?.text || ''); return /^P\d+$/.test(out?.name || '') ? out.name : null; } catch { return null; } };
 
-export const filmAgentExtension = ({ tools, execute, openEdit, onError, say, openScene = () => {}, cancelWork = () => {}, onReset = () => {} }) => (pi) => {
+export const filmAgentExtension = ({ tools, execute, openEdit, onError, say, state = async () => '', openScene = () => {}, cancelWork = () => {}, onReset = () => {} }) => (pi) => {
   tools.forEach((t) => pi.registerTool({
     name: t.name,
     label: t.name,
@@ -91,13 +93,14 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, say, ope
         const out = await openEdit(m[1], m[2]);
         if (out.cancelled) return;
         if (out.kind === 'video') {
-          await pi.sendUserMessage([
+          const asked = [
             say('edit-video', { mention: out.mention, map: out.map }),
             ...out.marks.map((k) => say(k.ref ? 'edit-video-mark-ref' : 'edit-video-mark', { color: k.color, note: k.note, ref: k.ref })),
-          ].join('\n'));
+          ].join('\n');
+          await pi.sendUserMessage([asked, await state()].filter(Boolean).join('\n\n'));
           return;
         }
-        await pi.sendUserMessage([say('edit-picture', { mention: out.mention, words: out.words }), out.marked ? say('edit-picture-marked', { marked: out.marked }) : ''].filter(Boolean).join('\n\n'));
+        await pi.sendUserMessage([say('edit-picture', { mention: out.mention, words: out.words }), out.marked ? say('edit-picture-marked', { marked: out.marked }) : '', await state()].filter(Boolean).join('\n\n'));
       } catch (e) { onError(e.message); }
     },
   });

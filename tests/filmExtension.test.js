@@ -38,6 +38,18 @@ describe('the extension', () => {
     expect(openEdit).toHaveBeenCalledWith('@Morwen', 'make');
     expect(pi.sendUserMessage.mock.calls[0][0]).toBe('Edit @Morwen: make it red\n\nAttached: R5 (the picture with their marks).');
   });
+  test('an Edit request carries the film as it is when the director sends it', async () => {
+    const send = async (openEdit) => {
+      const pi = fakePi();
+      const state = jest.fn(async () => 'THE FILM NOW');
+      filmAgentExtension({ tools: [], execute: async () => [], openEdit, onError: () => {}, say, state })(pi);
+      await pi.commands.edit.handler('@R34');
+      expect(state).toHaveBeenCalledTimes(1);
+      return pi.sendUserMessage.mock.calls[0][0];
+    };
+    expect(await send(async () => ({ name: 'R34', mention: 'R34', words: 'she is in a hurry', marked: 'R38' }))).toBe('Edit @R34: she is in a hurry\n\nAttached: R38 (the picture with their marks).\n\nTHE FILM NOW');
+    expect(await send(async () => ({ kind: 'video', name: 'T1', mention: 'T1', map: 'R9', marks: [{ color: 'red', note: 'no rain' }] }))).toMatch(/^Edit @T1 [\s\S]*no rain[\s\S]*\n\nTHE FILM NOW$/);
+  });
   test('a cancelled workbench sends nothing, and a wrong target says why', async () => {
     const quiet = setup();
     await quiet.pi.commands.edit.handler('@R1');

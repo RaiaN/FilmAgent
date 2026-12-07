@@ -197,6 +197,24 @@ describe("a shot's board", () => {
     expect(s.asked[2].prompt).toContain('Dan in Dan runs along the wall of Street');
   });
 
+  test('an edit of a board is that shot\'s board: its number, its panels, what it picks up from', async () => {
+    const s = boards(FIRST, SECOND);
+    await s.tools.call('storyboard', { project: 'film' });
+    const out = await s.tools.call('edit_image', { project: 'film', source: 'R5', instruction: 'He is running from something' });
+    expect(out).toMatchObject({ name: 'R6', shot: '020', tags: ['storyboard'], status: 'review' });
+    const before = await s.tools.call('read_result', { project: 'film', name: 'R5' });
+    const after = await s.tools.call('read_result', { project: 'film', name: 'R6' });
+    expect(after.panels).toEqual(before.panels);
+    const { results } = await s.tools.call('results', { project: 'film' });
+    expect(results.find((r) => r.name === 'R6')).toMatchObject({ shot: '020', panels: 2 });
+    const edited = s.film().unplaced.versions.find((v) => v.name === 'R6');
+    expect(edited).toMatchObject({ follows: ['R1'], carries: 'Dan in @R1, out of breath', parent: s.film().unplaced.versions.find((v) => v.name === 'R5').id });
+    expect(edited.prompt).toContain('He is running from something');
+    // a plate's edit is no board
+    const plate = await s.tools.call('edit_image', { project: 'film', source: 'R1', instruction: 'older' });
+    expect(plate.tags || []).not.toContain('storyboard');
+    expect((await s.tools.call('read_result', { project: 'film', name: plate.name })).panels).toBeUndefined();
+  });
   test('what does not belong to a shot\'s board is refused before anything runs', async () => {
     const s = boards(FIRST);
     await expect(s.tools.call('storyboard', { project: 'film', shot: '010', panels: 3 })).rejects.toThrow(/leave panels out/);

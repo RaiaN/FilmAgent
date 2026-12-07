@@ -66,11 +66,21 @@ export const shotSize = (frac) => {
 // the first shot, in step order.
 export const placeAt = (scene, el, cam, phase) => {
   const cams = camerasOf(scene);
+  if (!cams.length) return { x: el.x, y: el.y };
   const shotOf = (m) => m.shot || cams[0].id;
   const orderOf = (id) => cams.find((c) => c.id === id)?.order ?? cams[0].order;
   const done = (el.moves || []).filter((m) => orderOf(shotOf(m)) < cam.order || (phase === 'end' && shotOf(m) === cam.id));
   const last = done[done.length - 1];
   return last ? { x: last.x, y: last.y } : { x: el.x, y: el.y };
+};
+
+// Where any thing stands at the start or end of a camera's shot: a person by their moves, a prop that
+// goes with someone (a bike they ride, a bag they carry) where that person is, anything else where it
+// was placed.
+export const thingAt = (scene, el, cam, phase) => {
+  if (el.type === 'character') return placeAt(scene, el, cam, phase);
+  const owner = el.with && scene.elements.find((o) => o.type === 'character' && o.id === el.with);
+  return owner ? placeAt(scene, owner, cam, phase) : { x: el.x, y: el.y };
 };
 
 // One element as one camera sees it at one moment.
@@ -167,7 +177,7 @@ export const shotFacts = (scene) => camerasOf(scene).map((cam) => {
   const end = pose(cam, 'end');
   const things = scene.elements.filter((e) => e.type !== 'camera' && e.type !== 'note' && e.type !== 'light');
   const view = (p, phase) => things.map((el) => {
-    const at = el.type === 'character' ? { ...el, ...placeAt(scene, el, cam, phase) } : el;
+    const at = { ...el, ...thingAt(scene, el, cam, phase) };
     return { id: el.id, name: el.name, type: el.type, color: el.color, preset: el.preset, ...seen(scene, at, p) };
   }).filter((x) => x.inFrame).sort((a, b) => a.distance - b.distance);
   const moves = scene.elements.filter((e) => e.type === 'character').flatMap((el) => {
@@ -227,7 +237,7 @@ export const factsText = (facts) => facts.map((shot, i) => {
 // plan, or null. A piece lower than SIGHT_HEIGHT m is seen over. A camera or a person standing inside a
 // piece is hidden by it, so that piece counts too.
 export const SIGHT_HEIGHT = 1.2;
-const insideBox = (p, e) => {
+export const insideBox = (p, e) => {
   const turn = (e.facing || 0) * RAD; const dx = p.x - e.x; const dy = p.y - e.y;
   const u = dx * Math.cos(turn) - dy * Math.sin(turn); const v = dx * Math.sin(turn) + dy * Math.cos(turn);
   return { u, v, inside: Math.abs(u) <= e.w / 2 && Math.abs(v) <= e.d / 2 };

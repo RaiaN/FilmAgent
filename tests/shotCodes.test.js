@@ -165,7 +165,7 @@ describe('the director moves things between shots', () => {
     await s.call('generate_image', { prompt: 'A plate' });
     const set = await s.call('label', { names: ['T1', 'T2', 'R1'], shot: '25' });
     expect(set.results.map((r) => r.shot)).toEqual(['025', '025', '025']);
-    expect((await s.call('results')).shots).toEqual([{ code: '025', title: '', planned: false, sheet: false }]);
+    expect((await s.call('results')).shots).toEqual([{ code: '025', title: '', planned: false, sheet: false, text: '' }]);
     const cleared = await s.call('label', { names: ['T2', 'R1'], shot: '' });
     expect(cleared.results.map((r) => r.shot)).toEqual([undefined, undefined]);
     expect(await s.rows()).toEqual({ T1: '025', T2: '', R1: '' });
@@ -296,11 +296,11 @@ describe('the shots list', () => {
     await s.call('add_shot', { title: 'By hand', shot: '5' });
     const out = await s.call('results');
     expect(out.shots).toEqual([
-      { code: '005', title: 'By hand', planned: true, sheet: false },
-      { code: '010', title: 'Flat · Day', planned: true, sheet: true },
-      { code: '025', title: '', planned: false, sheet: false },
-      { code: '100', title: '', planned: false, sheet: false },
-      { code: 'A12', title: '', planned: false, sheet: false },
+      { code: '005', title: 'By hand', planned: true, sheet: false, text: '' },
+      { code: '010', title: 'Flat · Day', planned: true, sheet: true, text: 'Words of the script.' },
+      { code: '025', title: '', planned: false, sheet: false, text: '' },
+      { code: '100', title: '', planned: false, sheet: false, text: '' },
+      { code: 'A12', title: '', planned: false, sheet: false, text: '' },
     ]);
     expect(out.results.every((r) => typeof r.shot === 'string' && !('shot_id' in r))).toBe(true);
     expect(out.archived.map((r) => r.shot)).toEqual(['200']);

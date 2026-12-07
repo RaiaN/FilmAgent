@@ -515,7 +515,7 @@ describe('the script tab', () => {
     // 010 planned with a sheet, two layouts and takes; 020 planned with a sheet and a picked take;
     // 025 not planned, one take; 030 planned with a sheet and nothing made; 040 planned, no sheet
     const SHOTS = [
-      { code: '010', title: 'First title', planned: true, sheet: true },
+      { code: '010', title: 'First title', planned: true, sheet: true, text: 'She opens the door.' },
       { code: '020', title: 'Second title', planned: true, sheet: true },
       { code: '025', title: '', planned: false, sheet: false },
       { code: '030', title: 'Third title', planned: true, sheet: true },
@@ -533,60 +533,74 @@ describe('the script tab', () => {
       { name: 'R6', type: 'image', status: 'review', url: 'r6.png', shot: '', at: 7 },
     ];
     const open = async (studio = film, shots = SHOTS, rows = results) => {
-      const said = []; const shown = [];
-      const Both = () => { const [on, setOn] = React.useState(false); return <ScriptView studio={studio} onSave={async () => {}} results={rows} say={(x) => said.push(x)} show={(x) => shown.push(x)} shots={shots} list={on} onList={setOn} />; };
+      const said = []; const shown = []; const cleared = []; const texts = [];
+      const Both = () => { const [on, setOn] = React.useState(false); return <ScriptView studio={studio} onSave={async () => {}} results={rows} say={(x) => said.push(x)} show={(x) => shown.push(x)} onClear={(x) => cleared.push(x)} onText={(c, t) => texts.push([c, t])} shots={shots} list={on} onList={setOn} />; };
       const { box } = await mount(<Both />);
       const to = async (label) => act(async () => { box.querySelector(`[data-way="${label}"]`).click(); });
-      return { box, said, shown, to };
+      return { box, said, shown, cleared, texts, to };
     };
     const rowsOf = (box) => [...box.querySelectorAll('[data-shot]')].map((r) => [r.querySelector('[data-code]').textContent, r.querySelector('[data-title]')?.textContent || '']);
     test('a film with a script switches between the script and its shots; a film with neither has no switch', async () => {
       const { box, to } = await open();
       expect(box.querySelector('textarea')).not.toBeNull();
       await to('Shots');
-      expect(box.querySelector('textarea')).toBeNull();
+      expect(box.querySelector('textarea[aria-label="Script"]')).toBeNull();
       expect(rowsOf(box)).toEqual([['010', 'First title'], ['020', 'Second title'], ['025', ''], ['030', 'Third title'], ['040', 'Fourth title']]);
       await to('Script');
       expect(box.querySelector('textarea')).not.toBeNull();
       expect((await open(emptyStudio(), [])).box.querySelector('[data-way]')).toBeNull();
     });
-    test('a film with no script but with shots lists them', async () => {
+    test('a film with no script but with shots lists them, each with its design tile', async () => {
       const { box, to } = await open(emptyStudio(), [SHOTS[2]]);
       await to('Shots');
       expect(rowsOf(box)).toEqual([['025', '']]);
-      expect(box.querySelector('[data-shot="025"] img').getAttribute('src')).toContain('t5.jpg');
+      expect(box.querySelector('[data-shot="025"] [data-design]').textContent).toBe('Design shot');
       expect(box.querySelector('button')).toBeNull();
     });
-    test('a row shows one picture: the picked take, else the newest finished take, else the newest layout, else nothing', async () => {
-      const { box, to } = await open(film, SHOTS, [...results, { name: 'P7', type: 'plan', status: 'review', scene: {}, url: 'p7.png', shot: '040', at: 8 }]);
+    test('a row shows its newest finished layout and nothing else: no take, no storyboard', async () => {
+      const extra = [
+        { name: 'P7', type: 'plan', status: 'review', scene: {}, url: 'p7.png', shot: '040', at: 8 },
+        { name: 'R9', type: 'image', status: 'review', url: 'board.png', shot: '010', tags: ['storyboard'], at: 11 },
+      ];
+      const { box, to } = await open(film, SHOTS, [...results, ...extra]);
       await to('Shots');
       const picture = (code) => box.querySelector(`[data-shot="${code}"] img`)?.getAttribute('src') || '';
-      expect(['010', '020', '025', '030', '040'].map(picture)).toEqual(['t1.jpg', 'old.jpg', 't5.jpg', '', 'p7.png']);
-      expect(box.querySelectorAll('[data-shot] img').length).toBe(4);
+      expect(['010', '020', '025', '030', '040'].map(picture)).toEqual(['p2.png', '', '', '', 'p7.png']);
+      expect(box.querySelectorAll('[data-design]').length).toBe(3);
     });
-    test('a shot with a storyboard shows its newest finished board whole, and a click opens that board', async () => {
-      const boards = [
-        { name: 'R8', type: 'image', status: 'review', url: 'board-old.png', shot: '010', tags: ['storyboard'], at: 10 },
-        { name: 'R9', type: 'image', status: 'review', url: 'board.png', shot: '010', tags: ['storyboard'], at: 11 },
-        { name: 'R10', type: 'image', status: 'running', url: '', shot: '010', tags: ['storyboard'], at: 12 },
-        { name: 'R11', type: 'image', status: 'review', url: 'plate.png', shot: '020', at: 13 },
-      ];
-      const { box, to, said, shown } = await open(film, SHOTS, [...results, ...boards]);
-      await to('Shots');
-      expect(rowsOf(box).slice(0, 2)).toEqual([['010', 'First title'], ['020', 'Second title']]);
-      expect([...box.querySelectorAll('[data-shot] img[data-board]')].map((i) => i.getAttribute('src'))).toEqual(['board.png']);
-      expect(box.querySelectorAll('[data-shot="010"] img').length).toBe(1);
-      expect(box.querySelector('[data-shot="020"] img').getAttribute('src')).toBe('old.jpg');
-      await act(async () => { box.querySelector('[data-shot="010"]').click(); });
-      expect(shown).toEqual(['R9']);
-      expect(said).toEqual([]);
-    });
-    test('a click opens the shot’s newest layout, asks for one by its number, or does nothing when the shot has no sheet', async () => {
+    test('a click opens the shot’s newest layout in FilmJam, or asks the agent to design the shot', async () => {
       const { box, to, said, shown } = await open();
       await to('Shots');
-      for (const code of ['010', '020', '025', '030', '040']) await act(async () => { box.querySelector(`[data-shot="${code}"]`).click(); });
+      for (const code of ['010', '020', '025', '030', '040']) await act(async () => { box.querySelector(`[data-shot="${code}"] [data-design-tile]`).click(); });
       expect(shown).toEqual(['P2']);
-      expect(said).toEqual(['Lay out shot 020', 'Lay out shot 030']);
+      expect(said).toEqual(['Design shot 020', 'Design shot 025', 'Design shot 030', 'Design shot 040']);
+    });
+    test('a planned shot shows its text to edit in place: clicking it designs nothing, and the words are kept as they leave the box', async () => {
+      const { box, to, said, texts } = await open();
+      await to('Shots');
+      const area = box.querySelector('[data-shot="010"] textarea[data-text]');
+      expect(area.value).toBe('She opens the door.');
+      expect(box.querySelector('[data-shot="025"] [data-text]')).toBeNull();
+      await act(async () => { area.click(); area.focus(); });
+      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      await act(async () => { set.call(area, 'She kicks the door open.'); area.dispatchEvent(new Event('input', { bubbles: true })); });
+      await act(async () => { area.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
+      expect(said).toEqual([]);
+      expect(texts).toEqual([['010', 'She kicks the door open.']]);
+    });
+    test('Clear on a designed shot archives its layouts, and Clear all designs archives every one, the shots staying', async () => {
+      const { box, to, cleared } = await open();
+      await to('Shots');
+      await act(async () => { box.querySelector('[data-shot="010"] [data-clear]').click(); });
+      expect(box.querySelector('[data-shot="020"] [data-clear]')).toBeNull();
+      await act(async () => { box.querySelector('[data-clear-all]').click(); });
+      expect(cleared).toEqual([['010'], ['010', '020', '025', '030', '040']]);
+    });
+    test('Shots offers to start over from the script, which asks the agent', async () => {
+      const { box, to, said } = await open();
+      await to('Shots');
+      await act(async () => { box.querySelector('[data-start-over]').click(); });
+      expect(said).toEqual(['Start over from the script']);
     });
     test('a script with no shots yet offers its breakdown, said to the agent', async () => {
       const { box, to, said } = await open(film, []);

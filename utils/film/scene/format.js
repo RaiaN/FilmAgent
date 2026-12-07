@@ -70,6 +70,7 @@ export const sceneProblems = (scene) => {
       if (el.preset !== undefined && !PRESETS[el.preset]) out.push(`${tag}: preset ${el.preset} is not one of ${Object.keys(PRESETS).join(', ')}.`);
       if (!num(s.w) || !num(s.d) || !num(s.h)) out.push(`${tag}: needs a preset or w, d and h.`);
     }
+    if (el.type === 'prop' && el.with !== undefined && !els.some((o) => o.type === 'character' && o.id === el.with)) out.push(`${tag}: goes with ${el.with}, who is not a person of the layout.`);
     if (el.type === 'character' && el.moves !== undefined) {
       if (!Array.isArray(el.moves)) out.push(`${tag}: moves must be a list.`);
       else el.moves.forEach((m, k) => {
@@ -84,10 +85,14 @@ export const sceneProblems = (scene) => {
       if (el.move === 'track' && !(Array.isArray(el.path) && el.path.length >= 1 && el.path.every((p) => num(p?.x) && num(p?.y)))) out.push(`${tag}: a track needs a path of points.`);
       if (el.seconds !== undefined && !(num(el.seconds) && el.seconds >= 2 && el.seconds <= MAX_SECONDS)) out.push(`${tag}: seconds must be 2–${MAX_SECONDS}.`);
       if (!num(el.order)) out.push(`${tag}: needs order, its place in the cut.`);
+      if (el.beats !== undefined && !(Array.isArray(el.beats) && el.beats.length && el.beats.every((n) => (scene.beats || []).some((b) => b.n === n)))) out.push(`${tag}: its beats must be beats of the layout.`);
     }
   });
+  if (scene.beats !== undefined) {
+    if (!Array.isArray(scene.beats) || !scene.beats.every((b, i) => b?.n === i + 1 && String(b.text || '').trim() && num(b.seconds) && b.seconds > 0)) out.push('beats must be a list numbered from 1, each with its text and its seconds.');
+  }
+  // a layout is built in passes: the place and the moves stand before any camera does
   const cams = els.filter((e) => e.type === 'camera');
-  if (!cams.length) out.push('The layout has no camera.');
   const orders = cams.map((c) => c.order);
   if (new Set(orders).size !== orders.length) out.push('Two cameras share a place in the cut (order).');
   const total = cams.reduce((n, c) => n + (num(c.seconds) ? c.seconds : CAMERA_DEFAULTS.seconds), 0);
@@ -108,13 +113,18 @@ export const normalizeScene = (scene) => {
     if (el.type === 'character') return { ...base, moves: [...(el.moves || [])].sort((a, b) => a.step - b.step) };
     return base;
   });
-  // The take's duration is the scene's, 5–30 s; its shots share it evenly in cut order. A layout saved
-  // before scenes had a duration keeps the sum of its shots.
+  // The take's duration is the scene's, 5–30 s. A camera that covers beats runs as long as they do;
+  // otherwise the shots share the take evenly in cut order. A layout with no duration of its own
+  // runs as long as its shots together.
   const cams = elements.filter((e) => e.type === 'camera').sort((a, b) => a.order - b.order);
+  const beats = Array.isArray(scene.beats) ? scene.beats : null;
   const seconds = num(scene.seconds) ? scene.seconds : Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, cams.reduce((n, c) => n + c.seconds, 0)));
-  const each = Math.round((seconds / cams.length) * 10) / 10;
-  const share = new Map(cams.map((c, i) => [c.id, i === cams.length - 1 ? Math.round((seconds - each * (cams.length - 1)) * 10) / 10 : each]));
-  return { ratio: scene.ratio || '16:9', title: scene.title || '', seconds, elements: elements.map((e) => (share.has(e.id) ? { ...e, seconds: share.get(e.id) } : e)) };
+  const byBeats = beats && cams.length && cams.every((c) => Array.isArray(c.beats));
+  const each = cams.length ? Math.round((seconds / cams.length) * 10) / 10 : 0;
+  const share = new Map(cams.map((c, i) => [c.id, byBeats
+    ? Math.round(c.beats.reduce((n, k) => n + beats.find((b) => b.n === k).seconds, 0) * 10) / 10
+    : i === cams.length - 1 ? Math.round((seconds - each * (cams.length - 1)) * 10) / 10 : each]));
+  return { ratio: scene.ratio || '16:9', title: scene.title || '', seconds, ...(beats ? { beats } : {}), elements: elements.map((e) => (share.has(e.id) ? { ...e, seconds: share.get(e.id) } : e)) };
 };
 
 export const camerasOf = (scene) => scene.elements.filter((e) => e.type === 'camera').sort((a, b) => a.order - b.order);

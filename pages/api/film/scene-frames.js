@@ -74,6 +74,8 @@ export default async function handler(req, res) {
     const { url } = await checkInBytes(await sharp(Buffer.from(p.svg)).png().toBuffer(), 'image/png');
     return res.status(200).json({ url, width: p.width, height: p.height });
   }
+  // frames and the blockout are seen through cameras; a layout is placed and blocked before it has any
+  if (!scene.elements.some((e) => e.type === 'camera')) return res.status(400).json({ error: 'The layout has no camera yet: cover it first.' });
   if (req.body?.blockout) {
     const seconds = scene.seconds - BLOCKOUT_SHORTER_S;
     try {

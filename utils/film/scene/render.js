@@ -108,7 +108,9 @@ export const frameSvg = (scene, cam, phase, places) => {
   scene.elements.forEach((el) => {
     if (el.type === 'set' || el.type === 'prop') {
       const rgb = PALETTE_RGB[el.color] || PALETTE_RGB.grey;
-      boxFaces(el).forEach((f) => add(f.pts, shade(rgb, f.n)));
+      // a prop that goes with someone stands where they are
+      const at = el.with && places[el.with] ? { ...el, ...places[el.with] } : el;
+      boxFaces(at).forEach((f) => add(f.pts, shade(rgb, f.n)));
     } else if (el.type === 'character') {
       const at = places[el.id] || el;
       const rgb = PALETTE_RGB[el.color] || PALETTE_RGB.grey;
@@ -182,7 +184,7 @@ export const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '
 export const planSvg = (scene) => {
   const W = 1600; const H = 1000; const CONE = 14;
   const els = scene.elements;
-  const pts = els.flatMap((e) => [e, ...(e.moves || []), ...(e.path || [])]);
+  const pts = [{ x: 0, y: 0 }, ...els.flatMap((e) => [e, ...(e.moves || []), ...(e.path || [])])].slice(els.length ? 1 : 0);
   const xs = pts.map((p) => p.x); const ys = pts.map((p) => p.y);
   const cx = (Math.max(...xs) + Math.min(...xs)) / 2; const cy = (Math.max(...ys) + Math.min(...ys)) / 2;
   const span = Math.max(10, (Math.max(...xs) - Math.min(...xs)) * 1.35, ((Math.max(...ys) - Math.min(...ys)) * 1.35 * W) / H);
@@ -205,10 +207,13 @@ export const planSvg = (scene) => {
     taken.push([px - w / 2, py - h, px + w / 2, py]);
     out.push(`<text x="${px}" y="${py}" font-family="Helvetica, Arial, sans-serif" font-size="${h}" font-weight="${weight}" fill="${fill}" stroke="#f5f5f4" stroke-width="5" paint-order="stroke" text-anchor="middle">${esc(t)}</text>`);
   };
-  // set pieces and props
-  els.filter((e) => e.type === 'set' || e.type === 'prop').forEach((e) => {
-    out.push(`<g transform="translate(${X(e.x)} ${Y(e.y)}) rotate(${e.facing || 0})"><rect x="${(-e.w / 2) * k}" y="${(-e.d / 2) * k}" width="${e.w * k}" height="${e.d * k}" fill="${rgb(e.color)}" fill-opacity="0.9" stroke="#2b2b2b"/></g>`);
-    label(X(e.x), Y(e.y) + u * 0.3, e.name, '#1e1e1e');
+  // set pieces and props; pieces of one name (the two sides of a gate) carry one name between them,
+  // and a thing that goes with someone carries none: it is theirs
+  const pieces = els.filter((e) => e.type === 'set' || e.type === 'prop');
+  pieces.forEach((e) => out.push(`<g transform="translate(${X(e.x)} ${Y(e.y)}) rotate(${e.facing || 0})"><rect x="${(-e.w / 2) * k}" y="${(-e.d / 2) * k}" width="${e.w * k}" height="${e.d * k}" fill="${rgb(e.color)}" fill-opacity="0.9" stroke="#2b2b2b"/></g>`));
+  [...new Set(pieces.filter((e) => !e.with).map((e) => e.name))].forEach((name) => {
+    const same = pieces.filter((e) => !e.with && e.name === name);
+    label(X(same.reduce((n, e) => n + e.x, 0) / same.length), Y(same.reduce((n, e) => n + e.y, 0) / same.length) + u * 0.3, name, '#1e1e1e');
   });
   // cameras: their view, their move, their place in the cut
   // one setup used for several shots (cut back to the wide) is drawn once, with every place in the cut
@@ -232,7 +237,7 @@ export const planSvg = (scene) => {
       if (c.move === 'track') cone(end, c.facing || 0, true);
     }
     out.push(`<g transform="translate(${X(c.x)} ${Y(c.y)}) rotate(${c.facing || 0})"><rect x="${-u * 0.9}" y="${-u * 0.15}" width="${u * 1.8}" height="${u * 1.2}" rx="4" fill="#2b2b2b" stroke="#2b2b2b"/><polygon points="${-u * 0.55},${-u * 0.15} ${u * 0.55},${-u * 0.15} ${u * 0.32},${-u * 0.75} ${-u * 0.32},${-u * 0.75}" fill="#5c5c5c"/></g>`);
-    label(X(c.x), Y(c.y) + u * 2, `${orders.join(', ')}. ${c.name}`, '#1e1e1e', 700);
+    label(X(c.x), Y(c.y) + u * 2, orders.join(', '), '#1e1e1e', 700);
   });
   // people: shoulders, head and an arrow the way they face; each move a faded copy at its point
   const figure = (e, at, facing, ghost) => {

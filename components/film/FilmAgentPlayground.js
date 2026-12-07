@@ -201,6 +201,19 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
       try { await tool('archive', { project: id, archived: on, ...(it.fromLibrary ? { urls: [it.file] } : { ids: [it.id] }) }); } finally { await refresh(); }
     });
   };
+  // A shot's text in the director's words: kept as they leave the box.
+  const setShotText = (code, text) => {
+    setShots((all) => all.map((x) => (x.code === code ? { ...x, text } : x)));
+    return inLine(async () => { try { await tool('set_shot_text', { project: id, shot: code, text }); } catch (e) { Message.error({ content: e.message, duration: 8000 }); } finally { await refresh(); } });
+  };
+  // Clearing a shot's design archives its layouts, every one of them; it comes back from Archived.
+  const clearDesigns = (codes) => {
+    const plans = results.filter((r) => r.type === 'plan' && codes.includes(r.shot || ''));
+    if (!plans.length) return Promise.resolve();
+    setResults((rs) => rs.filter((r) => !plans.includes(r)));
+    setAway((a) => ({ ...a, archived: [...plans, ...a.archived] }));
+    return inLine(async () => { try { await tool('archive', { project: id, archived: true, ids: plans.map((r) => r.id) }); } finally { await refresh(); } });
+  };
   const deleteArchived = (it) => inLine(async () => {
     const files = it.fromLibrary ? [it.file] : (await tool('forget_media', { project: id, ids: [it.id] })).files;
     const reports = [];
@@ -286,8 +299,8 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
           <div style={{ minHeight: 0, minWidth: 0, overflow: 'hidden', display: 'grid' }}>
             {workbench && workbench.type === 'video' && <EditVideo key={open.id} result={workbench} words={open.words} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onCancel={cancelEdit} onUse={useVideoEdit} />}
             {workbench && workbench.type !== 'video' && <EditImage key={open.id} result={workbench} words={open.words} onCancel={cancelEdit} onUse={useEdit} />}
-            {!workbench && view === 'script' && <ScriptView key={id || 'none'} studio={studio} onSave={saveScript} loading={!!id && !loaded} results={results} say={ask} show={show} shots={shots} list={onShots} onList={setOnShots} />}
-            {!workbench && view === 'preview' && <Preview results={results} onLabel={onLabel} onEdit={(name) => say(`/edit @${name}`)} onFinal={(name) => say(`Make @${name} final`)} shots={shots} focus={focus} kindFocus={kindFocus} loading={!!id && !loaded} />}
+            {!workbench && view === 'script' && <ScriptView key={id || 'none'} studio={studio} onSave={saveScript} loading={!!id && !loaded} results={results} say={ask} show={show} onClear={clearDesigns} onText={setShotText} shots={shots} list={onShots} onList={setOnShots} />}
+            {!workbench && view === 'preview' && <Preview results={results} onLabel={onLabel} onEdit={(name) => say(`/edit @${name}`)} onFinal={(name) => say(`Make @${name} final`)} onArchive={(r) => archive({ id: r.id }, true)} shots={shots} focus={focus} kindFocus={kindFocus} loading={!!id && !loaded} />}
             {/* FilmJam stays mounted once opened, so its board and blockout survive a look at another view */}
             {jamOpen.current && <div style={{ display: !workbench && view === 'scene' ? 'grid' : 'none', minHeight: 0, minWidth: 0 }}><SceneBoard key={id || 'none'} project={id} plans={results.filter((r) => r.scene)} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} say={ask} tool={tool} open={jamPlan} active={!workbench && view === 'scene'} /></div>}
           </div>

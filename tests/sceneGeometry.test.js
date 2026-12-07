@@ -35,7 +35,8 @@ describe('the scene format', () => {
     expect(p).toMatch(/Two cameras share a place in the cut/);
     expect(p).toMatch(/seconds must be 2–30/);
     expect(() => normalizeScene(bad)).toThrow(/not valid/);
-    expect(sceneProblems({ elements: [] }).join(' ')).toMatch(/no camera/);
+    // a layout stands before it has a camera: it is placed and blocked first
+    expect(sceneProblems({ elements: [] })).toEqual([]);
   });
   test('cameras come in cut order', () => {
     const s = normalizeScene(scene([{ id: 'cam0', type: 'camera', name: 'Camera 0', x: 0, y: 8, facing: 180, order: 0, seconds: 4 }]));

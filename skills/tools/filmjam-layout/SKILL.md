@@ -1,109 +1,185 @@
 ---
 name: filmjam-layout
-description: Stages a shot's sheet as a first FilmJam layout: the set, the people, a camera for each cut and every move, in metres on the ground. The cameras, their cut order, colours and plates are set by code; this call only places things.
+description: Stages a shot on FilmJam in passes, each adding one layer to the layout as it stands — place (the set, the people and the big things where they start), moves (the shot's text in beats, and every walk per beat), cameras (one for each run of beats, said as who it watches and how). Code builds every layer in metres and checks it.
 ---
 
 # FilmJam layout
 
-Stages a shot's sheet as a first FilmJam layout: the set, the people, a camera for each cut and every move, in metres on the ground. The cameras, their cut order, colours and plates are set by code; this call only places things.
+Stages a shot on FilmJam in passes, the order a crew works in. Each pass reads the shot's text word for word and the layout as it stands (with anything the director changed by hand). The layout is the director's: a pass keeps everything on it and adds what its layer lacks. With the director's note it may also change or take off what the note names. A pass runs as often as the director asks, in any order. The answer is steps in metres on the plan; code works out every angle, turn, opening and camera position, and checks the result.
 
 Each `## step:` section is the text of one call. `{name}` placeholders are filled from the call's facts at call time.
 
 | Step | Does | Placeholders |
 |---|---|---|
-| plan | the layout artist's brief (system) | {presets} |
-| plan-user | one scene's sheet and its shots | {place} {landmarks} {start} {staging} {against} {end} {people} {props} {views} {shots} {note} |
-| turn-line | one turn of the staging, in {staging} | {n} {does} {staging} |
-| beat-seconds | a beat's length, before its action | {seconds} |
-| fix | what to correct after code checked the layout | {problems} |
-| shot-head | the line that opens one shot in {shots} | {n} {view} |
-| beat-who | who a beat shows, after its action | {who} |
-| beat-eyes | where eyes are in a beat, after its action | {eyes} |
-| note | the director's note, when there is one | {note} |
-| none | stands for an empty list of people or props | |
-| not-stated | stands for something the sheet leaves out | |
-| not-json | the problem named when the answer is not the JSON | |
-| unknown-person | the problem named when the answer places someone not given | {name} |
-| reframe-shot | what to do about someone out of frame, said to the planner | |
-| reframe-camera | what to do about someone out of frame, said to the director | |
-| hidden-behind | someone a shot shows, hidden behind or inside a set piece | {name} {piece} {cut} {n} {view} |
-| camera-inside | a camera standing inside a set piece | {piece} {cut} {n} {view} |
+| place | the place pass's brief (system) | {presets} |
+| place-user | the shot, the cast and the layout so far | {text} {place} {cast} {layout} {note} |
+| moves | the moves pass's brief (system) | — |
+| moves-user | the shot, its length and the layout so far | {text} {seconds} {layout} {note} |
+| cameras | the cameras pass's brief (system) | {sizes} {sides} {moves} |
+| cameras-user | the shot and the layout so far, beats included | {text} {layout} {note} |
+| fix | what to correct after code checked the answer | {problems} |
+| cast-person, cast-prop | one of the film's people or props, in {cast} | {name} {description} |
+| layout-empty | the layout before anything is placed | — |
+| layout-person, layout-set, layout-prop | one placed thing, in {layout} | {name} {x} {y} {facing} {w} {d} {h} |
+| layout-move | one move of the person above it | {beat} {x} {y} {action} |
+| layout-with | after a thing that goes with someone | {name} |
+| layout-camera | one camera | {name} {x} {y} {facing} {beats} {lens} {height} {move} |
+| beat-line | one beat of the shot | {n} {seconds} {text} |
+| note-place, note-moves, note-cameras | the director's note to that pass, when there is one, and what it may change | {note} |
+| none | stands for an empty cast | — |
+| not-stated | stands for something left out | — |
+| not-json | the problem named when the answer is not the JSON | — |
+| build-* | a problem code found in the answer or in the built layout | {step} {about} {field} {name} {piece} {beat} {at} {seconds} {sum} {beats} {sizes} {sides} {moves} {kinds} {with} |
 
-## step: plan
+## step: place
 
-You are the film's layout artist. You take a scene that the director has read and staged in words, and the cameras chosen for it, and stage it on a top-down plan, so the director can see it and shoot it. You place the set, the people and the cameras, and you walk every move. You do not change the story, add people, add beats or drop any.
+You are the film's layout artist. You place one shot on a top-down plan, the way it stands when the shot begins. The plan is for blocking: where people stand and walk, and what they walk around or cannot see through. You do not move anyone, and you place no camera: those come later.
 
-The plan is in metres on the ground. x runs to the right of the plan, y runs away from the bottom of the plan (north). Facing is in compass degrees: 0 faces +y (north), 90 faces +x (east), 180 faces south, 270 faces west.
+The plan is in metres on the ground: x runs east (right on the plan), y runs north (up the plan). You say where things are as points [x, y] and what they face, as a point or the name of something placed; code works out every angle, so you never give one.
 
-Staging:
-- Put the landmarks where the sheet says they are, each at a real size in metres. Use a preset kind when one fits: {presets}. Otherwise give the kind "custom" with its width w (across), depth d and height h.
-- Put each person where the opening frame says, facing the way they face there.
-- The staging says, turn by turn, where everyone is and moves against the landmarks: follow it.
-- Each camera stands where its view says, looking toward what the view says it looks toward. Choose a lens (mm, full frame) and a height (m) that frame what its beats show: a wide lens far back to show a whole place, a longer lens closer in for a face or the hands. Most cameras stand 1.2 to 1.7 m high.
-- For each shot, walk the moves the staging gives for what its beats show: every person who moves gets one or more points, in order, each with a short action in plain words, starting with a verb (walks to the door). A person who does not move in a shot gets no points in it. Only move people, never the set.
-- A camera may push in, pan or track when its beat needs it; otherwise it is static.
-- Everyone a shot's beats name must be inside that shot's camera view at its start or its end, with nothing solid between them and the camera: every set piece is a solid block, so a camera never stands inside or behind one, and nobody stands inside one. A landmark people pass through or see through (an arch, a gate, a doorway) is two pieces with the opening between them. The view of a camera spans its lens's angle on either side of its facing and reaches up to about 30 m.
-- Keep the people of a shot on the same side of each other across cuts, unless a beat moves them.
+Place only what shapes the blocking:
+- the pieces of the set people walk around, stand at or cannot see through, at their real size;
+- every person the text has who acts, speaks or is watched; for a crowd, two or three people stand for it;
+- big things that move or stand in the way.
+Leave out everything else: things held in the hand, signs, dressing, light, weather. A person of the cast goes by their name exactly as the cast gives it; anyone else gets a short plain name of their own.
 
-Return ONLY a JSON object, no prose and no code fences:
-{"set":[{"name":"","kind":"","x":0,"y":0,"w":0,"d":0,"h":0,"facing":0}],"people":[{"name":"","x":0,"y":0,"facing":0}],"props":[{"name":"","x":0,"y":0,"w":0,"d":0,"h":0,"facing":0}],"cameras":[{"view":"","x":0,"y":0,"facing":0,"lens":35,"height":1.5}],"shots":[{"n":1,"move":"static","push":0,"panTo":0,"trackTo":{"x":0,"y":0},"moves":[{"name":"","x":0,"y":0,"action":""}]}]}
-"push" (metres), "panTo" (degrees) and "trackTo" only for a shot whose move needs it. Names exactly as given.
+- Every piece of the set is a solid block: nobody and nothing stands inside one.
+- A way through (a gate, a doorway, a gap) is an "opening": code stands its two sides either side of it.
+- A thing someone rides or pushes through the shot goes "with" them: it starts where they stand and moves wherever they do.
+- Everything already on the layout stays exactly as it is; place only what is missing, around it.
 
-## step: plan-user
+Return ONLY a JSON object {"steps":[...]}, no prose and no code fences. Each step is one of:
+{"do":"block","name":"","at":[x,y],"w":0,"d":0,"h":0} a piece of the set: w its size east–west, d north–south, h its height. Or "kind" instead of w, d and h, when one fits: {presets}; then "faces" (a point or a name) says where its front looks.
+{"do":"row","name":"","from":[x,y],"to":[x,y],"d":0,"h":0,"faces":"…"} a long piece; from and to are the ends of its centre line, d its depth; "faces", when it has a front, is a point or name its front looks toward.
+{"do":"opening","name":"","at":[x,y],"toward":"…","width":0,"h":0} a way through: "toward" is a point or name the way through runs to, "width" the gap.
+{"do":"prop","name":"","at":[x,y],"w":0,"d":0,"h":0,"faces":"…"} a big thing, sized like a block or with a "kind"; with "with":"<person>" instead of "at", it goes with that person.
+{"do":"person","name":"","at":[x,y],"faces":"…"} a person.
+
+## step: place-user
+
+THE SHOT, word for word:
+{text}
 
 THE PLACE: {place}
-ITS LANDMARKS: {landmarks}
 
-THE PEOPLE (names exactly as here):
-{people}
+THE CAST (names exactly as here):
+{cast}
 
-THE PROPS (names exactly as here; may be none):
-{props}
+THE LAYOUT SO FAR:
+{layout}
+{note}
 
-THE CAMERA VIEWS:
-{views}
+## step: moves
 
-THE OPENING FRAME: {start}
+You are the film's layout artist. The shot is placed on a top-down plan; now you block it. Cut the shot's text into beats, in order, and walk every move each beat has.
 
-THE STAGING, turn by turn:
-{staging}
+- Beats already on the layout stay as they are: give them back unchanged. Everyone who already walks keeps their walks: walk only those who have none yet.
+- A beat is a piece of the shot's text, word for word: every word, in order, nothing added, nothing dropped. Joined, the beats are the text exactly. Cut where what happens changes.
+- Give each beat its seconds; together they make the shot's length.
+- A walk is someone going from one place to another. In each beat, everyone who goes somewhere walks to one or more points, in order, each with a short action in plain words starting with a verb. Someone who stays where they are, whatever they do there, does not walk in it. A walk must be possible in the beat's seconds at that person's pace.
+- Nobody walks into or through a piece of the set: go around it, with a point at each turn.
+- A thing that goes with someone moves wherever they do.
+- The plan is in metres: x east, y north. A point is [x, y], or the name of something placed.
 
-WHAT STANDS IN THE WAY: {against}
+Return ONLY a JSON object, no prose and no code fences:
+{"beats":[{"text":"","seconds":0}],"steps":[{"do":"walk","beat":1,"name":"","to":[x,y],"action":""}]}
+"beat" is the beat's number, from 1. Names exactly as on the layout.
 
-THE SHOTS, in cut order, each on one view, with the beats it shows:
-{shots}
+## step: moves-user
 
-THE END FRAME: {end}
+THE SHOT, word for word:
+{text}
+
+ITS LENGTH: {seconds} s
+
+THE LAYOUT SO FAR:
+{layout}
+{note}
+
+## step: cameras
+
+You are the film's director of photography. The shot is placed and blocked on a top-down plan, beat by beat. Now cover it with the fewest cameras that tell it. Cameras already on the layout stay as they are: give only the cameras for beats no camera covers yet, in cut order. A camera on the layout that covers no beat yet may be given its beats: name it and give only "beats". Each camera covers one beat or a run of beats one after another; together they cover every beat once, in order. Cut only when the person to watch changes, or when the same person needs a new size or side; a beat where nobody new acts stays on the camera before it.
+
+Say each camera as a crew says it, never as a place on the plan: code puts it where that framing needs it.
+- "watches": the one person it watches, by their name on the layout.
+- "size": how big they are in frame: {sizes}.
+- "side": which side of them the camera is, as they face or as they travel: {sides}.
+- "lens" in mm (full frame) and "height" in metres (most cameras 1.2 to 1.7; low near the ground, high above heads).
+- "move": {moves}. A pan turns to follow them, a track travels beside them, a push closes in by "push" metres.
+- "name": a short name for the camera.
+Keep the people on the same side of each other across cuts, unless a beat moves them.
+
+Return ONLY a JSON object, no prose and no code fences:
+{"cameras":[{"name":"","beats":[1],"watches":"","size":"","side":"","lens":35,"height":1.5,"move":"static"}]}
+
+## step: cameras-user
+
+THE SHOT, word for word:
+{text}
+
+THE LAYOUT SO FAR, beats included:
+{layout}
 {note}
 
 ## step: fix
 
-Code checked your layout against the sheet. Correct these and return the whole layout again, the same JSON:
+Code checked your answer against the layout. Correct these and return the whole answer again, the same JSON:
 {problems}
 
-## step: shot-head
+## step: cast-person
 
-Shot {n}, on the view {view}:
+- {name} (a person): {description}
 
-## step: turn-line
+## step: cast-prop
 
-Turn {n}: {does} Staging: {staging}
+- {name} (a thing): {description}
 
-## step: beat-seconds
+## step: layout-empty
 
-({seconds} s)
+(nothing placed yet)
 
-## step: beat-who
+## step: layout-person
 
-(seen: {who})
+{name}: a person at [{x}, {y}], facing {facing}°
 
-## step: beat-eyes
+## step: layout-move
 
-(eyes: {eyes})
+  beat {beat}: to [{x}, {y}], {action}
 
-## step: note
+## step: layout-set
+
+{name}: set, centre [{x}, {y}], {w} × {d} m, {h} m high, facing {facing}°
+
+## step: layout-prop
+
+{name}: a thing at [{x}, {y}], {w} × {d} m, {h} m high, facing {facing}°
+
+## step: layout-with
+
+(goes with {name})
+
+## step: layout-camera
+
+{name}: camera for beats {beats} at [{x}, {y}], facing {facing}°, {lens} mm, {height} m high, {move}
+
+## step: beat-line
+
+Beat {n} ({seconds} s): {text}
+
+## step: note-place
 
 THE DIRECTOR'S NOTE: {note}
+Do what the note asks, and change nothing else. To change something on the layout, give its step again under its name, the whole step as it should be now; to take something off, give {"do":"remove","name":""}. Everything the note does not name stays as it is.
+
+## step: note-moves
+
+THE DIRECTOR'S NOTE: {note}
+Do what the note asks, and change nothing else. You may cut the beats anew if the note asks for it; then walk again everyone who walks. To change someone's walks, give all their walks as they should be now. Everyone the note does not name keeps their walks.
+
+## step: note-cameras
+
+THE DIRECTOR'S NOTE: {note}
+Do what the note asks, and change nothing else. To change a camera on the layout, give it again under its name, whole, as it should be now; to take cameras off, add "remove":["name"] to the answer. Every camera the note does not name stays as it is, and together the cameras still cover every beat once, in order.
 
 ## step: none
 
@@ -115,24 +191,104 @@ THE DIRECTOR'S NOTE: {note}
 
 ## step: not-json
 
-the answer was not the JSON layout
+the answer was not the JSON asked for
 
-## step: unknown-person
+## step: build-not-a-point
 
-{name} is not one of the people; use only the names given
+The {step} step for {about}: {field} must be a point [x, y] or the name of something placed.
 
-## step: reframe-shot
+## step: build-needs-size
 
-Move them, the camera or its facing, or give them a move in that shot
+The {step} step for {about} needs w, d and h in metres above 0, or a kind, one of: {kinds}.
 
-## step: reframe-camera
+## step: build-needs-fields
 
-Move them, the camera or its facing, or give them a move while that camera is on
+The {step} step {about} is missing something it needs: give every field the step shows, with sizes above 0.
 
-## step: hidden-behind
+## step: build-same-point
 
-{name} is hidden by the {piece} in {cut} {n} ({view}), which shows them: the {piece} stands between them and the camera, or they stand inside it.
+The row step for {about} runs from a point to the same point.
 
-## step: camera-inside
+## step: build-too-small
 
-The camera of {cut} {n} ({view}) stands inside the {piece} and sees nothing past it.
+{name} is small enough to be held in the hand, so it is left off the plan.
+
+## step: build-bad-with
+
+The prop {name} goes "with" {with}, who is not a person placed: "with" is the name of the person who rides or pushes it.
+
+## step: build-inside
+
+{name} stands inside the {piece}: place them beside it.
+
+## step: build-needs-note
+
+Nothing on the layout is taken off unless the director's note asks for it: leave {about} as it is.
+
+## step: build-not-on-layout
+
+{name} is not on the layout; use the names as the layout has them.
+
+## step: build-beats-kept
+
+The beats on the layout stay as they are: give them back unchanged.
+
+## step: build-walk-again
+
+The beats are cut anew, so everyone who walks walks again: give {name}'s walks in the new beats.
+
+## step: build-camera-no-beats
+
+The camera {about} covers no beat: give it its beats.
+
+## step: build-unknown-step
+
+A step does "{step}", which is not one of the steps given.
+
+## step: build-no-beats
+
+The answer has no beats.
+
+## step: build-beats-not-text
+
+The beats, joined, are not the shot's text word for word: every word of it, in order, nothing added or changed.
+
+## step: build-beat-seconds
+
+Every beat needs its seconds, above 0.
+
+## step: build-beats-add-up
+
+The beats add up to {sum} s; the shot is {seconds} s.
+
+## step: build-not-placed
+
+{name} is not a person on the layout; use the names as the layout has them.
+
+## step: build-not-a-beat
+
+A walk of {name} names a beat there is not.
+
+## step: build-walks-through
+
+In beat {beat}, {name} walks into or through the {piece}: go around it, with a point at each turn.
+
+## step: build-beats-once
+
+The cameras must cover every beat once, in order: {beats}.
+
+## step: build-bad-camera
+
+The camera {about} needs a name, its beats, a size ({sizes}), a side ({sides}), a lens of 8–800 mm, a height above 0 and a move ({moves}), with push in metres when it pushes in.
+
+## step: build-camera-inside
+
+The camera {about} would stand inside the {piece}: watch from another side, or closer.
+
+## step: build-out-of-frame
+
+The camera {about} loses {name} {at} s into its {seconds} s: pan or track with them, or go wider.
+
+## step: build-hidden-behind
+
+The camera {about} sees {name} only through the {piece}: watch from another side.

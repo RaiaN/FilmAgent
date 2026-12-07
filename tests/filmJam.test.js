@@ -81,7 +81,7 @@ describe('the FilmJam palette', () => {
   test('the board has no floating toolbar: the palette is the one way in', async () => {
     const box = await mount();
     expect(box.textContent).not.toContain('Object ▾');
-    expect([...box.querySelector('svg[preserveAspectRatio]').parentElement.querySelectorAll('.fj-tool')].map((t) => t.textContent)).toEqual(['−', '+', 'Fit']);
+    expect([...box.querySelector('svg[preserveAspectRatio]').parentElement.querySelectorAll('.fj-tool')].map((t) => t.textContent)).toEqual(['−', '+', 'Fit', 'Hide panel']);
     const src = fs.readFileSync(path.join(__dirname, '..', 'components', 'film', 'SceneBoard.js'), 'utf8');
     ['Dropdown', 'Menu', 'from the toolbar'].forEach((word) => expect(src).not.toContain(word));
   });
@@ -155,5 +155,56 @@ describe('the FilmJam palette', () => {
     await click(back);
     expect(board()).toEqual(mine);
     expect(box.textContent).not.toContain('Back to the board you had');
+  });
+});
+
+describe('the FilmJam passes', () => {
+  const placed = { title: 'Hill', ratio: '16:9', seconds: 8, elements: [{ id: 'ines', type: 'character', name: 'Ines', color: 'red', x: 0, y: 0, facing: 0, moves: [] }] };
+  const plan = (name, scene) => ({ name, type: 'plan', shot: '030', scene: normalizeScene(scene), url: 'p.png' });
+  const passOf = (box, p) => box.querySelector(`[data-pass="${p}"]`);
+  test('a layout of a shot has the three passes, each ready to run again at any time', async () => {
+    const box = await mount({ plans: [plan('P1', placed)], open: { name: 'P1', at: 1 } });
+    expect(['place', 'moves', 'cameras'].map((p) => passOf(box, p).textContent)).toEqual(['Place', 'Moves', 'Cameras']);
+    expect(['place', 'moves', 'cameras'].some((p) => passOf(box, p).disabled)).toBe(false);
+  });
+  test('the panel hides and comes back; picking something on the board brings it back', async () => {
+    const box = await mount({ plans: [plan('P1', placed)], open: { name: 'P1', at: 1 } });
+    await click(box.querySelector('[data-panel-toggle]'));
+    expect(box.querySelector('[data-panel]')).toBeNull();
+    await click(box.querySelector('[data-panel-toggle]'));
+    expect(box.querySelector('[data-panel]')).not.toBeNull();
+  });
+  test('a pass on an unchanged board asks for it in the chat; a changed board is kept first, so the pass reads the change', async () => {
+    const said = []; const tools = [];
+    const say = async (t) => { said.push(t); };
+    const tool = async (name, args) => { tools.push([name, args.from]); return { name: 'P2', shot: '030' }; };
+    const box = await mount({ plans: [plan('P1', placed)], open: { name: 'P1', at: 1 }, say, tool });
+    await click(passOf(box, 'moves'));
+    expect(said).toEqual(['Moves pass for shot 030']);
+    expect(tools).toEqual([]);
+    await click(tileOf(box, 'Character'));
+    await click(passOf(box, 'moves'));
+    expect(tools).toEqual([['save_scene', 'P1']]);
+    expect(said[1]).toBe('Moves pass for shot 030');
+  });
+  test('a board that is no shot\'s layout shows no passes', async () => {
+    const box = await mount();
+    expect(passOf(box, 'place')).toBeNull();
+  });
+});
+
+describe('FilmJam follows the film', () => {
+  test('a board whose plan is archived empties', async () => {
+    const scene = { title: 'Hill', ratio: '16:9', seconds: 8, elements: [{ id: 'ines', type: 'character', name: 'Ines', color: 'red', x: 0, y: 0, facing: 0, moves: [] }] };
+    const plan = { name: 'P1', type: 'plan', shot: '030', scene: normalizeScene(scene), url: 'p.png' };
+    const box = document.createElement('div');
+    document.body.appendChild(box);
+    localStorage.clear();
+    const root = createRoot(box);
+    const draw = (plans) => act(async () => { root.render(<SceneBoard project="p1" say={async () => {}} tool={async () => ({})} plans={plans} open={{ name: 'P1', at: 1 }} />); });
+    await draw([plan]);
+    expect(board().elements.some((e) => e.name === 'Ines')).toBe(true);
+    await draw([]);
+    expect(board().elements.some((e) => e.name === 'Ines')).toBe(false);
   });
 });

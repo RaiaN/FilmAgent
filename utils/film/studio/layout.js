@@ -76,7 +76,8 @@ export const applyBlocking = (s, sceneId, payload) => {
   const sheet = { place: payload.place, landmarks: payload.landmarks, views: payload.views, targets: payload.targets || [], start: payload.start, beats: payload.beats, against: payload.against, end: payload.end, ...(payload.story ? { story: payload.story } : {}), viewIds };
   const fields = { title: sc.title, quote: sc.text || '', seconds: payload.seconds, motion: tokenized(next, sceneMotion(payload), ids), audio: payload.sound, elementIds: ids, sheet, blocked: true };
   const blocked = sc.shots.find((sh) => sh.blocked);
-  const shots = blocked ? sc.shots.map((sh) => (sh.id === blocked.id ? { ...sh, ...fields } : sh)) : [...sc.shots, { ...newShot(fields), blocked: true }];
+    // a shot whose text the director edited keeps their words
+  const shots = blocked ? sc.shots.map((sh) => (sh.id === blocked.id ? { ...sh, ...fields, ...(sh.edited ? { quote: sh.quote } : {}) } : sh)) : [...sc.shots, { ...newShot(fields), blocked: true }];
   return { ...next, scenes: next.scenes.map((x) => (x.id === sceneId ? { ...x, shots } : x)) };
 };
 

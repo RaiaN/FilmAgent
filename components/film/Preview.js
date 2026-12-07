@@ -131,7 +131,7 @@ const DONE = { done: 1, review: 1, picked: 1, kept: 1 };
 
 // `shots` are the film's shots in order, each { code, title }: Shot then shows one shot's results.
 // A FilmJam layout is not shown: it opens in FilmJam. A take made from one still says so.
-export const Preview = ({ results: all, onLabel, onEdit, onFinal, shots = [], focus = null, kindFocus = null, loading = false }) => {
+export const Preview = ({ results: all, onLabel, onEdit, onFinal, onArchive = null, shots = [], focus = null, kindFocus = null, loading = false }) => {
   const results = useMemo(() => all.filter((r) => r.type !== 'plan'), [all]);
   const [chosen, setChosen] = useState(null);
   useEffect(() => { if (focus) setChosen(focus.name); }, [focus]);
@@ -170,7 +170,7 @@ export const Preview = ({ results: all, onLabel, onEdit, onFinal, shots = [], fo
         </div>
       )}
       {selected?.status === 'failed' && (
-        <div style={{ padding: '10px 12px', borderRadius: 11, background: C.warnSoft, color: C.warn, fontSize: 14, lineHeight: 1.5, flex: '0 0 auto' }}><b style={{ fontFamily: MONO }}>{selected.name}</b> failed: {selected.error || 'no reason was given.'}</div>
+        <div style={{ padding: '10px 12px', borderRadius: 11, background: C.warnSoft, color: C.warn, fontSize: 14, lineHeight: 1.5, flex: '0 0 auto' }}><b style={{ fontFamily: MONO }}>{selected.name}</b> failed: {selected.error || 'no reason was given.'}{onArchive && <> <span role="button" data-archive className="st-ghost" onClick={() => { onArchive(selected); setChosen(null); }} style={{ cursor: 'pointer', textDecoration: 'underline' }}>Archive</span></>}</div>
       )}
       {!results.length && (
         <div style={{ flex: '0 0 auto', padding: '40px 24px', textAlign: 'center', color: C.text, fontSize: 15, lineHeight: 1.6 }}>{loading ? 'Opening the film…' : 'Nothing in this film yet. What you attach or make shows here.'}</div>
@@ -189,6 +189,7 @@ export const Preview = ({ results: all, onLabel, onEdit, onFinal, shots = [], fo
             {onFinal && shown.type === 'video' && shown.can_finish && DONE[shown.status] && <span role="button" className="st-ghost" title="Make the full-resolution final of this draft" onClick={() => onFinal(shown.name)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Final</span>}
             {parent && <span role="button" className="st-ghost" onClick={() => setCompare((c) => !c)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>{compare ? 'Show alone' : `Compare with ${parent.name}`}</span>}
             {chosen && shown.name !== newest?.name && <span role="button" className="st-ghost" onClick={() => setChosen(null)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Back to latest</span>}
+            {onArchive && <span role="button" data-archive className="st-ghost" title="Take it out of sight; it can be brought back from Archived in Browse" onClick={() => { onArchive(shown); setChosen(null); }} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Archive</span>}
           </div>
           <Organise r={shown} onLabel={onLabel} allTags={allTags} shots={shots} />
           {shown.prompt && <details style={{ fontSize: 13, color: C.text }}><summary style={{ cursor: 'pointer' }}>Prompt</summary><div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.55, marginTop: 8 }}>{shown.prompt}</div></details>}

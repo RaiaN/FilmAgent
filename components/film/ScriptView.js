@@ -11,7 +11,7 @@ import { ShotsView } from './ShotsView';
 
 const SAVE_AFTER_MS = 600;
 
-export const ScriptView = ({ studio, onSave, loading = false, results = [], say, show, shots = [], list = false, onList }) => {
+export const ScriptView = ({ studio, onSave, loading = false, results = [], say, show, onClear = null, onText = null, shots = [], list = false, onList }) => {
   const kept = String(studio?.script || '');
   // what is being typed, until the film holds the same words
   const [draft, setDraft] = useState(null);
@@ -54,10 +54,12 @@ export const ScriptView = ({ studio, onSave, loading = false, results = [], say,
         <span data-state style={{ flex: 1, minWidth: 0, color: problem ? C.warn : C.muted }}>{listed ? '' : state}</span>
         <input ref={file} type="file" accept=".txt,.md,.fountain,text/plain" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) open(f); }} />
         {!listed && <span role="button" className="st-ghost" onClick={() => file.current?.click()} style={{ cursor: 'pointer', textDecoration: 'underline', color: C.text }}>Open a file</span>}
+        {listed && onClear && results.some((r) => r.type === 'plan' && r.shot) && <span role="button" data-clear-all className="st-ghost" title="Archive every shot's layouts; the shots stay. They come back from Archived in Browse." onClick={() => onClear(shots.map((x) => x.code))} style={{ cursor: 'pointer', textDecoration: 'underline', color: C.text }}>Clear all designs</span>}
+        {listed && kept.trim() && shots.length > 0 && <span role="button" data-start-over className="st-ghost" title="Clear the shots and archive every layout and take; the script and Cast & World stay. The agent asks before it does." onClick={() => say('Start over from the script')} style={{ cursor: 'pointer', textDecoration: 'underline', color: C.text }}>Start over from the script</span>}
       </div>
       {kept && studio?.shotList && !shotListFresh(studio) && <div data-stale style={{ fontSize: 13, color: C.warn }}>The script changed after its shots were made.</div>}
       {listed
-        ? <ShotsView shots={shots} results={results} say={say} show={show} />
+        ? <ShotsView shots={shots} results={results} say={say} show={show} onClear={onClear} onText={onText} />
         : <Input.TextArea aria-label="Script" className="st-script" value={text} onChange={type} onBlur={() => { if (draft !== null) save(draft); }} autoSize={{ minRows: 18 }} placeholder="Paste or type your script. A film can have none." />}
     </div>
   );

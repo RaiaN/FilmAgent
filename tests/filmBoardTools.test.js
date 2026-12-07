@@ -814,23 +814,10 @@ describe('layout: a shot staged on FilmJam in passes', () => {
     await expect(run(s, 'place', { steps: [...PLACE.steps, { do: 'person', name: 'Zed', at: [0, 6], faces: [0, 5] }] })).rejects.toThrow(/Zed stands inside the Snowman/);
     expect(s.client.reason).toHaveBeenCalledTimes(2);
   });
-  test('with no pass, the whole shot is designed: place, moves and cameras in order, each its own plan', async () => {
+  test('a call names one pass: with none it is refused before any planner call', async () => {
     const s = setup({ studio: film() });
-    const replies = [PLACE, MOVES, CAMERAS];
-    s.client.reason.mockImplementation(async () => answer(replies.shift()));
-    const out = await s.tools.call('layout_scene', { project: 'film', shot: '010' });
-    expect(out).toMatchObject({ name: 'P3', shot: '010' });
-    expect(out.passes.map((p) => [p.name, p.pass])).toEqual([['P1', 'place'], ['P2', 'moves'], ['P3', 'cameras']]);
-    expect(out.passes[2].cameras).toHaveLength(2);
-  });
-  test('the whole design stops after the first pass with problems', async () => {
-    const s = setup({ studio: film() });
-    const shed = { steps: [...PLACE.steps, { do: 'block', name: 'Shed', at: [-1, 3], w: 6, d: 2, h: 2.5 }] };
-    const replies = [shed, MOVES, CAMERAS, CAMERAS];
-    s.client.reason.mockImplementation(async () => answer(replies.shift()));
-    const out = await s.tools.call('layout_scene', { project: 'film', shot: '010' });
-    expect(out.passes.map((p) => p.pass)).toEqual(['place', 'moves', 'cameras']);
-    expect(out.passes[2].problems.join(' ')).toMatch(/inside the Shed/);
+    await expect(s.tools.call('layout_scene', { project: 'film', shot: '010' })).rejects.toThrow(/Say which pass/);
+    expect(s.client.reason).not.toHaveBeenCalled();
   });
   test('moves cut anew on a director\'s note take off the cameras on the old beats, and say so', async () => {
     const s = setup({ studio: film() });

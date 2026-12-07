@@ -108,7 +108,7 @@ export const FILM_TOOLS = [
   tool('storyboard', "Draw each shot's storyboard from its newest FilmJam layout, so the director sees how the shot is filmed before anything is: every camera's frames as the layout renders them on one sheet, then each frame drawn again in pencil (or the look named) with the plates of who and what is in it, on a second sheet. A shot with no layout is not drawn: lay it out first. With shot, draws that one shot. Returns when it is done.", { ...PROJECT, shot: str('The one shot to draw, e.g. "020". Leave out for every shot.'), style: str('The look, if they named one. Left out, boards are pencil drawings.'), note: str("The director's note on the drawing."), image_model: IMAGE_MODEL }, ['project']),
   tool('previz_video', "Make a previz video from a FilmJam layout: where everyone stands, how they move and how each camera frames them, as a grey blockout draft with no sound. Returns at once; use wait.", { ...PROJECT, plan: str('The plan holding the layout, e.g. P2.'), shot: str('The shot it is for, e.g. "020". Left out, it stays in its layout\'s shot.'), blockout: { type: 'boolean', description: 'Send the blockout video of the layout with the prompt. On unless told otherwise.' }, prompt: str('A prompt already written for this layout by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered or saved.' }, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'plan']),
   tool('look_pass', "Turn a finished previz take into the real shot with the plates its FilmJam layout gives people and objects: an edit of the take that keeps every path, camera and cut, each coloured shape becoming its plate. Shapes with no plate are named. Always 1080p MOV. Returns at once; use wait.", { ...PROJECT, source: str('The previz take, e.g. T4.'), plates: { type: 'object', description: "Looks as an object: each key a shape's name in the layout, each value the picture it becomes, by name (e.g. C2), over the ones the layout holds; an empty value drops that look. Only the ones the director listed." }, prompt: str('A prompt already written for this take by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered.' }, label: str('What it is.') }, ['project', 'source']),
-  tool('layout_scene', "One pass over a shot's FilmJam layout, from the shot's own words and its newest layout, the director's hand changes included: place adds the set, the people and the big things where the shot starts; moves cuts the text into beats and blocks every walk, replacing the moves and removing the cameras; cameras covers the beats, replacing the cameras, each placed by code against the blocking. Each pass is kept as a new plan from the one before and FilmJam opens on it. With no pass, it designs the whole shot: every pass in order, stopping after the first that has problems. Returns only what each pass added. Renders nothing.", { ...PROJECT, shot: str('The shot, e.g. "020".'), pass: { type: 'string', enum: PASSES, description: 'One layer to add or redo; leave it out to design the whole shot.' }, note: str("The director's note, if any.") }, ['project', 'shot']),
+  tool('layout_scene', "One pass over a shot's FilmJam layout, from the shot's own words and its newest layout, the director's hand changes included: place adds the set, the people and the big things where the shot starts; moves cuts the text into beats and blocks every walk, replacing the moves and removing the cameras; cameras covers the beats, replacing the cameras, each placed by code against the blocking. Each pass is kept as a new plan from the one before and FilmJam opens on it. Returns only what the pass added. Renders nothing.", { ...PROJECT, shot: str('The shot, e.g. "020".'), pass: { type: 'string', enum: PASSES, description: 'The one layer to add or redo.' }, note: str("The director's note, if any.") }, ['project', 'shot', 'pass']),
   tool('save_scene', 'Keep a layout from FilmJam in the film as a new plan. Renders nothing.', { ...PROJECT, scene: { type: 'object', description: 'The layout.' }, from: str('The plan it was changed from, if any.'), shot: str('The shot it is for, e.g. "020". Left out, it stays in the shot of the plan it was changed from; a new layout opens the next shot.') }, ['project', 'scene']),
   tool('grab_frame', 'Take one frame of a video as a picture in the film, from the master, to use as a reference. Renders nothing.', { ...PROJECT, name: str('The video, e.g. T3.'), at: { type: 'number', description: 'Seconds into it.' }, last: { type: 'boolean', description: 'Its last frame instead.' } }, ['project', 'name']),
   tool('edit_image', "Edit a picture from the director's words, optionally with their drawn marks. The new version sits beside the picture it edits. Returns when it is done.", { ...PROJECT, source: str('The picture to edit, e.g. R1.'), marked: str('The copy with their red marks on it, if they drew any.'), instruction: str("The director's words, unchanged."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project', 'source', 'instruction']),
@@ -1108,24 +1108,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     // One pass over a shot's FilmJam layout, kept as a new plan from the one before: place, then moves,
     // then cameras. Each reads the shot's words and the newest layout (hand-made changes included) and
     // adds its layer. Anyone and anything of the film's cast may stand in it, with their plates.
-    layout_scene: async ({ project, shot, pass, note = '' }) => {
-      if (pass !== undefined) return layoutOnePass({ project, asked: shot, pass, note });
-      // the whole layout: every pass in order, stopping after the first that has problems
-      const passes = [];
-      for (const p of PASSES) {
-        let out;
-        try {
-          // eslint-disable-next-line no-await-in-loop
-          out = await layoutOnePass({ project, asked: shot, pass: p, note });
-        } catch (e) {
-          if (!passes.length) throw e;
-          fail(`${e.message} Made before it: ${passes.map((x) => `${x.name} (${x.pass})`).join(', ')}.`);
-        }
-        passes.push(out);
-        if (out.problems) break;
-      }
-      return { name: passes[passes.length - 1].name, shot: passes[0].shot, passes };
-    },
+    layout_scene: async ({ project, shot, pass, note = '' }) => layoutOnePass({ project, asked: shot, pass, note }),
 
     // A layout drawn in FilmJam, kept as a plan of its own; a changed layout hangs from
     // the plan it was changed from, so takes made from the earlier one still show what they were.

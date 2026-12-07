@@ -222,3 +222,28 @@ export const factsText = (facts) => facts.map((shot, i) => {
     `At the end, in frame, nearest first: ${shot.end.map(placeWords).join('; ') || 'nothing'}.`,
   ].join('\n');
 }).join('\n\n');
+
+// WHAT STANDS IN THE WAY: the first solid set piece the sight line from `from` to `to` crosses on the
+// plan, or null. A piece lower than SIGHT_HEIGHT m is seen over. A camera or a person standing inside a
+// piece is hidden by it, so that piece counts too.
+export const SIGHT_HEIGHT = 1.2;
+const insideBox = (p, e) => {
+  const turn = (e.facing || 0) * RAD; const dx = p.x - e.x; const dy = p.y - e.y;
+  const u = dx * Math.cos(turn) - dy * Math.sin(turn); const v = dx * Math.sin(turn) + dy * Math.cos(turn);
+  return { u, v, inside: Math.abs(u) <= e.w / 2 && Math.abs(v) <= e.d / 2 };
+};
+export const blockerOf = (scene, from, to) => scene.elements.filter((e) => e.type === 'set' && (e.h || 0) >= SIGHT_HEIGHT && e.w > 0 && e.d > 0).find((e) => {
+  const a = insideBox(from, e); const b = insideBox(to, e);
+  if (a.inside || b.inside) return true;
+  // the sight line in the piece's own axes, clipped against its footprint
+  let t0 = 0; let t1 = 1;
+  const du = b.u - a.u; const dv = b.v - a.v;
+  for (const [p, q] of [[-du, a.u + e.w / 2], [du, e.w / 2 - a.u], [-dv, a.v + e.d / 2], [dv, e.d / 2 - a.v]]) {
+    if (p === 0) { if (q < 0) return false; } else {
+      const r = q / p;
+      if (p < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r);
+      if (t0 > t1) return false;
+    }
+  }
+  return true;
+}) || null;

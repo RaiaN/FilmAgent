@@ -4,7 +4,7 @@ import { parseJson } from './director';
 import { MAX_SECONDS, MIN_SECONDS, MOVES, PALETTE, PRESETS, RATIOS, camerasOf, normalizeScene, sceneProblems } from '../scene/format';
 // A prop's colour, from the far end of the palette: never grey (set pieces) or white.
 const PROP_COLORS = PALETTE.filter((c) => c !== 'grey' && c !== 'white');
-import { hfovOf, placeAt, pose, shotFacts } from '../scene/geometry';
+import { blockerOf, hfovOf, placeAt, pose, shotFacts } from '../scene/geometry';
 
 // LAYOUT — a blocked scene staged on FilmJam, as a layout artist stages a storyboard. The 1st AD's
 // scene sheet says where the cameras stand and what each beat shows; one planner call places the set,
@@ -87,15 +87,22 @@ const toScene = ({ raw, shots, people, props, title, seconds, unknownPerson }) =
     });
   });
   elements.forEach((e) => { if (e.type === 'character') e.moves = (moves.get(key(e.name)) || []).map((m, i) => ({ step: i + 1, ...m })); });
+  // each set piece its own colour, one no person or prop has, so a look pass can name it by colour;
+  // grey once the palette runs out
+  const taken = new Set(elements.filter((e) => e.type !== 'set').map((e) => e.color));
+  const free = PALETTE.filter((c) => !taken.has(c));
+  elements.filter((e) => e.type === 'set').forEach((e, i) => { e.color = free[i] || 'grey'; });
   const scene = { title, ratio: RATIOS[0], seconds, elements };
   problems.push(...sceneProblems(scene));
   return { scene, problems };
 };
 
-// Everyone a shot shows, in that shot's frame at its start or end. A miss says where they are against
-// the camera, in numbers the planner can correct by, then `advice`: what to do about it. The planner
-// reads each cut as a shot; the director, for whom a shot is the whole take, reads it as a camera.
-export const framingProblems = (scene, shots, people, cut = 'shot', advice = '') => {
+// Everyone a shot shows, in that shot's frame at its start or end, with no solid set piece between
+// them and the camera. A miss says where they are against the camera, in numbers the planner can
+// correct by, then `advice`: what to do about it. `hidden` and `walled` word a person behind a set
+// piece and a camera inside one: (name, piece, cut, n, view) → the line. The planner reads each cut as
+// a shot; the director, for whom a shot is the whole take, reads it as a camera.
+export const framingProblems = (scene, shots, people, cut = 'shot', advice = '', hidden = null, walled = null) => {
   const norm = normalizeScene(scene);
   const facts = shotFacts(norm);
   const cams = camerasOf(norm);
@@ -103,15 +110,25 @@ export const framingProblems = (scene, shots, people, cut = 'shot', advice = '')
     const f = facts[i];
     if (!f) return [];
     const seen = new Set([...f.start, ...f.end].map((x) => key(x.name)));
-    return namedIn(shot, people).filter((p) => !seen.has(key(p.name))).map((p) => {
-      const cam = cams[i]; const at = pose(cam, 'start');
+    const cam = cams[i];
+    const inside = walled && blockerOf(norm, pose(cam, 'start'), pose(cam, 'start'));
+    if (inside) return [`${walled(null, inside.name, cut, shot.n, shot.view)}${advice ? ` ${advice}` : ''}`];
+    // a person in frame is hidden when a set piece stands between them and the camera at every
+    // moment they are in frame
+    const behind = hidden ? namedIn(shot, people).filter((p) => seen.has(key(p.name))).map((p) => {
+      const el = norm.elements.find((e) => e.type === 'character' && key(e.name) === key(p.name));
+      const walls = ['start', 'end'].filter((ph) => f[ph].some((x) => key(x.name) === key(p.name))).map((ph) => blockerOf(norm, pose(cam, ph), placeAt(norm, el, cam, ph)));
+      return walls.length && walls.every(Boolean) ? `${hidden(p.name, walls[0].name, cut, shot.n, shot.view)}${advice ? ` ${advice}` : ''}` : null;
+    }).filter(Boolean) : [];
+    return [...behind, ...namedIn(shot, people).filter((p) => !seen.has(key(p.name))).map((p) => {
+      const at = pose(cam, 'start');
       const el = norm.elements.find((e) => e.type === 'character' && key(e.name) === key(p.name));
       const where = el ? placeAt(norm, el, cam, 'start') : null;
       if (!where) return `${p.name} is out of frame in ${cut} ${shot.n} (${shot.view}), which shows them`;
       const bearing = ((Math.atan2(where.x - at.x, where.y - at.y) * 180) / Math.PI - at.facing + 540) % 360 - 180;
       const side = Math.abs(bearing) > 90 ? 'behind the camera' : `${Math.abs(Math.round(bearing))}° to the ${bearing > 0 ? 'right' : 'left'} of where it looks`;
       return `${p.name} is out of frame in ${cut} ${shot.n} (${shot.view}), which shows them: at its start they are ${Math.hypot(where.x - at.x, where.y - at.y).toFixed(1)} m from the camera, ${side}; its ${cam.lens} mm lens sees ${Math.round(hfovOf(cam.lens) / 2)}° either side.${advice ? ` ${advice}` : ''}`;
-    });
+    })];
   });
 };
 
@@ -133,13 +150,24 @@ export const layoutScene = async ({ sheet, title = '', people = [], props = [], 
   const [none, unstated, shotAdvice, cameraAdvice, notJson] = await Promise.all(['none', 'not-stated', 'reframe-shot', 'reframe-camera', 'not-json'].map((n) => step(n)));
   const stranger = await step('unknown-person', { name: '@@NAME@@' });
   const unknownPerson = (name) => stranger.split('@@NAME@@').join(name);
+  // a line with slots, filled by code: (name, piece, cut, n, view) → the line
+  const slotted = async (name) => {
+    const text = (await step(name, { name: '@@NAME@@', piece: '@@PIECE@@', cut: '@@CUT@@', n: '@@N@@', view: '@@VIEW@@' })).trim();
+    return (who, piece, cut, n, view) => text.split('@@NAME@@').join(who || '').split('@@PIECE@@').join(piece).split('@@CUT@@').join(cut).split('@@N@@').join(String(n)).split('@@VIEW@@').join(view);
+  };
+  const [hidden, walled] = await Promise.all([slotted('hidden-behind'), slotted('camera-inside')]);
   const list = (xs) => xs.map((p) => `- ${p.name}${p.description ? `: ${p.description}` : ''}`).join('\n') || none;
-  const beatLine = async (b) => `  - ${b.size && b.move ? `(${b.size}, ${b.move.toLowerCase()}${b.seconds ? `, ${b.seconds} s` : ''}) ` : ''}${clean(b.action)}${b.who.length ? ` ${await step('beat-who', { who: b.who.map(clean).join(', ') })}` : ''}${b.looksAt ? ` ${await step('beat-eyes', { eyes: typeof b.looksAt === 'string' ? clean(b.looksAt) : clean(JSON.stringify(b.looksAt)) })}` : ''}`;
+  const beatLine = async (b) => `  - ${b.seconds ? `${await step('beat-seconds', { seconds: String(b.seconds) })} ` : ''}${clean(b.action)}${b.who.length ? ` ${await step('beat-who', { who: b.who.map(clean).join(', ') })}` : ''}${b.looksAt ? ` ${await step('beat-eyes', { eyes: typeof b.looksAt === 'string' ? clean(b.looksAt) : clean(JSON.stringify(b.looksAt)) })}` : ''}`;
   const shotText = async (s) => `${await step('shot-head', { n: s.n, view: s.view })}\n${(await Promise.all(s.beats.map(beatLine))).join('\n')}`;
+  // the reading's staging: each turn, what happens and where everyone is and moves
+  const turns = sheet.story?.turns || [];
+  const staging = turns.length ? (await Promise.all(turns.map((x, i) => step('turn-line', { n: String(i + 1), does: clean(x.does), staging: clean(x.staging) })))).map((l) => l.trim()).join('\n') : unstated;
   const prompt = await step('plan-user', {
     place: clean(sheet.place) || unstated,
     landmarks: clean(sheet.landmarks) || unstated,
     start: clean(sheet.start) || unstated,
+    staging,
+    against: clean(sheet.against) || unstated,
     end: clean(sheet.end) || unstated,
     people: list(people),
     props: list(props),
@@ -155,7 +183,7 @@ export const layoutScene = async ({ sheet, title = '', people = [], props = [], 
     const raw = parseJson(content);
     if (!raw || typeof raw !== 'object') return { scene: null, problems: built([notJson]) };
     const made = toScene({ raw, shots, people, props, title, seconds, unknownPerson });
-    return { scene: made.scene, problems: made.problems.length ? built(made.problems) : framingProblems(made.scene, shots, people, 'shot', shotAdvice).map((text) => ({ kind: 'frame', text })) };
+    return { scene: made.scene, problems: made.problems.length ? built(made.problems) : framingProblems(made.scene, shots, people, 'shot', shotAdvice, hidden, walled).map((text) => ({ kind: 'frame', text })) };
   };
   let out = await ask('');
   if (out.problems.length) out = await ask(`\n\n${await step('fix', { problems: out.problems.map((p) => `- ${p.text}`).join('\n') })}`);
@@ -164,5 +192,5 @@ export const layoutScene = async ({ sheet, title = '', people = [], props = [], 
   if (!out.scene || out.problems.some((p) => p.kind !== 'frame')) {
     throw new Error(`The layout could not be made: ${out.problems.map((p) => p.text).join('; ')}.`);
   }
-  return { scene: out.scene, shots, outOfFrame: framingProblems(out.scene, shots, people, 'camera', cameraAdvice), seconds, sheetSeconds: Number(sheet.seconds) };
+  return { scene: out.scene, shots, outOfFrame: framingProblems(out.scene, shots, people, 'camera', cameraAdvice, hidden, walled), seconds, sheetSeconds: Number(sheet.seconds) };
 };

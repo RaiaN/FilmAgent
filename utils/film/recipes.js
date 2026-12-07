@@ -48,7 +48,7 @@ export const SHOT_TEMPLATE_BY_ID = SHOT_TEMPLATES.reduce((m, t) => { m[t.id] = t
 // Grouped for the SHOT card's CINEMATOGRAPHY dropdown (Select.OptGroup per category).
 export const SHOT_TEMPLATES_BY_CATEGORY = SHOT_TEMPLATE_CATEGORIES.map((category) => ({ category, templates: SHOT_TEMPLATES.filter((t) => t.category === category) }));
 // The catalog the Shot agent reads to choose: `id — name (category): what it does`, one per line.
-export const shotTemplateCatalog = () => promptStep('storyboard', 'camera-library');
+export const shotTemplateCatalog = () => promptStep('canvas-storyboard', 'camera-library');
 // The cinematography line for a chosen template id — empty when the id is unknown
 // (the LOOK line simply doesn't ride; no fallback taste is ever injected).
 export const shotTemplateCinematography = (id) => (SHOT_TEMPLATE_BY_ID[id] && SHOT_TEMPLATE_BY_ID[id].cinematography) || '';
@@ -95,7 +95,7 @@ export const composeKeyframePrompt = async ({ body = '', shotTemplate = '', styl
     t.framing,
     t.angle,
     lens ? await promptStep('canvas-storyboard', 'keyframe-lens', { lens }) : '',
-    sty ? await stepWith('storyboard', 'keyframe-style', {}, { style: sty }) : '',
+    sty ? await stepWith('canvas-storyboard', 'keyframe-style', {}, { style: sty }) : '',
   ].filter(Boolean).join(', ');
   const overrides = [
     exp ? await stepWith('canvas-storyboard', 'keyframe-expression', {}, { expression: exp }) : '',
@@ -117,13 +117,13 @@ export const composeStoryboardSheetPrompt = async ({ shots = [], style = '', tit
   const n = Math.max(1, shots.length);
   const cols = Math.min(n, 4);
   const rows = Math.max(1, Math.ceil(n / cols));
-  const panels = (await Promise.all(shots.map((s, i) => stepWith('storyboard', 'sheet-panel', { n: String(i + 1) }, { beat: String(s.beat || '').trim() ? ` — ${String(s.beat).trim()}` : '', body: String(s.body || '').replace(/\s+/g, ' ').trim() })))).join(' ');
+  const panels = (await Promise.all(shots.map((s, i) => stepWith('canvas-storyboard', 'sheet-panel', { n: String(i + 1) }, { beat: String(s.beat || '').trim() ? ` — ${String(s.beat).trim()}` : '', body: String(s.body || '').replace(/\s+/g, ' ').trim() })))).join(' ');
   const sty = String(style || '').trim();
   const name = String(title || '').trim();
-  return stepWith('storyboard', 'sheet-image', { rows: String(rows), cols: String(cols), count: String(n) }, {
-    title: name ? await stepWith('storyboard', 'sheet-title', {}, { title: name }) : '',
+  return stepWith('canvas-storyboard', 'sheet-image', { rows: String(rows), cols: String(cols), count: String(n) }, {
+    title: name ? await stepWith('canvas-storyboard', 'sheet-title', {}, { title: name }) : '',
     panels,
-    style: sty ? `${await stepWith('storyboard', 'keyframe-style', {}, { style: sty })},` : '',
+    style: sty ? `${await stepWith('canvas-storyboard', 'keyframe-style', {}, { style: sty })},` : '',
   });
 };
 

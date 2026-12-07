@@ -11,7 +11,7 @@ Each `## step:` section is the text of one call. `{name}` placeholders are fille
 
 | Step | Does | Placeholders |
 |---|---|---|
-| moments | script → moments (system); its instruction, plates, places, note and retry are the storyboard file's moments-user, plates, places, moments-note and retry | {skill} {refCount} {templates} {minSeconds} {maxSeconds} |
+| moments | script → moments (system) | {skill} {refCount} {templates} {minSeconds} {maxSeconds} |
 | author | one moment → its shot prompt (system) | {skill} {refCount} |
 | author-user | one moment → its shot prompt (instruction) | {script} {span} {beat} {job} {framing} {seconds} {prevBeat} {nextBeat} {settingLine} {note} {retry} |
 | frame | one moment → its frame's description (system) | {refCount} |
@@ -25,7 +25,15 @@ Each `## step:` section is the text of one call. `{name}` placeholders are fille
 | author-dialogue-retry, edit-compose-retry, edit-compose-retry-empty | the one corrective ask after a failed check | {lines} · {missing} |
 | enhance-user, enhance-context | a still → a cleaner still (instruction, and the shot's text in {context}) | {context} |
 | edit-camera-change, edit-camera-keep, edit-marks | edit-compose's {cameraLine} and {marksLine} | {camera} |
-| keyframe-camera, keyframe-lens, keyframe-expression, keyframe-ethnicity, keyframe-finish | the lines a frame's description is sent to the image model with (its look is the storyboard file's keyframe-style) | {camera} {lens} {expression} {ethnicity} |
+| keyframe-camera, keyframe-lens, keyframe-expression, keyframe-ethnicity, keyframe-finish | the lines a frame's description is sent to the image model with (its look is keyframe-style) | {camera} {lens} {expression} {ethnicity} |
+| keyframe-style | the look of a frame and of the whole storyboard, when one is named | {style} |
+| moments-user | script → the moments (instruction, with moments) | {script} {style} {world} {note} {retry} |
+| plates, places | the film's plates and places, listed in moments-user's {world} | {plates} · {places} |
+| moments-note | the director's note, in {note} | {note} |
+| style-unset | what {style} says when the director named no look | — |
+| retry | the one corrective ask after a failed check of the moments | {problems} |
+| camera-library | the camera setups a moment picks from, one per line: id — name (category): what it does | — |
+| sheet-image, sheet-title, sheet-panel | the whole storyboard as one picture; its look is keyframe-style | {title} {rows} {cols} {count} {panels} {style} {n} {beat} {body} |
 
 ## step: moments
 
@@ -227,3 +235,75 @@ The people are {ethnicity}.
 ## step: keyframe-finish
 
 high resolution. Characters never look at the camera; no on-image text, captions or watermarks.
+
+## step: moments-user
+
+SCRIPT:
+"""
+{script}
+"""
+Style / aesthetic: {style}.
+{world}{note}{retry}
+Pick the key moments and return the JSON.
+
+## step: camera-library
+
+wide-establisher — Wide Establisher (Framing): Geography and scale — where everything and everyone is.
+full-shot — Full Shot (Framing): The whole body — blocking, physicality, action legible.
+medium-shot — Medium Shot (Framing): The workhorse — behavior and body language together.
+close-up — Close-Up (Framing): The face is the scene — emotion, reaction, decision.
+extreme-close-up — Extreme Close-Up / Insert (Framing): One detail fills the frame — an eye, a hand, an object that matters.
+two-shot — Two-Shot (Framing): Two subjects share the frame — relationship, negotiation.
+low-angle — Low Angle (Angle): Power, threat, monumentality — the subject looms.
+high-angle — High Angle (Angle): Vulnerability, overview — the subject diminished or surveyed.
+top-down — Top-Down / Overhead (Angle): The god view — patterns, layouts, fate.
+dutch-tilt — Dutch Tilt (Angle): The world off its axis — unease, instability.
+over-the-shoulder — Over-the-Shoulder (Composition): Past one shoulder onto the other face — dialogue, confrontation.
+pov-subjective — POV / Subjective (Composition): We see what the character sees.
+static-lockoff — Static Lock-Off (Movement): The camera holds and witnesses — tension, deadpan, action plays IN the frame.
+push-in — Push-In (Movement): The frame commits — mounting intensity, realization.
+pull-back — Pull-Back (Movement): The frame lets go — reveal, isolation, aftermath.
+tracking-follow — Tracking Follow (Movement): Travel WITH the subject — journey, pursuit, momentum.
+orbit — Orbit / Arc (Movement): The world wheels around a fixed center — significance, disorientation.
+crane — Crane (Movement): Vertical travel — scale reveals, departures, arrivals.
+whip-pan — Whip Pan (Movement): A violent redirect of attention — energy, surprise, comic snap.
+
+## step: plates
+
+THE ATTACHED PLATES:
+{plates}
+
+## step: places
+
+THE FILM'S PLACES — a moment set in one of them uses its name EXACTLY:
+{places}
+
+## step: moments-note
+
+DIRECTOR'S NOTE — apply it to the selection:
+{note}
+
+## step: style-unset
+
+auto
+
+## step: retry
+
+RETRY — your previous answer broke these rules; fix every one:
+{problems}
+
+## step: sheet-image
+
+A single cinematic STORYBOARD SHEET {title} laid out as a clean {rows}×{cols} grid of {count} numbered panels (left-to-right, top-to-bottom), each a distinct cinematic film still. {panels} {style} One cohesive colour grade, lighting and world across ALL panels; keep every recurring character, prop and place consistent using the reference images. A small panel number in the top-left corner of each panel; otherwise no on-image text, captions or watermarks. Characters never look at the camera.
+
+## step: sheet-title
+
+titled "{title}",
+
+## step: sheet-panel
+
+Panel {n}{beat}: {body}
+
+## step: keyframe-style
+
+{style} aesthetic

@@ -101,7 +101,8 @@ describe('who gets a code', () => {
     const s = setup();
     expect((await s.video()).shot).toBe('010');
     expect(await s.call('save_scene', { scene: WALK })).toEqual({ name: 'P1', shot: '020' });
-    expect(await s.call('previz_video', { scene: WALK })).toMatchObject({ name: 'T2', scene: 'P2', shot: '030' });
+    expect(await s.call('save_scene', { scene: WALK })).toEqual({ name: 'P2', shot: '030' });
+    expect(await s.call('previz_video', { plan: 'P2' })).toMatchObject({ name: 'T2', scene: 'P2', shot: '030' });
     const pair = await Promise.all([s.video({ prompt: 'One' }), s.video({ prompt: 'Two' })]);
     expect(pair.map((o) => o.shot).sort()).toEqual(['040', '050']);
     expect(await s.rows()).toMatchObject({ T1: '010', P1: '020', P2: '030', T2: '030' });
@@ -148,7 +149,8 @@ describe('who gets a code', () => {
     expect((await s.video({ prompt: 'Elsewhere', shot: 'A12' })).shot).toBe('A12');
     expect(await s.call('save_scene', { scene: WALK, shot: 40 })).toEqual({ name: 'P1', shot: '040' });
     expect(await s.call('previz_video', { plan: 'P1', shot: '050' })).toMatchObject({ name: 'T3', shot: '050' });
-    expect(await s.call('previz_video', { scene: WALK, shot: '060' })).toMatchObject({ name: 'T4', scene: 'P2', shot: '060' });
+    expect(await s.call('save_scene', { scene: WALK, shot: '060' })).toEqual({ name: 'P2', shot: '060' });
+    expect(await s.call('previz_video', { plan: 'P2' })).toMatchObject({ name: 'T4', scene: 'P2', shot: '060' });
     expect(await s.rows()).toEqual({ T1: '010', T2: 'A12', P1: '040', T3: '050', P2: '060', T4: '060' });
     expect(s.film().scenes[0].shots[0].takes.versions.map((v) => v.name)).toEqual(['T1']);
     expect((await s.video({ prompt: 'From scratch' })).shot).toBe('070');
@@ -227,7 +229,7 @@ describe('the shot list gives each shot its code', () => {
 
   test('the shot_list tool re-breaks a film without losing a take', async () => {
     const s = setup();
-    s.client.reason.mockImplementation(async ({ prompt }) => (/THE SCENE TO BLOCK/.test(prompt) ? { content: JSON.stringify({ ...SHEET, targets: ['the door'], beats: [{ view: 'Wide', seconds: 8, size: 'Wide', move: 'Static', who: ['JO'], action: 'JO opens the door', looksAt: 'the door' }] }) } : { content: JSON.stringify({ people: [{ name: 'JO', aka: [] }] }) }));
+    s.client.reason.mockImplementation(async ({ prompt }) => (/THE SCENE TO READ/.test(prompt) ? { content: JSON.stringify({ objective: 'JO gets out', obstacle: '', outcome: 'he is out', landmarks: 'door at one end', start: 'JO at the door', turns: [{ does: 'JO opens the door', staging: 'at the door' }], end: 'door open' }) } : /THE SCENE TO COVER/.test(prompt) ? { content: JSON.stringify({ ...SHEET, targets: ['the door'], beats: [{ turn: 1, view: 'Wide', seconds: 8, size: 'Wide', move: 'Static', who: ['JO'], action: 'JO opens the door', looksAt: 'the door' }] }) } : { content: JSON.stringify({ people: [{ name: 'JO', aka: [] }] }) }));
     const script = (second) => `INT. FLAT - DAY\nJO opens the door.\n\nEXT. ${second} - DAY\nJO opens the door.`;
     const first = await s.call('shot_list', { script: script('YARD') });
     expect(first.scenes.map((sc) => sc.shots.map((sh) => sh.shot))).toEqual([['010'], ['020']]);
@@ -371,14 +373,14 @@ describe('the cut', () => {
 });
 
 describe("the film's state lists its shots by code", () => {
-  test('one line a shot: planned ones with title, length and sheet, and the take each uses', async () => {
+  test('one line a shot: planned ones with title, length, sheet and newest layout, and the take each uses', async () => {
     const planned = applyShotList(emptyStudio(), listOf('Flat'));
     const s = setup({ studio: { ...planned, unplaced: { versions: [take('v1', 'T1', 1, { shot: '010' }), take('v2', 'T2', 2, { shot: '025', status: 'picked' }), { id: 'v-p1', name: 'P1', kind: 'plan', status: 'review', url: 'plan.png', scene: WALK, shot: '010', at: 3 }], picked: null } } });
     await s.call('add_shot', { title: 'By hand', seconds: 6 });
     const lines = filmStateLines(await s.call('list_project'));
     expect(lines.slice(lines.indexOf('shots: 3'), lines.indexOf('shots: 3') + 4)).toEqual([
       'shots: 3',
-      '- 010 | Flat · Day | 8 s | sheet yes | take T1 newest',
+      '- 010 | Flat · Day | 8 s | sheet yes | layout P1 | take T1 newest',
       '- 025 | take T2 picked',
       '- 030 | By hand | 6 s | sheet no | take none',
     ]);

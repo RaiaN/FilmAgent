@@ -566,9 +566,9 @@ describe('the script tab', () => {
     });
     test('a shot with a storyboard shows its newest finished board whole, and a click opens that board', async () => {
       const boards = [
-        { name: 'R8', type: 'image', status: 'review', url: 'board-old.png', shot: '010', panels: 3, at: 10 },
-        { name: 'R9', type: 'image', status: 'review', url: 'board.png', shot: '010', panels: 4, at: 11 },
-        { name: 'R10', type: 'image', status: 'running', url: '', shot: '010', panels: 4, at: 12 },
+        { name: 'R8', type: 'image', status: 'review', url: 'board-old.png', shot: '010', tags: ['storyboard'], at: 10 },
+        { name: 'R9', type: 'image', status: 'review', url: 'board.png', shot: '010', tags: ['storyboard'], at: 11 },
+        { name: 'R10', type: 'image', status: 'running', url: '', shot: '010', tags: ['storyboard'], at: 12 },
         { name: 'R11', type: 'image', status: 'review', url: 'plate.png', shot: '020', at: 13 },
       ];
       const { box, to, said, shown } = await open(film, SHOTS, [...results, ...boards]);

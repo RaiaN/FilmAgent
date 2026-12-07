@@ -19,7 +19,7 @@ const BASE = process.env.FILM_TOOLS_URL || 'http://localhost:3000';
 const TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime' };
 // Tools the harness uses for the agent: it never picks a project, files arrive as attachments, and the
 // script is the director's own.
-const HARNESS_ONLY = ['ensure_project', 'read_skill', 'add_media', 'archive', 'forget_media', 'enhance_prompt', 'merge_film', 'settle_renders', 'results', 'read_transcript', 'save_transcript', 'save_scene', 'write_screenplay', 'set_script'];
+const HARNESS_ONLY = ['ensure_project', 'read_skill', 'add_media', 'archive', 'forget_media', 'enhance_prompt', 'merge_film', 'settle_renders', 'results', 'read_transcript', 'save_transcript', 'save_scene', 'write_screenplay', 'set_script', 'scene_views'];
 
 // The agent's skill file: its method is the system prompt, its steps are what the harness says to the agent.
 const { method, say } = agentSkill(fs.readFileSync(path.join('skills', 'agent', 'film-agent', 'SKILL.md'), 'utf8'));

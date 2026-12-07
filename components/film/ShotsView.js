@@ -12,7 +12,7 @@ const newest = (rows) => rows.reduce((a, b) => (!a || (b.at || 0) >= (a.at || 0)
 // What a shot's row shows and opens: { board, picture, plan }.
 export const madeFor = (code, results) => {
   const made = results.filter((r) => (r.shot || '') === code && MADE(r));
-  const board = newest(made.filter((r) => r.type === 'image' && r.panels > 0));
+  const board = newest(made.filter((r) => r.type === 'image' && (r.tags || []).includes('storyboard')));
   if (board) return { board, picture: board.url, plan: null };
   const videos = made.filter((r) => r.type === 'video');
   const take = videos.find((r) => r.status === 'picked') || newest(videos);

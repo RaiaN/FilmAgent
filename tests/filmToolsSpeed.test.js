@@ -155,21 +155,6 @@ describe('a previz draws while its prompt is written', () => {
   const FULL = 'Shot 1 (8 s): the red figure walks from left of frame to the blue car at right; the green tree and the white building stand behind. Silent grey blockout.';
   const say = (action) => ({ content: JSON.stringify({ action, audio: '', dropped: [], toCamera: [] }) });
   const drawn = (s) => s.seen.posts.filter((r) => r.startsWith('/api/film/scene-frames') || r === '/api/film/preserve');
-  test('the blockout and the plan picture are asked for before the prompt comes back', async () => {
-    const writing = gate();
-    const s = server({ reason: async () => { await writing.wait; return say(FULL); } });
-    const call = s.tools.call('previz_video', { project: PROJECT, scene: SCENE });
-    await tick(); await tick(); await tick();
-    expect(s.client.reason).toHaveBeenCalledTimes(1);
-    expect(drawn(s).sort()).toEqual(['/api/film/scene-frames:blockout', '/api/film/scene-frames:plan']);
-    expect(s.seen.saves).toHaveLength(0);
-    writing.open();
-    expect(await call).toMatchObject({ name: 'T1', status: 'running', scene: 'P1', blockout: true });
-    // the plan and its take in one save, then the render's task
-    expect(s.seen.saves.map((f) => allVersions(f).map((x) => x.v.name).sort())).toEqual([['P1', 'T1'], ['P1', 'T1']]);
-    expect(s.version('T1')).toMatchObject({ parent: s.version('P1').id, taskId: 'task-1', blockout: 'blockout.mp4' });
-    expect(s.seen.posts.filter((r) => r === '/api/film/preserve')).toHaveLength(1);
-  });
   test('a saved plan\'s blockout is in the Asset Library before the prompt comes back', async () => {
     const writing = gate();
     const s = server({ reason: async () => { await writing.wait; return say(FULL); } });
@@ -186,7 +171,9 @@ describe('a previz draws while its prompt is written', () => {
   });
   test('a dry run draws nothing and adds nothing to the Asset Library', async () => {
     const s = server({ reason: async () => say(FULL) });
-    const out = await s.tools.call('previz_video', { project: PROJECT, scene: SCENE, dry_run: true });
+    await s.tools.call('save_scene', { project: PROJECT, scene: SCENE });
+    s.seen.posts.length = 0; s.seen.saves.length = 0;
+    const out = await s.tools.call('previz_video', { project: PROJECT, plan: 'P1', dry_run: true });
     expect(out.prompt).toContain('Shot 1 (8 s)');
     expect(drawn(s)).toEqual([]);
     expect(s.seen.saves).toHaveLength(0);
@@ -194,8 +181,10 @@ describe('a previz draws while its prompt is written', () => {
   test('a prompt that fails renders nothing and saves nothing, whatever was being drawn', async () => {
     const unhandled = jest.fn();
     process.on('unhandledRejection', unhandled);
-    const s = server({ reason: async () => say('Shot 1 (8 s): the red figure walks.'), frames: async () => { throw new Error('the drawing failed'); } });
-    await expect(s.tools.call('previz_video', { project: PROJECT, scene: SCENE })).rejects.toThrow(/The previz prompt left out/);
+    const s = server({ reason: async () => say('Shot 1 (8 s): the red figure walks.'), frames: async (body) => { if (body.plan) return { url: 'plan.png', width: 1600, height: 1000 }; throw new Error('the drawing failed'); } });
+    await s.tools.call('save_scene', { project: PROJECT, scene: SCENE });
+    s.seen.posts.length = 0; s.seen.saves.length = 0;
+    await expect(s.tools.call('previz_video', { project: PROJECT, plan: 'P1' })).rejects.toThrow(/The previz prompt left out/);
     await tick();
     process.off('unhandledRejection', unhandled);
     expect(unhandled).not.toHaveBeenCalled();

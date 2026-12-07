@@ -178,7 +178,7 @@ export function* blockoutSvgs(scene, seconds, fps = 24) {
 // THE PLAN PICTURE: the layout from above, as on the FilmJam board, framed to fit everything: set
 // pieces, people with the way they face, their moves, cameras with their view and cut order. It is the
 // plan's own picture for people to read; it is never sent to a model.
-const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+export const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export const planSvg = (scene) => {
   const W = 1600; const H = 1000; const CONE = 14;
   const els = scene.elements;

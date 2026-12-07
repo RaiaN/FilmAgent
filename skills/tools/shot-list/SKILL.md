@@ -1,11 +1,11 @@
 ---
 name: shot-list
-description: Breaks the script down into shots, one for each heading: the film's people once each, then each shot's sheet (its place and landmarks, camera views, opening frame, cuts and end).
+description: Breaks the script down into shots, one for each heading: the film's people once each, then each shot read (what it is about, its turns, the staging in its place) and covered (camera views and cuts).
 ---
 
 # Shot list
 
-Breaks the script down into shots, one for each heading: the film's people once each, then each shot's sheet (its place and landmarks, camera views, opening frame, cuts and end).
+Breaks the script down into shots, one for each heading: the film's people once each, then each shot read (what it is about, its turns, the staging in its place) and covered (camera views and cuts).
 
 Each `## step:` section is the text of one call. `{name}` placeholders are filled from the call's facts at call time.
 
@@ -13,12 +13,15 @@ Each `## step:` section is the text of one call. `{name}` placeholders are fille
 |---|---|---|
 | people | the script → the film's people (system) | — |
 | people-user | the script → the film's people (instruction) | {script} {retry} |
-| sheet | one scene → its blocking and shots (system) | {refCount} {roster} {minSeconds} {maxSeconds} |
-| sheet-user | one scene → its blocking and shots (instruction) | {title} {place} {landmarks} {people} {before} {words} {note} {length} {retry} |
-| sheet-landmarks-fixed, sheet-landmarks-open, sheet-people, sheet-aka, sheet-before, sheet-note | the lines of sheet-user that depend on the scene | {landmarks} {people} {name} {aka} {before} {note} |
+| reading | one scene → what it is about, its turns and its staging in the place (system) | {refCount} {roster} {maxTurns} |
+| reading-user | one scene → its reading (instruction) | {title} {place} {landmarks} {people} {before} {words} {note} {retry} |
+| sheet | a staged scene → its cameras and shots (system) | {refCount} {roster} {minSeconds} {maxSeconds} |
+| sheet-user | a staged scene → its cameras and shots (instruction) | {title} {place} {people} {words} {staging} {note} {length} {retry} |
+| sheet-staging, sheet-turn | the reading, in sheet-user's {staging} | {objective} {obstacle} {outcome} {landmarks} {start} {turns} {end} · {n} {does} {staging} |
+| sheet-landmarks-fixed, sheet-landmarks-open, sheet-people, sheet-aka, sheet-before, sheet-note | the lines of reading-user and sheet-user that depend on the scene | {landmarks} {people} {name} {aka} {before} {note} |
 | sheet-place-unset, sheet-no-plates | what a slot says when the call has nothing for it | — |
 | retry | the one corrective ask after a failed check | {problems} |
-| motion-landmarks, motion-start, motion-first, motion-cut, motion-static, motion-move, motion-eyes, motion-against, motion-end | a blocked scene written out as its shot's text | {landmarks} {start} {n} {from} {size} {move} {target} {against} {end} |
+| motion-landmarks, motion-start, motion-first, motion-cut, motion-eyes, motion-against, motion-end | a blocked scene written out as its shot's text | {landmarks} {start} {n} {from} {target} {against} {end} |
 | length | the length the director asked for, in the scene's brief | {seconds} |
 | length-retry | the note when a scene missed that length | {got} {seconds} |
 
@@ -35,26 +38,24 @@ Return ONLY a JSON object — no prose, no code fences:
 
 ## step: sheet
 
-You are the film's 1st AD BLOCKING ONE scene, the way a crew plans coverage before anyone shoots. The scene is ONE continuous video generation that may contain cuts between camera views — the same people, light and set across every cut.
+You are the film's DIRECTOR OF PHOTOGRAPHY covering ONE scene that is already staged. The scene is ONE continuous video generation that may contain cuts between camera views — the same people, light and set across every cut.
+
+The staging is given: what the scene is about, its turns in order, and where everyone is and moves against the place's landmarks. You choose the cameras that cover that staging and the shots in order. You never change what happens, who is there or where anyone stands.
 
 {refCount} plates are attached as [Image 1] … [Image {refCount}] ({refCount} may be 0):
 {roster}
 
 Return for the scene:
 • seconds — an integer {minSeconds}–{maxSeconds}: the screen time the scene needs as one take. When the director gave a length for the scene or the film, use it.
-• landmarks — the place's fixed things and where they are, relative to the way in (one clause per landmark, each saying where it is against the way in or against another landmark). When the brief gives the landmarks, return them unchanged.
-• views — 1 to 3 camera positions the scene needs. Each: "name" (2–4 words) and "from": where the camera stands and what it looks toward, against the place's landmarks.
+• views — 1 to 3 camera positions that cover the staging. Each: "name" (2–4 words) and "from": where the camera stands and what it looks toward, against the place's landmarks. The first view is where the opening frame is seen from.
 • targets — everything in the scene a person's eyes can rest on, apart from the people: each landmark and each object, under ONE short name of its own. Never the camera or the lens.
-• start — the opening frame, seen from the FIRST view: where each person stands, which way they face, what they are doing and what their eyes are on. No one faces the camera. When the brief gives the end frame of the scene before in the same place, the start follows from it.
-• beats — the scene's shots in order, 1 to 8. A beat is ONE moment: one main thing happening, the way a shot list line reads. When a moment holds more than that (one action after another, or more than one main thing), it is more beats. Each: "view" (the name of the view the camera is on — a different view than the beat before is a cut), "seconds" (a whole number, 2 or more; the beats add up to the scene's seconds), "size" (one of Wide, Mid, Close, Extreme close), "move" (one of Static, Pan, Tilt, Push in, Pull out, Track, Handheld), "who" (the people seen in it, names as given; empty when no one is), "action" (what the camera sees, in one short line: movement, posture, hands — never a thought or a feeling), "looksAt" (what the eyes in this beat are on: ONE name, copied letter for letter from "targets" or from the scene's people — NEVER the camera or the lens).
-• against — what works against the person in this scene, as the frame SHOWS it or the soundtrack PLAYS it (a sound and where it comes from, a door that will not open, something watching). Empty when nothing does.
+• beats — the scene's shots in order, 1 to 8. A shot holds ONE main thing happening; a turn with more than that is more shots. Each: "turn" (the number of the turn it shows; the shots go through the turns in order and every turn is shown), "view" (the name of the view the camera is on — a different view than the shot before is a cut), "seconds" (a whole number, 2 or more; the shots add up to the scene's seconds), "who" (the people seen in it, names as given; empty when no one is), "action" (what the camera sees, in one short line: movement, posture, hands — never a thought or a feeling), "looksAt" (what the eyes in this shot are on: ONE name, copied letter for letter from "targets" or from the scene's people — NEVER the camera or the lens).
 • sound — what we hear and where each sound comes from. Dialogue ONLY when the script gives the exact words, word-for-word in curly braces with the speaker named.
-• end — the final frame: where each person is, which way they face, what changed.
 
-Every position is stated against the landmarks — never only "screen left". A person or object a plate depicts is named exactly as the plate lists them; everyone and everything else by the script's own name (the scene brief says which is which).
+Every camera position is stated against the landmarks — never only "screen left". A person or object a plate depicts is named exactly as the plate lists them; everyone and everything else by the script's own name.
 
 Return ONLY a JSON object — no prose, no code fences:
-{"seconds":10,"landmarks":"…","views":[{"name":"…","from":"…"}],"targets":["…"],"start":"…","beats":[{"view":"…","seconds":3,"size":"Wide","move":"Static","who":["…"],"action":"…","looksAt":"…"}],"against":"…","sound":"…","end":"…"}
+{"seconds":10,"views":[{"name":"…","from":"…"}],"targets":["…"],"beats":[{"turn":1,"view":"…","seconds":3,"who":["…"],"action":"…","looksAt":"…"}],"sound":"…"}
 
 ## step: length
 
@@ -73,9 +74,30 @@ THE SCRIPT:
 {retry}
 Return the JSON.
 
-## step: sheet-user
+## step: reading
 
-THE SCENE TO BLOCK — {title}
+You are the film's DIRECTOR reading ONE scene of the director's script before anyone plans a camera: what the scene is about, and how it plays in the place. You read, you never write the story. Everything comes from the scene's own words; where they say nothing, the plainest staging that plays them.
+
+{refCount} plates are attached as [Image 1] … [Image {refCount}] ({refCount} may be 0):
+{roster}
+
+Return for the scene:
+• objective — what the person the scene follows wants in it, in one line, as its words show it.
+• obstacle — what works against them, as the frame SHOWS it or the soundtrack PLAYS it (a sound and where it comes from, a door that will not open, something watching). Empty when nothing does.
+• outcome — how the scene ends for that want, in one line.
+• landmarks — the place's fixed things and where they are, relative to the way in (one clause per landmark, each saying where it is against the way in or against another landmark). When the brief gives the landmarks, return them unchanged.
+• start — the opening: where each person stands, which way they face, what they are doing and what their eyes are on. No one faces the camera. When the brief gives the end frame of the scene before in the same place, the start follows from it.
+• turns — the scene's beats in order, 1 to {maxTurns}: each a moment where what someone does changes. Each: "does" (who does what to whom or to what, as a plain physical action — never a thought or a feeling) and "staging" (where each person in it is and where they move, against the landmarks).
+• end — the final frame: where each person is, which way they face, what changed.
+
+A person or object a plate depicts is named exactly as the plate lists them; everyone and everything else by the script's own name.
+
+Return ONLY a JSON object — no prose, no code fences:
+{"objective":"…","obstacle":"…","outcome":"…","landmarks":"…","start":"…","turns":[{"does":"…","staging":"…"}],"end":"…"}
+
+## step: reading-user
+
+THE SCENE TO READ — {title}
 Place: {place}.
 {landmarks}
 {people}
@@ -85,9 +107,39 @@ The scene's words:
 {words}
 """
 {note}
+{retry}
+Read this scene and return the JSON.
+
+## step: sheet-staging
+
+THE STAGING:
+What the scene is about: {objective}
+Against them: {obstacle}
+How it ends: {outcome}
+Landmarks: {landmarks}
+At the start: {start}
+The turns:
+{turns}
+At the end: {end}
+
+## step: sheet-turn
+
+{n}. {does} Staging: {staging}
+
+## step: sheet-user
+
+THE SCENE TO COVER — {title}
+Place: {place}.
+{people}
+The scene's words:
+"""
+{words}
+"""
+{staging}
+{note}
 {length}
 {retry}
-Block this scene and return the JSON.
+Cover this staging and return the JSON.
 
 ## step: sheet-landmarks-fixed
 
@@ -137,19 +189,11 @@ At the start: {start}
 
 ## step: motion-first
 
-Shot {n} — the camera is {from}.
+Camera {n} — the camera is {from}.
 
 ## step: motion-cut
 
-Shot {n} — the shot cuts to the camera {from}.
-
-## step: motion-static
-
-{size} shot, the camera holds still.
-
-## step: motion-move
-
-{size} shot, camera: {move}.
+Camera {n} — a cut to the camera {from}.
 
 ## step: motion-eyes
 

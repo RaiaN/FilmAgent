@@ -43,7 +43,7 @@ export const filmStateLines = (film = {}, caps = STATE_CAPS) => {
   capped(elements.map((el) => `- ${short(el.name)} | ${el.kind} | plate ${el.plate || 'none'}`), caps.elements).forEach((l) => lines.push(l));
   lines.push(`shots: ${shots.length}`);
   const takeOf = (sh) => (sh.take ? `${sh.take} ${sh.picked ? 'picked' : 'newest'}` : 'none');
-  const lineOf = (sh) => `- ${[sh.shot, ...(sh.planned ? [short(sh.title), `${sh.seconds} s`, `sheet ${sh.sheet ? 'yes' : 'no'}`] : []), `take ${takeOf(sh)}`].join(' | ')}`;
+  const lineOf = (sh) => `- ${[sh.shot, ...(sh.planned ? [short(sh.title), `${sh.seconds} s`, `sheet ${sh.sheet ? 'yes' : 'no'}`] : []), ...(sh.layout ? [`layout ${sh.layout}`] : []), `take ${takeOf(sh)}`].join(' | ')}`;
   const listed = shots.length > caps.shots ? [...shots.filter((sh) => !sh.picked), ...shots.filter((sh) => sh.picked)] : shots;
   capped(listed.map(lineOf), caps.shots).forEach((l) => lines.push(l));
   capped(shots.filter((sh) => sh.gone_from_cast_and_world).map((sh) => `gone_from_cast_and_world, shot ${sh.shot}: ${short(sh.gone_from_cast_and_world)}`), caps.gone).forEach((l) => lines.push(l));

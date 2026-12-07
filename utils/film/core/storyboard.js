@@ -1,7 +1,7 @@
-// Storyboard core. KEY MOMENTS (storyboardMoments → storyboardAuthor) is the one
-// storyboard brain: script → key moments (body · motion · audio per moment);
-// storyboardKeyframe renders each shot's still. Also home to the pre-production draft
-// (castFromIdea).
+// Storyboard core. Canvas's KEY MOMENTS (storyboardMoments → storyboardAuthor: script → key
+// moments, body · motion · audio per moment) and storyboardKeyframe (each shot's still); the
+// shot list's reading and cover (blockScene); FilmAgent's board frames (boardFrame, boardLabels);
+// and the pre-production draft (castFromIdea).
 //
 // Pure core — canvas/SDK inject ctx { client, config }.
 
@@ -55,8 +55,6 @@ const momentSeconds = (videoModel) => [MIN_TAKE_SECONDS, maxShotSeconds(videoMod
 // A scene is one take on the film's video model too.
 export const sheetSeconds = () => momentSeconds(defaultVideoModelKey());
 // A shot's size and camera move, as a shot list writes them.
-export const SHOT_SIZES = ['Wide', 'Mid', 'Close', 'Extreme close'];
-export const SHOT_MOVES = ['Static', 'Pan', 'Tilt', 'Push in', 'Pull out', 'Track', 'Handheld'];
 const MAX_BEATS = 8;
 // A scene off the asked length by more than this share of it gets one corrective ask.
 export const LENGTH_SLACK = 0.2;
@@ -81,16 +79,16 @@ const momentProblems = (moments, script, refCount, seconds) => {
 // `labels` name the attached plates ([Image N] → who or what); `places` are the film's places
 // by their exact names — a moment set in one of them uses that name.
 const worldNote = async (labels, places) => [
-  labels.length ? `${await stepWords('storyboard', 'plates', {}, { plates: labels.map((l, i) => `[Image ${i + 1}] ${l}`).join('\n') })}\n` : '',
-  places.length ? `${await stepWords('storyboard', 'places', {}, { places: places.map((x) => `- ${x}`).join('\n') })}\n` : '',
+  labels.length ? `${await stepWords('canvas-storyboard', 'plates', {}, { plates: labels.map((l, i) => `[Image ${i + 1}] ${l}`).join('\n') })}\n` : '',
+  places.length ? `${await stepWords('canvas-storyboard', 'places', {}, { places: places.map((x) => `- ${x}`).join('\n') })}\n` : '',
 ].join('');
 // The instruction of a moments call: the script, the look, the film's plates and places, the
 // director's note and the corrective ask, each in its own words.
-const momentsAsk = async ({ script, style, world, note, retry }) => stepWords('storyboard', 'moments-user', {}, {
+const momentsAsk = async ({ script, style, world, note, retry }) => stepWords('canvas-storyboard', 'moments-user', {}, {
   script,
-  style: String(style || '').trim() || await promptStep('storyboard', 'style-unset'),
+  style: String(style || '').trim() || await promptStep('canvas-storyboard', 'style-unset'),
   world,
-  note: String(note || '').trim() ? `\n${await stepWords('storyboard', 'moments-note', {}, { note })}\n` : '',
+  note: String(note || '').trim() ? `\n${await stepWords('canvas-storyboard', 'moments-note', {}, { note })}\n` : '',
   retry,
 });
 const retryAsk = async (tool, problems) => `\n${await stepWords(tool, 'retry', {}, { problems: bullets(problems) })}\n`;
@@ -135,7 +133,7 @@ export const storyboardMoments = async ({ script = '', style = '', references = 
   let moments = await ask('');
   let problems = problemsOf(moments);
   if (problems.length) {
-    moments = await ask(await retryAsk('storyboard', problems));
+    moments = await ask(await retryAsk('canvas-storyboard', problems));
     problems = problemsOf(moments);
   }
   if (problems.length) throw new Error(`Key moments failed the checks: ${problems.join(' · ')}`);
@@ -203,15 +201,15 @@ export const withDialogueGate = async (source, field, run, people = []) => {
   return { ...out, missingDialogue: missing };
 };
 
-// ---- BLOCK ONE SCENE (Studio): the 1st AD's scene sheet --------------------------------
-// One planner call per scene: the scene's own words (never the whole script), its place's
-// landmarks when an earlier scene there already fixed them, the end frame of the scene before
-// when it is in the same place, and the plates of who is in it. The scene is ONE take that may
-// cut between its views. Code checks what the call promises — a length a take can run,
-// landmarks, 1–3 views, 1–8 beats whose seconds add up to the scene's, each on a listed view
-// with a size, a move and only the scene's people, eyes on one of the sheet's own targets or
-// people by its exact name, a start and an end — with ONE corrective re-ask naming the
-// failures, then an error naming the scene.
+// ---- BLOCK ONE SCENE: the scene read, then covered -------------------------------------
+// Two planner calls per scene, from the scene's own words (never the whole script), its place's
+// landmarks when an earlier scene there already fixed them, the end frame of the scene before when
+// it is in the same place, and the plates of who is in it. The scene is ONE take that may cut
+// between its views. Code checks what each call promises — the reading: an objective, an outcome,
+// landmarks, a start, 1–5 turns each with its staging, an end; the cover: a length a take can run,
+// 1–3 views, 1–8 beats whose seconds add up to the scene's, each on a listed view with a size, a
+// move and only the scene's people, eyes on one of the sheet's own targets or people by its exact
+// name, every turn shown in order — with ONE corrective re-ask each, then an error naming the scene.
 const str = (x) => String(x == null ? '' : x).replace(/\s+/g, ' ').trim();
 const sameName = (a, b) => str(a).toLowerCase() === str(b).toLowerCase();
 const sheetProblems = (sh, people = []) => {
@@ -231,8 +229,6 @@ const sheetProblems = (sh, people = []) => {
   const eyesOn = [...new Set([...sh.targets, ...names, ...sh.beats.flatMap((b) => b.who)])];
   sh.beats.forEach((b, k) => {
     if (!(Number.isInteger(b.seconds) && b.seconds >= 2)) out.push(`beat ${k + 1}: seconds must be a whole number, 2 or more`);
-    if (!SHOT_SIZES.includes(b.size)) out.push(`beat ${k + 1}: size must be one of ${SHOT_SIZES.join(', ')}`);
-    if (!SHOT_MOVES.includes(b.move)) out.push(`beat ${k + 1}: move must be one of ${SHOT_MOVES.join(', ')}`);
     if (names.length) b.who.filter((w) => !names.includes(w)).forEach((w) => out.push(`beat ${k + 1}: "${w}" is not one of the scene's people (${names.join(', ')})`));
     if (!sh.views.some((vw) => vw.name === b.view)) out.push(`beat ${k + 1}: its view "${b.view}" is not one of the scene's views`);
     if (!b.action) out.push(`beat ${k + 1}: no action`);
@@ -242,8 +238,32 @@ const sheetProblems = (sh, people = []) => {
   return out;
 };
 
-// `seconds` is the length the director asked for: a sheet off it by more than LENGTH_SLACK shares the
-// one corrective ask, and one still off comes back as it is, for the caller to say so.
+// A scene is read first, then covered, the way a director works: the reading says what the scene is
+// about, its turns in order, and the staging in the place (landmarks, the opening, where everyone is
+// and moves, the end); the cover chooses the cameras for that staging and the shots in order, each
+// showing one of the turns. Each call has its checks and ONE corrective re-ask.
+const MAX_TURNS = 5;
+const readingProblems = (r) => {
+  const out = [];
+  if (!r.objective) out.push('no objective: what the person the scene follows wants in it');
+  if (!r.outcome) out.push('no outcome: how the scene ends for that want');
+  if (!r.landmarks) out.push('no landmarks for the place');
+  if (!r.start) out.push('no start frame described');
+  if (!r.end) out.push('no end frame described');
+  if (!r.turns.length || r.turns.length > MAX_TURNS) out.push(`needs 1–${MAX_TURNS} turns`);
+  r.turns.forEach((x, k) => { if (!x.does || !x.staging) out.push(`turn ${k + 1}: needs what someone does and the staging`); });
+  return out;
+};
+// Every turn is shown, in order, by the shots.
+const coverProblems = (sh, turns) => {
+  const out = [];
+  sh.beats.forEach((b, k) => { if (!(Number.isInteger(b.turn) && b.turn >= 1 && b.turn <= turns)) out.push(`beat ${k + 1}: turn must be one of 1–${turns}`); });
+  if (sh.beats.some((b, k) => k > 0 && b.turn < sh.beats[k - 1].turn)) out.push('the shots must go through the turns in order');
+  const shown = new Set(sh.beats.map((b) => b.turn));
+  const missed = Array.from({ length: turns }, (x, i) => i + 1).filter((n) => !shown.has(n));
+  if (missed.length) out.push(`no shot shows turn ${missed.join(', ')}`);
+  return out;
+};
 export const blockScene = async ({ scene, landmarks = '', before = '', people = [], references = [], labels = [], note = '', seconds = null, effort = null, config } = {}, ctx) => {
   const words = String(scene?.text || '').trim();
   if (!words) throw new Error('This scene has no words to block — it needs its script.');
@@ -254,51 +274,85 @@ export const blockScene = async ({ scene, landmarks = '', before = '', people = 
   fitText(words, 12000, 'The scene');
   fitText(String(note || ''), 1500, "The director's note");
   const step = (name, vars = {}, own = {}) => stepWords('shot-list', name, vars, own);
-  const system = await step('sheet', { refCount: String(refs.length), minSeconds: String(sheetSeconds()[0]), maxSeconds: String(sheetSeconds()[1]) }, { roster: labels.map((l, i) => `[Image ${i + 1}] ${l}`).join('\n') || await step('sheet-no-plates') });
+  const roster = labels.map((l, i) => `[Image ${i + 1}] ${l}`).join('\n') || await step('sheet-no-plates');
   const nameLine = async (x) => (x.aka?.length ? step('sheet-aka', {}, { name: x.name, aka: x.aka.join(', ') }) : x.name);
-  const brief = {
+  const common = {
     title,
     place: scene.place || await step('sheet-place-unset'),
-    landmarks: landmarks ? await step('sheet-landmarks-fixed', {}, { landmarks }) : await step('sheet-landmarks-open'),
     people: people.length ? await step('sheet-people', {}, { people: (await Promise.all(people.map(nameLine))).join('; ') }) : '',
-    before: before ? await step('sheet-before', {}, { before }) : '',
     words,
     note: String(note || '').trim() ? await step('sheet-note', {}, { note: String(note).trim() }) : '',
-    length: seconds ? await step('length', { seconds: String(seconds) }) : '',
   };
-  // A line of the brief with nothing to say is left out; the words that go into the lines are untouched.
-  const slots = marksOf({ ...brief, retry: '' }, true);
-  const frame = await promptStep('shot-list', 'sheet-user', slots);
-  const briefWith = (retry) => {
-    const own = { ...brief, retry };
-    return putIn(frame.split('\n').filter((line) => !Object.keys(own).some((k) => line.trim() === slots[k] && !String(own[k]).trim())).join('\n'), own);
+  // A brief is its step's lines; a line with nothing to say is left out, the words in the lines untouched.
+  const briefOf = async (name, brief) => {
+    const slots = marksOf({ ...brief, retry: '' }, true);
+    const frame = await promptStep('shot-list', name, slots);
+    return (retry) => {
+      const own = { ...brief, retry };
+      return putIn(frame.split('\n').filter((line) => !Object.keys(own).some((k) => line.trim() === slots[k] && !String(own[k]).trim())).join('\n'), own);
+    };
   };
-  // A person named in other letter case is that person, under the film's own spelling.
-  const spelled = (w) => (people.find((x) => sameName(x.name, w)) || {}).name || w;
-  const ask = async (retry) => {
-    const { content } = await ctx.client.reason({ prompt: briefWith(retry), systemPrompt: system, images: refs, modelId: getModel('reasoner', config), reasoningEffort: effort || getRuntime(config).reasoningEffort });
-    const raw = parseJson(content) || {};
+  const call = async (system, prompt) => parseJson((await ctx.client.reason({ prompt, systemPrompt: system, images: refs, modelId: getModel('reasoner', config), reasoningEffort: effort || getRuntime(config).reasoningEffort })).content) || {};
+  const retryLine = async (bad) => (bad.length ? step('retry', {}, { problems: bullets(bad) }) : '');
+
+  // 1. THE READING: what the scene is about, its turns, and the staging in the place.
+  const readSystem = await step('reading', { refCount: String(refs.length), maxTurns: String(MAX_TURNS) }, { roster });
+  const readBrief = await briefOf('reading-user', {
+    ...common,
+    landmarks: landmarks ? await step('sheet-landmarks-fixed', {}, { landmarks }) : await step('sheet-landmarks-open'),
+    before: before ? await step('sheet-before', {}, { before }) : '',
+  });
+  const read = async (retry) => {
+    const raw = await call(readSystem, readBrief(retry));
     return {
-      seconds: Math.round(Number(raw.seconds)),
+      objective: str(raw.objective),
+      obstacle: str(raw.obstacle),
+      outcome: str(raw.outcome),
       landmarks: landmarks || str(raw.landmarks),
-      views: (Array.isArray(raw.views) ? raw.views : []).map((vw) => ({ name: str(vw?.name), from: str(vw?.from) })),
-      targets: (Array.isArray(raw.targets) ? raw.targets : []).map(str).filter(Boolean),
       start: str(raw.start),
-      beats: (Array.isArray(raw.beats) ? raw.beats : []).map((b) => ({ view: str(b?.view), seconds: Number(b?.seconds), size: str(b?.size), move: str(b?.move), who: (Array.isArray(b?.who) ? b.who : []).map(str).filter(Boolean).map(spelled), action: str(b?.action), looksAt: typeof b?.looksAt === 'string' ? str(b.looksAt) : '' })),
-      against: str(raw.against),
-      sound: str(raw.sound),
+      turns: (Array.isArray(raw.turns) ? raw.turns : []).map((x) => ({ does: str(x?.does), staging: str(x?.staging) })),
       end: str(raw.end),
     };
   };
-  let out = await ask('');
-  let bad = sheetProblems(out, people);
+  let reading = await read('');
+  let bad = readingProblems(reading);
+  if (bad.length) { reading = await read(await retryLine(bad)); bad = readingProblems(reading); }
+  if (bad.length) throw new Error(`${title} failed the checks: ${bad.join(' · ')}`);
+
+  // 2. THE COVER: the cameras for that staging, and the shots in order.
+  // A person named in other letter case is that person, under the film's own spelling.
+  const spelled = (w) => (people.find((x) => sameName(x.name, w)) || {}).name || w;
+  const coverSystem = await step('sheet', { refCount: String(refs.length), minSeconds: String(sheetSeconds()[0]), maxSeconds: String(sheetSeconds()[1]) }, { roster });
+  const turnLines = (await Promise.all(reading.turns.map((x, i) => step('sheet-turn', { n: String(i + 1) }, { does: x.does, staging: x.staging })))).join('\n');
+  const coverBrief = await briefOf('sheet-user', {
+    ...common,
+    staging: await step('sheet-staging', {}, { objective: reading.objective, obstacle: reading.obstacle, outcome: reading.outcome, landmarks: reading.landmarks, start: reading.start, turns: turnLines, end: reading.end }),
+    length: seconds ? await step('length', { seconds: String(seconds) }) : '',
+  });
+  const cover = async (retry) => {
+    const raw = await call(coverSystem, coverBrief(retry));
+    return {
+      seconds: Math.round(Number(raw.seconds)),
+      landmarks: reading.landmarks,
+      views: (Array.isArray(raw.views) ? raw.views : []).map((vw) => ({ name: str(vw?.name), from: str(vw?.from) })),
+      targets: (Array.isArray(raw.targets) ? raw.targets : []).map(str).filter(Boolean),
+      start: reading.start,
+      beats: (Array.isArray(raw.beats) ? raw.beats : []).map((b) => ({ turn: Number(b?.turn), view: str(b?.view), seconds: Number(b?.seconds), who: (Array.isArray(b?.who) ? b.who : []).map(str).filter(Boolean).map(spelled), action: str(b?.action), looksAt: typeof b?.looksAt === 'string' ? str(b.looksAt) : '' })),
+      against: reading.obstacle,
+      sound: str(raw.sound),
+      end: reading.end,
+    };
+  };
+  const problemsOf = (sh) => [...sheetProblems(sh, people), ...coverProblems(sh, reading.turns.length)];
+  let out = await cover('');
+  bad = problemsOf(out);
   if (bad.length || lengthOff(out.seconds, seconds)) {
     const length = lengthOff(out.seconds, seconds) ? await step('length-retry', { got: String(out.seconds), seconds: String(seconds) }) : '';
-    out = await ask([bad.length ? await step('retry', {}, { problems: bullets(bad) }) : '', length].filter(Boolean).join('\n'));
-    bad = sheetProblems(out, people);
+    out = await cover([await retryLine(bad), length].filter(Boolean).join('\n'));
+    bad = problemsOf(out);
   }
   if (bad.length) throw new Error(`${title} failed the checks: ${bad.join(' · ')}`);
-  return { place: scene.place, ...out, motion: sceneMotion(out) };
+  return { place: scene.place, ...out, story: { objective: reading.objective, outcome: reading.outcome, turns: reading.turns }, motion: sceneMotion(out) };
 };
 
 // A scene sheet as the shot's text: where the camera is for each beat (a new view is a
@@ -316,8 +370,7 @@ export const sceneMotion = (sc) => {
     const cut = i === 0 || b.view !== sc.beats[i - 1].view;
     if (cut) shot += 1;
     const where = cut ? step(i === 0 ? 'motion-first' : 'motion-cut', { n: String(shot) }, { from: fromOf(b.view) }) : '';
-    const framing = b.size && b.move ? step(b.move === 'Static' ? 'motion-static' : 'motion-move', { size: b.size, move: b.move.toLowerCase() }) : '';
-    lines.push([where, framing, b.action, step('motion-eyes', {}, { target: b.looksAt })].filter(Boolean).join(' '));
+    lines.push([where, b.action, step('motion-eyes', {}, { target: b.looksAt })].filter(Boolean).join(' '));
   });
   if (sc.against) lines.push(step('motion-against', {}, { against: sc.against }));
   lines.push(step('motion-end', {}, { end: sc.end }));
@@ -469,246 +522,39 @@ export const localToPoolTags = (text, figures) => {
   return t.replace(/@@P(\d+)@@/g, '[Image $1]');
 };
 
-// THE PANELS, in one call: the key moments picked and every panel written together, so the model's
-// spec rides once and each panel is written knowing the whole board. The film's place plates join
-// the pool from the start, so a moment set in a place is written with its setting. Every promise
-// is checked in code — the count asked for, a title, each quote verbatim, a length the film's video
-// model can shoot, a place, references in range, every spoken line of the quote in the motion —
-// with ONE corrective ask naming what failed; whatever still fails is an error. `plateOf(place)`
-// gives the film's plate for a place, or nothing. `people` is the film's people ({ name, aka }),
-// when the caller has them.
-export const storyboardPanels = async ({ script = '', style = '', references = [], labels = [], places = [], plateOf = () => null, note = '', count = 0, people = [], config } = {}, ctx) => {
-  const text = String(script || '').trim();
-  if (!text) throw new Error('Write the script first.');
-  if (labels.length && labels.length !== references.length) throw new Error(`${references.length} plates but ${labels.length} names for them.`);
-  const pool = [...references];
-  const names = [...labels];
-  const settingOf = new Map();
-  for (const place of places) { // eslint-disable-line no-restricted-syntax
-    const plate = plateOf(place);
-    if (!plate) continue; // eslint-disable-line no-continue
-    // eslint-disable-next-line no-await-in-loop
-    if (!pool.includes(plate)) { pool.push(plate); names.push(await stepWords('storyboard', 'board-place', {}, { place })); }
-    settingOf.set(place.toLowerCase(), pool.indexOf(plate) + 1);
-  }
-  const refs = fitList(pool, 10, 'plates for the storyboard');
-  fitText(text, 12000, 'The script');
-  fitText(String(note || ''), 1500, "The director's note");
-  const videoModel = defaultVideoModelKey();
-  const seconds = momentSeconds(videoModel);
-  const settings = (await Promise.all([...settingOf].map(([place, n]) => stepWords('storyboard', 'board-setting', { n: String(n) }, { place: places.find((x) => x.toLowerCase() === place) })))).join('; ');
-  const system = await stepWords('storyboard', 'board', { refCount: String(refs.length), minSeconds: String(seconds[0]), maxSeconds: String(seconds[1]) }, {
-    templates: await shotTemplateCatalog(),
-    settings: settings ? await stepWords('storyboard', 'board-settings', {}, { settings }) : '',
-    skill: await requireSkillLine(videoModel),
-  });
-  const userNote = [note, count ? await promptStep('storyboard', 'board-count', { count: String(count) }) : ''].filter(Boolean).join('\n');
-  const world = await worldNote(names, places);
-  const ask = async (retry) => {
-    const { content } = await ctx.client.reason({
-      prompt: await momentsAsk({ script: text, style, world, note: userNote, retry }),
-      systemPrompt: system,
-      images: refs,
-      modelId: getModel('reasoner', config),
-      reasoningEffort: getRuntime(config).reasoningEffort,
-    });
-    const raw = parseJson(content) || {};
-    return (Array.isArray(raw.moments) ? raw.moments : []).map((m) => {
-      const figs = Array.isArray(m?.figures) ? [...new Set(m.figures.map((x) => Number(x)))] : [];
-      const place = String(m?.place || '').replace(/\s+/g, ' ').trim();
-      const setting = settingOf.get(place.toLowerCase());
-      const figures = figs.filter((x) => x >= 1 && x <= refs.length);
-      return {
-        beat: String(m?.title || '').replace(/\s+/g, ' ').trim(),
-        job: String(m?.turn || '').replace(/\s+/g, ' ').trim(),
-        // An id outside the library stays EMPTY — no camera is ever substituted.
-        shotTemplate: SHOT_TEMPLATE_BY_ID[m?.shotTemplate] ? m.shotTemplate : '',
-        figures: setting && !figures.includes(setting) ? [...figures, setting] : figures,
-        badFigures: figs.filter((x) => !(x >= 1 && x <= refs.length)),
-        intExt: /^int/i.test(String(m?.intExt || '')) ? 'INT' : /^ext/i.test(String(m?.intExt || '')) ? 'EXT' : '',
-        place,
-        seconds: Math.round(Number(m?.seconds)),
-        // The quote keeps its line breaks — it IS the script's own text.
-        span: String(m?.quote || '').trim(),
-        body: String(m?.body || '').replace(/\s+/g, ' ').trim(),
-        motion: String(m?.motion || '').replace(/\s+/g, ' ').trim(),
-        audio: String(m?.audio || '').replace(/\s+/g, ' ').trim(),
-        expression: String(m?.expression || '').replace(/\s+/g, ' ').trim(),
-      };
-    });
-  };
-  const problemsOf = (moments) => {
-    if (!moments.length) return ['no moments came back'];
-    const out = momentProblems(moments, text, refs.length, seconds);
-    if (count && moments.length !== count) out.push(`${moments.length} moments came back, not the ${count} asked for`);
-    moments.forEach((m, i) => {
-      const tag = momentTag(m, i);
-      if (!m.body || !m.motion) out.push(`${tag}: body and motion are both needed`);
-      const lost = spanDialogueLines(m.span, people).filter((l) => !normText(m.motion).includes(normText(l)));
-      if (lost.length) out.push(`${tag}: its motion lacks these spoken lines of its quote: ${quotedList(lost)}`);
-    });
-    return out;
-  };
-  let moments = await ask('');
-  let problems = problemsOf(moments);
-  if (problems.length) {
-    moments = await ask(await retryAsk('storyboard', problems));
-    problems = problemsOf(moments);
-  }
-  if (count && moments.length && moments.length !== count) throw new Error(`The script gave ${moments.length} key moments, not the ${count} asked for.`);
-  if (problems.length) throw new Error(`The storyboard failed the checks: ${problems.join(' · ')}`);
-  return { panels: moments.map(({ badFigures, ...m }) => ({ ...m, missingDialogue: [] })), references: refs };
+// Each panel's name on a board: its camera's number, and a letter when one camera has more than one
+// panel (1, 2A, 2B, 3). `holds[i]` is true when panel i is on the camera of the panel before it.
+export const boardLabels = (holds) => {
+  const cameras = [];
+  holds.forEach((held, i) => { if (i > 0 && held) cameras[cameras.length - 1].push(i); else cameras.push([i]); });
+  const out = [];
+  cameras.forEach((c, k) => c.forEach((i, j) => { out[i] = c.length > 1 ? `${k + 1}${String.fromCharCode(65 + j)}` : String(k + 1); }));
+  return out;
 };
 
-// ONE SHOT'S BOARD. The shot's own words in the script become panels, from its first frame to its
-// last, so the director sees the shot before anything is filmed. `before` and `after` say what the
-// shot picks up from and hands on to: { panel } is a neighbour's panel as its board has it,
-// { words } its words in the script when it has no board, and none of them the film's first or
-// last shot. `before.figures` are the plates that panel shows, by their number here: a first frame
-// (the first panel and the panels that hold it) that shows none of them does not follow from it,
-// unless the script jumps. The answer's `follows` are the plates the first frame shares with it.
-const MIN_BOARD_PANELS = 2;
-// The most panels one sheet is drawn with.
-export const BOARD_PANELS_MAX = 12;
-// The screen a board's panels are frames of.
-export const BOARD_FRAME = '16:9';
-// A panel's action is lettered under it as its caption: a few plain words.
-export const BOARD_CAPTION_WORDS = 12;
-const wordsIn = (s) => String(s).trim().split(/\s+/).filter(Boolean).length;
-const CITES_A_PLATE = /\[\s*Image\s*\d+\s*\]/i;
-// How many plates one board's planner is shown.
-export const BOARD_PLATES = 10;
-const SAYS_SOMETHING = /[\p{L}\p{N}]/u;
-// What of a shot's words no panel quotes (`left`), and which panels quote words that are not there
-// after the panel before (`stray`, by number). Words are compared without their layout: case,
-// spacing and punctuation.
-export const boardCoverage = (words, quotes) => {
-  const src = normText(words);
-  const left = [];
-  const stray = [];
-  let at = 0;
-  quotes.forEach((q, i) => {
-    const n = normText(q);
-    const found = n ? src.indexOf(n, at) : -1;
-    if (found < 0) { stray.push(i + 1); return; }
-    const gap = src.slice(at, found).trim();
-    if (SAYS_SOMETHING.test(gap)) left.push(gap);
-    at = found + n.length;
-  });
-  const tail = src.slice(at).trim();
-  if (SAYS_SOMETHING.test(tail)) left.push(tail);
-  return { left, stray };
-};
-const neighbourNote = async (given, { panel, words, none }) => {
-  if (given?.panel) return stepWords('storyboard', panel, {}, { body: given.panel });
-  if (given?.words) return stepWords('storyboard', words, {}, { words: given.words });
-  return promptStep('storyboard', none);
-};
-export const shotBoard = async ({ words = '', script = '', heading = '', landmarks = '', before = null, after = null, references = [], labels = [], note = '', config } = {}, ctx) => {
-  const text = String(words || '').trim();
-  if (!text) throw new Error('The shot has no words in the script.');
-  if (labels.length !== references.length) throw new Error(`${references.length} plates but ${labels.length} names for them.`);
-  const refs = fitList(references, BOARD_PLATES, "plates for the shot's board");
-  fitText(text, 12000, "The shot's words");
-  const film = String(script || '').trim() ? `${await stepWords('storyboard', 'shot-board-film', {}, { script: fitText(String(script).trim(), 12000, 'The script') })}\n` : '';
-  fitText(String(note || ''), 1500, "The director's note");
-  const system = await stepWords('storyboard', 'shot-board', { refCount: String(refs.length), captionWords: String(BOARD_CAPTION_WORDS), maxPanels: String(BOARD_PANELS_MAX) });
-  const place = String(landmarks || '').trim() ? `${await stepWords('storyboard', 'shot-board-place', {}, { landmarks })}\n` : '';
-  const beforeNote = await neighbourNote(before, { panel: 'shot-board-before', words: 'shot-board-before-words', none: 'shot-board-first' });
-  const afterNote = await neighbourNote(after, { panel: 'shot-board-after-panel', words: 'shot-board-after', none: 'shot-board-last' });
-  const world = await worldNote(labels, []);
-  const noteLine = String(note || '').trim() ? `\n${await stepWords('storyboard', 'moments-note', {}, { note })}\n` : '';
-  const ask = async (retry) => {
-    const { content } = await ctx.client.reason({
-      prompt: await stepWords('storyboard', 'shot-board-user', {}, { heading, words: text, film, place, before: beforeNote, after: afterNote, world, note: noteLine, retry }),
-      systemPrompt: system,
-      images: refs,
-      modelId: getModel('reasoner', config),
-      reasoningEffort: getRuntime(config).reasoningEffort,
-    });
-    const raw = parseJson(content) || {};
-    return {
-      carries: String(raw.carries || '').replace(/\s+/g, ' ').trim(),
-      // The film's first shot follows nothing, so it cannot jump from it.
-      jump: !!(before?.panel || before?.words) && raw.jump === true,
-      panels: (Array.isArray(raw.panels) ? raw.panels : []).map((m, i) => {
-        const figs = Array.isArray(m?.figures) ? [...new Set(m.figures.map((x) => Number(x)))] : [];
-        return {
-          // The camera has not moved since the panel before: the same frame, the action further along.
-          holds: i > 0 && m?.holds === true,
-          // The quote keeps its line breaks: it is the script's own text. A panel that goes on with
-          // words already quoted has none.
-          quote: String(m?.quote || '').trim(),
-          // What is being done in the panel, in one line: a board shows action, never a pose.
-          action: String(m?.action || '').replace(/\s+/g, ' ').trim(),
-          body: String(m?.body || '').replace(/\s+/g, ' ').trim(),
-          figures: figs.filter((x) => x >= 1 && x <= refs.length),
-          badFigures: figs.filter((x) => !(x >= 1 && x <= refs.length)),
-        };
-      }),
-    };
-  };
-  const carried = before?.panel ? (before.figures || []).filter((n) => n >= 1 && n <= refs.length) : [];
-  // The shot's first frame: its first panel and the panels that hold it.
-  const opening = (board) => { const cut = board.panels.findIndex((m, i) => i > 0 && !m.holds); return board.panels.slice(0, cut < 0 ? board.panels.length : cut); };
-  const followsOf = (board) => carried.filter((n) => opening(board).some((m) => m.figures.includes(n)));
-  const problemsOf = (board) => {
-    if (board.panels.length < MIN_BOARD_PANELS) return [`${board.panels.length} panels came back: a shot's board has at least ${MIN_BOARD_PANELS}, its first frame and its last`];
-    if (board.panels.length > BOARD_PANELS_MAX) return [`${board.panels.length} panels came back: a shot's board has at most ${BOARD_PANELS_MAX}`];
-    const out = [];
-    const src = normText(text);
-    board.panels.forEach((m, i) => {
-      const tag = `panel ${i + 1}`;
-      if (m.quote && (!normText(m.quote) || !src.includes(normText(m.quote)))) out.push(`${tag}: its quote is not word-for-word in the shot's words`);
-      if (!m.action) out.push(`${tag}: no action — say who is doing what at this instant`);
-      else if (wordsIn(m.action) > BOARD_CAPTION_WORDS) out.push(`${tag}: its action is ${wordsIn(m.action)} words; a caption is at most ${BOARD_CAPTION_WORDS}`);
-      else if (CITES_A_PLATE.test(m.action)) out.push(`${tag}: its action cites a reference; a caption is plain words`);
-      if (!m.body) out.push(`${tag}: no body`);
-      if (m.badFigures.length) out.push(`${tag}: figures ${m.badFigures.join(', ')} are not attached (${refs.length} references)`);
-    });
-    // A board with no frame held shows moments, not an action happening.
-    if (!board.panels.some((m) => m.holds)) out.push('no panel holds the frame of the one before it: follow an action through two or three panels from one camera position');
-    const quoting = board.panels.map((m, i) => ({ n: i + 1, quote: m.quote })).filter((x) => x.quote);
-    const { left, stray: strayOf } = boardCoverage(text, quoting.map((x) => x.quote));
-    const stray = strayOf.map((k) => quoting[k - 1].n);
-    if (stray.length) out.push(`panels ${stray.join(', ')} quote words out of the script's order, or words another panel already quotes`);
-    left.forEach((gap) => out.push(`no panel shows these words of the shot: ${quotedList([gap])}`));
-    if (carried.length && !board.jump && !followsOf(board).length) out.push(`the first frame shows none of what the shot before ended on (${carried.map((n) => `[Image ${n}]`).join(', ')}): it picks up from there, or jump is true when the script jumps`);
-    return out;
-  };
-  let board = await ask('');
-  let problems = problemsOf(board);
-  if (problems.length) {
-    board = await ask(await retryAsk('storyboard', problems));
-    problems = problemsOf(board);
-  }
-  if (problems.length) throw new Error(`The board failed the checks: ${problems.join(' · ')}`);
-  const follows = followsOf(board);
-  // A shot that picks up what the one before ended on follows it, whatever the planner called it.
-  return { follows, jump: board.jump && !follows.length, carries: follows.length ? board.carries : '', panels: board.panels.map(({ badFigures, ...m }) => m), references: refs };
-};
-
-// A shot's board as one picture: its panels in order on one sheet, drawn from the shot's plates
-// ([Image N] in a panel's body is the Nth of `references`), every panel the screen's own frame,
-// each with its action lettered under it and an arrow along its movement; a panel that holds is
-// drawn as the frame before it, a moment later. `style` is the director's look; with
-// none, the look boards are drawn in.
-export const shotBoardSheet = async ({ panels = [], style = '', references = [], imageModel = defaultImageModelKey(), config } = {}, ctx) => {
-  const images = fitList(references, imageRefCap(imageModel), 'reference images');
-  const count = panels.length;
-  // The sheet has the screen's own shape, so its panels keep theirs in a grid as wide as it is tall.
-  const cols = Math.ceil(Math.sqrt(count));
-  const rows = Math.ceil(count / cols);
-  const lines = (await Promise.all(panels.map((m, i) => stepWords('storyboard', i > 0 && m.holds ? 'shot-sheet-panel-held' : 'shot-sheet-panel', { n: String(i + 1), before: String(i) }, { body: m.body, caption: m.action })))).join(' ');
-  const look = String(style || '').trim() ? `${await stepWords('storyboard', 'keyframe-style', {}, { style: String(style).trim() })}.` : await promptStep('storyboard', 'shot-sheet-look');
-  const { url, cacheUrl } = await ctx.client.generateImage({
-    prompt: await stepWords('storyboard', 'shot-sheet-image', { rows: String(rows), cols: String(cols), count: String(count), ratio: BOARD_FRAME }, { panels: lines, style: look }),
-    referenceImages: images,
-    size: keyframeImageSize(imageModel),
-    model: getModel(imageModel, config),
-  });
-  if (!url) throw new Error('No storyboard sheet URL in response');
-  return { url, cacheUrl };
+// A BOARD FRAME: one frame rendered from a shot's FilmJam layout, drawn again as a storyboard frame
+// in the director's look (pencil when none is named), keeping the frame's camera and staging.
+// `references` are the plates; each of `shapes` is { color, shape, name, ref }: its colour, the
+// layout's form for it ('' for a thing that goes by its own name), and the number of its plate in
+// `references` from 1, or 0 for none. `place` is { title, ref } the same way.
+export const boardFrame = async ({ frame, shapes = [], place = {}, references = [], style = '', note = '', imageModel = defaultImageModelKey(), config } = {}, ctx) => {
+  if (!frame) throw new Error('A board frame needs its rendered frame.');
+  const step = async (name, vars, own) => (await stepWords('storyboard', name, vars, own)).trim();
+  const image = (ref) => String(ref + 1);
+  const shapeLines = await Promise.all(shapes.map(async (x) => {
+    const shape = x.shape || await step('frame-thing', { color: x.color }, {});
+    return x.ref ? step('frame-shape-plated', { n: image(x.ref) }, { shape, name: x.name }) : step('frame-shape-named', {}, { shape, name: x.name });
+  }));
+  const title = String(place.title || '').trim();
+  const placeLine = !title ? '' : place.ref ? await step('frame-place-plated', { n: image(place.ref) }, { title }) : await step('frame-place-named', {}, { title });
+  const look = String(style || '').trim() ? `${await step('frame-style', {}, { style: String(style).trim() })}.` : await step('frame-pencil', {}, {});
+  const instruction = (await step('frame-look', {}, {
+    look,
+    shapes: shapeLines.join(' '),
+    place: placeLine,
+    note: String(note || '').trim() ? await step('frame-note', {}, { note: String(note).trim() }) : '',
+  })).replace(/ {2,}/g, ' ');
+  return plateEdit({ instruction, refs: fitList([frame, ...references], imageRefCap(imageModel), 'pictures for a board frame'), imageModel, config }, ctx);
 };
 
 // SINGLE-IMAGE mode: render the WHOLE storyboard as ONE sheet (a grid of numbered panels). Composed
@@ -737,7 +583,7 @@ export const storyboardShotBody = async ({ script = '', beat = '', figures = [],
     prompt: await stepWords('canvas-storyboard', 'frame-user', { figures: JSON.stringify((figures || []).filter((x) => x >= 1 && x <= refs.length)) }, {
       script: String(script || '').trim() || await promptStep('canvas-storyboard', 'frame-script-unset'),
       beat: beat || await promptStep('canvas-storyboard', 'frame-shot-unset'),
-      style: String(style || '').trim() || await promptStep('storyboard', 'style-unset'),
+      style: String(style || '').trim() || await promptStep('canvas-storyboard', 'style-unset'),
     }),
     systemPrompt: await promptStep('canvas-storyboard', 'frame', { refCount: String(refs.length) }),
     images: refs,

@@ -9,14 +9,14 @@ import { AsyncLocalStorage, AsyncResource } from 'async_hooks';
 import { startTake } from './core/shoot';
 import { runWithConcurrency } from './core/parallel';
 import { composeShotAction, editShotAction } from './core/shot';
-import { CAST_ROLE, castDraftFromParsed, castPlanFromIdea, lengthOff, plateEdit, storyboardKeyframe, sheetSeconds, BOARD_PLATES, shotBoard, shotBoardSheet, storyboardPanels, storyboardSheet } from './core/storyboard';
+import { CAST_ROLE, castDraftFromParsed, castPlanFromIdea, lengthOff, plateEdit, storyboardKeyframe, sheetSeconds, boardFrame, boardLabels } from './core/storyboard';
 import { lookPassBrief, previzRenderModel, sceneGaps, scenePrompt } from './core/previz';
 import { layoutScene } from './core/layout';
-import { MAX_SECONDS as LAYOUT_MAX_SECONDS, MIN_SECONDS as LAYOUT_MIN_SECONDS, camerasOf, normalizeScene } from './scene/format';
-import { shotFacts } from './scene/geometry';
+import { MAX_SECONDS as LAYOUT_MAX_SECONDS, MIN_SECONDS as LAYOUT_MIN_SECONDS, PLATED, camerasOf, normalizeScene } from './scene/format';
+import { blockToken, shotFacts } from './scene/geometry';
 import { characterVariations, finishDraft, locationVariations } from './core/operations';
 import { DRAFT_MODE, IMAGE_MODEL_OPTIONS, MIN_SHOT_SECONDS, VIDEO_MODEL_OPTIONS, clampShotSeconds, clampSizeForModel, defaultImageModelKey, defaultVideoModelKey, draftFinalsOf, getModel, getRuntime, videoTraits } from './suiteConfig';
-import { ELEMENT_KINDS, addVersion, allVersions, containersOf, emptyStudio, findShot, goneRefs, goneRefsMessage, loadStudio, namedText, newElement, newScene, newShot, patchVersion, pickVersion, plateOf, rejectVersion, scriptHash, uid, updateContainer, usedOf, withFilmStyle } from './studio/model';
+import { ELEMENT_KINDS, addVersion, allVersions, containersOf, emptyStudio, findShot, goneRefs, goneRefsMessage, loadStudio, namedText, newElement, newScene, newShot, patchVersion, pickVersion, rejectVersion, scriptHash, uid, updateContainer, usedOf, withFilmStyle } from './studio/model';
 import { mergeStudio, nameVersions, withRemovals } from './studio/sync';
 import { applyShotList } from './studio/layout';
 import { asCode, betweenCode, codesOf, compareCodes, nextCode, pickTake, shotsOf, stampCodes, takeOfCode } from './studio/codes';
@@ -105,8 +105,8 @@ export const FILM_TOOLS = [
   tool('scene_views', "Draw the camera views a shot needs, each an edit of the place's plate so every view is the same room in the same light. Returns when it is done.", { ...PROJECT, scene_id: str('The shot, e.g. "020".') , image_model: IMAGE_MODEL }, ['project', 'scene_id']),
   tool('cast', "Cast the film: plan the characters, places and props from the script or the director's words, and draw a plate for each in Cast & World under their names. A character gets a frontal face plate and a full-body sheet. Anyone already plated is left alone. Returns when it is done.", { ...PROJECT, brief: str("Who or what to cast, the director's words unchanged. Leave out to cast from the film's script."), note: str("The director's note, if any."), names: names('Exactly who and what to draw, under exactly these names. Nothing else is drawn.') , image_model: IMAGE_MODEL }, ['project']),
   tool('variations', "More pictures of one element, each an edit of its plate so identity and place hold: background plates of a location (other angles, times, weather), looks of a character (costume, age). With no plate yet, one is drawn from the description first and becomes the plate. New ones sit beside the plate. Returns when it is done.", { ...PROJECT, element: str('Who or where, by their Cast & World name.'), kind: { type: 'string', enum: ELEMENT_KINDS, description: 'Only if the element is new.' }, description: str('What it looks like, for an element with no plate.'), direction: str("What should differ, the director's words unchanged."), count: { type: 'integer', minimum: 1, maximum: 8, description: 'How many. Defaults to 4.' } , image_model: IMAGE_MODEL }, ['project', 'element']),
-  tool('storyboard', "Draw the film's storyboard, so the director sees the film before anything is filmed. A film with a shot list gets one board for each shot, in the film's order: the shot's own words in the script as numbered panels from its first frame to its last, drawn from the shot's plates, the first panel picking up where the shot before ended. With shot, draws that one shot's board again. A film with no shot list gets its script's key moments as numbered panels on ONE sheet, with every panel's motion prompt and length. Returns when it is done.", { ...PROJECT, shot: str('The one shot to draw the board of, e.g. "020". Leave out for every shot.'), script: str("Only for a film with no shot list: the script, the director's words unchanged. Leave out to use the film's script."), panels: { type: 'integer', minimum: 1, description: 'Only for a film with no shot list: how many panels, if the director named a number.' }, refs: names('Only for a film with no shot list: pictures of the cast and world, in order.'), style: str('The look, if they named one. Left out, boards are pencil drawings.'), note: str("The director's note on the board."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project']),
-  tool('previz_video', "Make a previz video from a FilmJam layout: where everyone stands, how they move and how each camera frames them, as a grey blockout draft with no sound. Give a layout as scene (elements with positions in metres, cameras with lens and cut order) or a saved plan that holds one. The layout is kept in the film as a plan. Returns at once; use wait.", { ...PROJECT, scene: { type: 'object', description: 'The layout: { ratio, title, elements: [...] }.' }, plan: str('A saved plan holding a layout, e.g. P2, instead of scene.'), shot: str('The shot it is for, e.g. "020". Left out, it stays in its layout\'s shot; a new layout opens the next shot.'), blockout: { type: 'boolean', description: 'Send the blockout video of the layout with the prompt. On unless told otherwise.' }, prompt: str('A prompt already written for this layout by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered or saved.' }, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project']),
+  tool('storyboard', "Draw each shot's storyboard from its newest FilmJam layout, so the director sees how the shot is filmed before anything is: every camera's frames as the layout renders them on one sheet, then each frame drawn again in pencil (or the look named) with the plates of who and what is in it, on a second sheet. A shot with no layout is not drawn: lay it out first. With shot, draws that one shot. Returns when it is done.", { ...PROJECT, shot: str('The one shot to draw, e.g. "020". Leave out for every shot.'), style: str('The look, if they named one. Left out, boards are pencil drawings.'), note: str("The director's note on the drawing."), image_model: IMAGE_MODEL }, ['project']),
+  tool('previz_video', "Make a previz video from a FilmJam layout: where everyone stands, how they move and how each camera frames them, as a grey blockout draft with no sound. Returns at once; use wait.", { ...PROJECT, plan: str('The plan holding the layout, e.g. P2.'), shot: str('The shot it is for, e.g. "020". Left out, it stays in its layout\'s shot.'), blockout: { type: 'boolean', description: 'Send the blockout video of the layout with the prompt. On unless told otherwise.' }, prompt: str('A prompt already written for this layout by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered or saved.' }, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'plan']),
   tool('look_pass', "Turn a finished previz take into the real shot with the plates its FilmJam layout gives people and objects: an edit of the take that keeps every path, camera and cut, each coloured shape becoming its plate. Shapes with no plate are named. Always 1080p MOV. Returns at once; use wait.", { ...PROJECT, source: str('The previz take, e.g. T4.'), plates: { type: 'object', description: "Looks as an object: each key a shape's name in the layout, each value the picture it becomes, by name (e.g. C2), over the ones the layout holds; an empty value drops that look. Only the ones the director listed." }, prompt: str('A prompt already written for this take by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered.' }, label: str('What it is.') }, ['project', 'source']),
   tool('layout_scene', "Lay a shot of the shot list out on FilmJam: its set, its people (with their plates) and props, a camera for each cut and every move, in metres, from the shot's sheet. It is kept as a plan and FilmJam opens on it for the director to adjust. Renders nothing. Returns when it is done.", { ...PROJECT, shot: str('The shot it is for, e.g. "020".'), scene: str('Instead of shot: its title.'), note: str("The director's note, if any.") }, ['project']),
   tool('save_scene', 'Keep a layout from FilmJam in the film as a new plan. Renders nothing.', { ...PROJECT, scene: { type: 'object', description: 'The layout.' }, from: str('The plan it was changed from, if any.'), shot: str('The shot it is for, e.g. "020". Left out, it stays in the shot of the plan it was changed from; a new layout opens the next shot.') }, ['project', 'scene']),
@@ -482,78 +482,59 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     return { ...added, ...extra(done) };
   };
 
-  // THE BOARDS OF A FILM THAT HAS ITS SHOTS: one for each shot, or the one named. A board is written
-  // from the shot's own words in the script and its own plates, and from its neighbours: the last
-  // panel of the board before it, and the words the shot after begins with (that shot's first panel,
-  // when one shot is drawn again and the next already has a board). So the boards are written in
-  // the film's order, each after the one before it, and then drawn together. A board that fails its
-  // checks stops the writing there: the boards written so far are drawn, and the answer says where
-  // it stopped and why.
-  // A board is drawn from the plates of the shot's own people, its place, and the rest of the film's
-  // cast and things, in that order, as many as the planner takes; any left out are named in the answer.
-  const BOARDS_AT_ONCE = 4;
+  // THE BOARDS: each shot drawn from its newest FilmJam layout, or the one shot named. The layout's
+  // frames go on a sheet as they are (the schematic board); then each frame is drawn again in the
+  // board's look with the plates the layout gives its people and things and the shot's place, and
+  // those go on the storyboard. Each shot is drawn on its own: one that fails says why, and the
+  // others are drawn all the same. Two shots at a time, two frames of each.
+  const BOARDS_AT_ONCE = 2;
+  const FRAMES_AT_ONCE = 2;
   const plateOf = (e) => e.versions?.find((v) => v.id === e.picked && !['running', 'failed', 'rejected'].includes(v.status)) || null;
-  const boardCast = (s, sh) => {
+  const placeOf = (s, sh) => {
     const own = (sh.elementIds || []).map((id) => s.elements.find((e) => e.id === id)).filter(Boolean);
-    const place = own.map((e) => (e.viewOf ? s.elements.find((x) => x.id === e.viewOf) : e)).find((e) => e?.kind === 'location')
+    return own.map((e) => (e.viewOf ? s.elements.find((x) => x.id === e.viewOf) : e)).find((e) => e?.kind === 'location')
       || s.elements.find((e) => e.kind === 'location' && !e.viewOf && e.name === sh.sheet?.place) || null;
-    const cast = s.elements.filter((e) => e.kind !== 'location');
-    const inOrder = [...new Set([...own.filter((e) => e.kind !== 'location'), ...(place ? [place] : []), ...cast])];
-    const plated = inOrder.filter(plateOf);
-    return { plates: plated.slice(0, BOARD_PLATES).map(plateOf), noPlate: inOrder.filter((e) => !plateOf(e)).map((e) => e.name), leftOut: plated.slice(BOARD_PLATES).map((e) => e.name) };
   };
-  const boardOf = (film, code) => media(film).find((x) => x.v.shot === code && x.v.panels?.length && typeOf(x.v) === 'image' && !x.v.archived && !['running', 'failed', 'rejected'].includes(x.v.status)) || null;
+  const layoutOf = (s, code) => media(s).find((x) => x.v.kind === 'plan' && x.v.scene && x.v.shot === code && !['running', 'failed', 'rejected'].includes(x.v.status))?.v || null;
   const shotBoards = async ({ project, s, listed, shot, style, note, imageModel }) => {
-    const one = shot !== undefined;
-    const targets = one ? listed.filter((x) => x.code === codeNamed(shot)) : listed;
+    const targets = shot !== undefined ? listed.filter((x) => x.code === codeNamed(shot)) : listed;
     if (!targets.length) fail(`Shot ${codeNamed(shot)} is not in the shot list. Its shots: ${listed.map((x) => x.code).join(', ') || 'none'}.`);
-    const wordsOf = (x) => String(x.record.sh.quote || x.record.sc.text || '').trim();
-    const titleOf = (v) => describeAsset(s, find(s, v.name)).title;
-    // A panel's body as another board's planner reads it: every plate by what it is.
-    const spoken = (body) => String(body).replace(/@([A-Z]+\d+)/g, (whole, name) => { const x = media(s).find((y) => y.v.name === name); return x ? describeAsset(s, x).title : whole; });
-    const written = new Map();
-    const plans = [];
-    let stopped = '';
-    for (const t of targets) { // eslint-disable-line no-restricted-syntax
-      const i = listed.indexOf(t);
-      const prev = listed[i - 1];
-      const next = listed[i + 1];
-      const lastPanel = (x) => { const panels = written.get(x.code) || boardOf(s, x.code)?.v.panels || []; return panels[panels.length - 1] || null; };
-      const firstOf = (x) => { const panels = one ? boardOf(s, x.code)?.v.panels || [] : []; return panels.length ? spoken(panels[0].body) : ''; };
-      const { sh } = t.record;
-      const { plates, noPlate, leftOut } = boardCast(s, sh);
-      const ended = prev ? lastPanel(prev) : null;
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        const board = await shotBoard({
-          words: wordsOf(t),
-          script: String(s.script || ''),
-          heading: t.title,
-          landmarks: sh.sheet?.landmarks || '',
-          before: prev ? (ended ? { panel: spoken(ended.body), figures: plates.map((v, n) => ((ended.refs || []).includes(v.name) ? n + 1 : 0)).filter(Boolean) } : { words: wordsOf(prev) }) : null,
-          after: next ? (firstOf(next) ? { panel: firstOf(next) } : { words: wordsOf(next) }) : null,
-          references: plates.map(mediaOf),
-          labels: plates.map(titleOf),
-          note,
-        }, ctx);
-        // The sheet is drawn from the plates its panels use, numbered in their own order.
-        const used = plates.filter((v, n) => board.panels.some((m) => m.figures.includes(n + 1)));
-        const renumbered = (body, to) => body.replace(/\[Image (\d+)\]/g, (whole, n) => (plates[n - 1] ? to(plates[n - 1]) : whole));
-        const panels = board.panels.map((m) => ({ ...(m.holds ? { holds: true } : {}), quote: m.quote, action: m.action, body: renumbered(m.body, (v) => `@${v.name}`), refs: m.figures.map((n) => plates[n - 1].name) }));
-        written.set(t.code, panels);
-        plans.push({ code: t.code, words: wordsOf(t), used, board, panels, noPlate, leftOut, follows: board.follows.map((n) => plates[n - 1].name), carries: renumbered(board.carries, (v) => `@${v.name}`), drawn: board.panels.map((m) => ({ holds: m.holds, action: m.action, body: renumbered(m.body, (v) => `[Image ${used.indexOf(v) + 1}]`) })) });
-      } catch (e) {
-        stopped = `Shot ${t.code}: ${e.message || String(e)}`;
-        break;
-      }
-    }
-    if (!plans.length) fail(stopped);
+    const unlaid = targets.filter((t) => !layoutOf(s, t.code)).map((t) => t.code);
+    const laid = targets.filter((t) => !unlaid.includes(t.code));
+    if (!laid.length) fail(`Shot ${unlaid.join(', ')} has no FilmJam layout to draw from: lay it out first.`);
     const rows = [];
-    await runWithConcurrency(plans.map((plan, n) => async () => { rows[n] = await drawn(project, { kind: 'plate', label: `Storyboard · shot ${plan.code}`, prompt: plan.words, refs: plan.used.map((v) => v.name), model: imageModel, tags: ['storyboard'], shot: plan.code }, async () => {
-      const out = await shotBoardSheet({ panels: plan.drawn, style, references: plan.used.map(mediaOf), imageModel }, ctx);
-      return { url: out.cacheUrl || out.url, panels: plan.panels, follows: plan.follows, carries: plan.carries, jump: plan.board.jump };
-    }, (v) => ({ panels: v.panels.length, ...(v.follows.length ? { follows: v.follows, carries: v.carries } : {}), ...(v.jump ? { jump: true } : {}), ...(plan.noPlate.length ? { no_plate: plan.noPlate } : {}), ...(plan.leftOut.length ? { plates_left_out: plan.leftOut } : {}) })); }), BOARDS_AT_ONCE);
-    return { boards: rows, ...(stopped ? { stopped } : {}) };
+    await runWithConcurrency(laid.map((t, n) => async () => { try {
+      const layout = layoutOf(s, t.code);
+      const scene = normalizeScene(layout.scene);
+      const cams = camerasOf(scene);
+      const { frames } = await api.post('/api/film/scene-frames', { scene });
+      const names = boardLabels(frames.map((f, i) => i > 0 && f.camera === frames[i - 1].camera));
+      const labels = frames.map((f, i) => {
+        const move = cams.find((c) => c.id === f.camera)?.move;
+        return [names[i], move && move !== 'static' ? move.toUpperCase() : ''].filter(Boolean).join(' ');
+      });
+      const sheet = (urls) => api.post('/api/film/scene-frames', { sheet: urls.map((url, i) => ({ url, label: labels[i] })) });
+      const base = { kind: 'plate', parent: layout.id, tags: ['storyboard'], shot: t.code };
+      const schematic = await drawn(project, { ...base, label: `Schematic board · shot ${t.code}`, prompt: '', refs: [] }, async () => ({ url: (await sheet(frames.map((f) => f.url))).url }), () => ({ panels: frames.length }));
+      // The plates: each shape's from the layout, then the shot's place; one picture once.
+      const shapes = scene.elements.filter((e) => PLATED.includes(e.type));
+      const plated = shapes.filter((e) => e.plate).map((e) => ({ e, v: pictures(s, [String(e.plate).replace(/^@/, '')])[0] }));
+      const place = placeOf(s, t.record.sh);
+      const placePlate = place && plateOf(place);
+      const plates = [...new Map([...plated.map((x) => x.v), ...(placePlate ? [placePlate] : [])].map((v) => [v.id, v])).values()];
+      const refOf = (v) => (v ? plates.findIndex((p) => p.id === v.id) + 1 : 0);
+      const drawnShapes = shapes.map((e) => ({ color: e.color, shape: blockToken(e), name: e.name, ref: refOf(plated.find((x) => x.e === e)?.v) }));
+      const board = await drawn(project, { ...base, label: `Storyboard · shot ${t.code}`, prompt: '', refs: plates.map((v) => v.name), model: imageModel }, async () => {
+        const looks = [];
+        await runWithConcurrency(frames.map((f, i) => async () => {
+          const out = await boardFrame({ frame: f.url, shapes: drawnShapes, place: { title: place?.name || scene.title, ref: refOf(placePlate) }, references: plates.map(mediaOf), style, note, imageModel }, ctx);
+          looks[i] = out.cacheUrl || out.url;
+        }), FRAMES_AT_ONCE);
+        return { url: (await sheet(looks)).url };
+      }, () => ({ panels: frames.length, ...(shapes.some((e) => !e.plate) ? { no_plate: shapes.filter((e) => !e.plate).map((e) => e.name) } : {}) }));
+      rows[n] = { schematic, board };
+    } catch (e) { rows[n] = { shot: t.code, status: 'failed', error: e.message || String(e) }; } }), BOARDS_AT_ONCE);
+    return { boards: rows, ...(unlaid.length ? { no_layout: unlaid } : {}) };
   };
 
   // One pass over the renders still running: `only` these names, or everything the agent started.
@@ -657,7 +638,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         shots: shotsOf(s).map(({ code, title, planned, sheet, record }) => {
           const used = takeOfCode(s, code);
           const sh = record?.sh;
-          return { shot: code, title, planned, ...(sh ? { seconds: sh.seconds, text: namedText(s, sh.motion), ...(goneRefs(s, sh.motion).length ? { gone_from_cast_and_world: goneRefsMessage(goneRefs(s, sh.motion)) } : {}) } : {}), sheet, take: used?.v.name || null, ...(used ? { picked: used.picked } : {}) };
+          return { shot: code, title, planned, ...(sh ? { seconds: sh.seconds, text: namedText(s, sh.motion), ...(goneRefs(s, sh.motion).length ? { gone_from_cast_and_world: goneRefsMessage(goneRefs(s, sh.motion)) } : {}) } : {}), sheet, ...(layoutOf(s, code) ? { layout: layoutOf(s, code).name } : {}), take: used?.v.name || null, ...(used ? { picked: used.picked } : {}) };
         }),
         results: media(s).filter((x) => !x.v.archived && (!tag || (x.v.tags || []).includes(tag))).map((x) => brief(s, x)),
       };
@@ -666,7 +647,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     read_result: async ({ project, name }) => {
       const { studio: s } = await load(project);
       const x = find(s, name);
-      return { ...brief(s, x), prompt: namedPrompt(s, x.v), refs: x.v.refs || [], video_refs: x.v.video_refs || [], model: x.v.model, ratio: x.v.ratio, ...(x.v.panels ? { panels: x.v.panels } : {}), ...(x.v.plan ? { plan: x.v.plan } : {}), ...(x.v.scene ? { scene: x.v.scene, text: x.v.text } : {}) };
+      return { ...brief(s, x), prompt: namedPrompt(s, x.v), refs: x.v.refs || [], video_refs: x.v.video_refs || [], model: x.v.model, ratio: x.v.ratio, ...(x.v.plan ? { plan: x.v.plan } : {}), ...(x.v.scene ? { scene: x.v.scene, text: x.v.text } : {}) };
     },
 
     read_skill: async ({ id } = {}) => {
@@ -969,51 +950,23 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       return { element: el.name, plate: byName(done, done.elements.find((e) => e.id === el.id).picked), results: made.map((id) => brief(done, media(done).find((x) => x.v.id === id))) };
     },
 
-    // The storyboard: key moments and their panels written in one call, drawn as one sheet. The panels
-    // stay on the picture, so their motion prompts can be shot later.
-    storyboard: async ({ project, script, shot, panels, refs = [], style = '', note = '', label = '', image_model }) => {
-      if (panels !== undefined && !(Number.isInteger(panels) && panels >= 1)) fail(`A storyboard has a whole number of panels, not ${panels}.`);
-      const { project: p, studio: s } = await load(project);
+    // The storyboard: each shot's plan drawn in pencil.
+    storyboard: async ({ project, shot, style = '', note = '', image_model }) => {
+      const { studio: s } = await load(project);
       const listed = shotsOf(s).filter((x) => x.planned);
-      if (shot !== undefined || (!script && listed.length)) {
-        if (panels !== undefined) fail("A shot's board has as many panels as the shot's words need: leave panels out.");
-        if (refs.length) fail("A shot's board is drawn from the shot's own plates: leave refs out.");
-        return shotBoards({ project, s, listed, shot, style, note, imageModel: imageModelFor(image_model) });
-      }
-      const text = String(script || s.script || '').trim();
-      if (!text) fail('There is no script: the film has none and none was given.');
-      const list = pictures(s, refs);
-      const locations = s.elements.filter((e) => e.kind === 'location');
-      const plateOf = (place) => {
-        const el = locations.find((e) => e.name.toLowerCase() === String(place).toLowerCase());
-        const plate = el?.versions?.find((v) => v.id === el.picked);
-        return plate ? mediaOf(plate) : null;
-      };
-      const imageModel = imageModelFor(image_model);
-      const base = { kind: 'plate', label: label || 'Storyboard', prompt: text, refs: list.map((v) => v.name), model: imageModel, tags: ['storyboard'] };
-      return drawn(project, base, async () => {
-        const { panels: shots, references } = await storyboardPanels({ script: text, style, references: list.map(mediaOf), labels: list.map((v) => describeAsset(s, find(s, v.name)).title), places: locations.map((e) => e.name), plateOf, note, count: panels || 0, people: peopleOf(s) }, ctx);
-        const out = await storyboardSheet({ shots, style, title: p.title || p.name || '', references, imageModel }, ctx);
-        const nameOf = (n) => media(s).find((x) => mediaOf(x.v) === references[n - 1])?.v.name;
-        return { url: out.cacheUrl || out.url, panels: shots.map(({ span, ...rest }) => ({ ...rest, refs: rest.figures.map(nameOf), motion: rest.motion.replace(/\[Image (\d+)\]/g, (whole, n) => (nameOf(n) ? `@${nameOf(n)}` : whole)) })) };
-      }, (v) => ({
-        panels: v.panels?.map((m, i) => ({ panel: i + 1, beat: m.beat, seconds: m.seconds, motion: m.motion, refs: m.refs, ...(m.missingDialogue.length ? { missing_dialogue: m.missingDialogue } : {}) })),
-        ...(v.panels?.length > 15 ? { warning: `${v.panels.length} panels: past 15 on one sheet the order can suffer.` } : {}),
-      }));
+      if (!listed.length) fail('The film has no shot list: break the script down into shots first.');
+      return shotBoards({ project, s, listed, shot, style, note, imageModel: imageModelFor(image_model) });
     },
 
     // A scene's layout → its computed facts → a prompt written from the facts, and the blockout video
     // drawn from the layout → a Seedance draft. The scene is kept as a plan, and the take hangs from it.
-    previz_video: async ({ project, scene: given, plan: planName, blockout: withBlockout = true, prompt: written = '', dry_run: dryRun = false, label = '', shot: asked, director_asked_retry = false }) => {
-      if (!given === !planName) fail('Give either a layout (scene) or a plan that holds one.');
+    previz_video: async ({ project, plan: planName, blockout: withBlockout = true, prompt: written = '', dry_run: dryRun = false, label = '', shot: asked, director_asked_retry = false }) => {
+      if (!planName) fail('Give the plan that holds the layout, e.g. P2.');
       const named = asked === undefined ? null : codeNamed(asked);
       const { studio: s } = await load(project);
-      let holder;
-      if (planName) {
-        holder = find(s, planName).v;
-        if (holder.kind !== 'plan' || !holder.scene) fail(`${holder.name} holds no layout.`);
-      }
-      const scene = normalizeScene(holder ? holder.scene : given);
+      const holder = find(s, planName).v;
+      if (holder.kind !== 'plan' || !holder.scene) fail(`${holder.name} holds no layout.`);
+      const scene = normalizeScene(holder.scene);
       const facts = shotFacts(scene);
       // One model writes the prompt's spec, clamps the length and renders: the film's, which must draft.
       const model = previzRenderModel();
@@ -1031,18 +984,16 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       // inputs have not failed already.
       const checked = (text) => {
         const seconds = clampShotSeconds(model, scene.seconds);
-        const fingerprint = fingerprintOf({ previz: holder?.name || 'scene', prompt: text, blockout: !!withBlockout, seconds });
+        const fingerprint = fingerprintOf({ previz: holder.name, prompt: text, blockout: !!withBlockout, seconds });
         refuseFailed(s, fingerprint, director_asked_retry);
         return { seconds, fingerprint };
       };
       let passed = prompt ? checked(prompt) : null;
-      // The blockout and the plan's picture are drawn while the prompt is written, and the blockout
-      // goes to the Asset Library as soon as it exists and its plan has a name.
-      const preserve = (clip, plan) => api.post('/api/film/preserve', { url: clip.url, name: `${plan} blockout` });
+      // The blockout is drawn while the prompt is written, and goes to the Asset Library as soon as
+      // it exists.
       const drawing = withBlockout ? api.post('/api/film/scene-frames', { scene, blockout: true }) : null;
-      const picturing = holder ? null : api.post('/api/film/scene-frames', { scene, plan: true });
-      const preserving = drawing && holder ? drawing.then((clip) => preserve(clip, holder.name)) : null;
-      const begun = [drawing, picturing, preserving].filter(Boolean);
+      const preserving = drawing ? drawing.then((clip) => api.post('/api/film/preserve', { url: clip.url, name: `${holder.name} blockout` })) : null;
+      const begun = [drawing, preserving].filter(Boolean);
       begun.forEach((p) => p.catch(() => {}));
       if (!passed) {
         try {
@@ -1055,24 +1006,15 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       }
       const { seconds, fingerprint } = passed;
       const video = drawing ? await drawing : null;
-      const pic = picturing ? await picturing : null;
-      // A new layout's plan and its take are added in one save.
-      const planId = holder ? holder.id : uid('v-');
-      const withPlan = holder ? undefined : (film) => {
-        const cams = camerasOf(scene);
-        return addVersion(film, UNPLACED, { id: planId, at: now(), by: BY, kind: 'plan', status: 'review', shot: named || openShot(film), label: scene.title || label || '', scene, url: pic.url, width: pic.width, height: pic.height, tags: ['previz'], text: [scene.title, `${scene.elements.filter((e) => e.type === 'character').map((e) => `${e.name} (${e.color})`).join(', ')}; ${cams.length} camera${cams.length > 1 ? 's' : ''}`].filter(Boolean).join(': ') });
-      };
-      let inPlan = holder?.name;
-      const base = { kind: 'take', shot: named || shotOfSource(planId), label: label || scene.title || 'Previz', prompt, parent: planId, refs: [], video_refs: [], model, seconds, ratio: scene.ratio, res: DRAFT_RES, isDraft: true, tags: ['previz'], fingerprint, ...(video ? { blockout: video.url } : {}) };
-      const out = await start(project, base, async (made) => {
-        inPlan = inPlan || made.parent;
-        const clip = video ? await (preserving || preserve(video, inPlan)) : null;
+      const base = { kind: 'take', shot: named || shotOfSource(holder.id), label: label || scene.title || 'Previz', prompt, parent: holder.id, refs: [], video_refs: [], model, seconds, ratio: scene.ratio, res: DRAFT_RES, isDraft: true, tags: ['previz'], fingerprint, ...(video ? { blockout: video.url } : {}) };
+      const out = await start(project, base, async () => {
+        const clip = video ? await preserving : null;
         if (video && !clip.assetId) throw new Error(`The blockout video could not be added to the Asset Library${clip.assetError ? `: ${clip.assetError}` : ''}. Nothing was rendered.`);
         return startTake({
           motion: prompt, refUrls: [], refRoles: [], durationSec: seconds, resolution: DRAFT_RES, ratio: scene.ratio, generateAudio: false, modelKey: model, draft: true, videoRefUrls: clip ? [`asset://${clip.assetId}`] : [],
         }, [], ctx);
-      }, UNPLACED, withPlan);
-      return { ...out, scene: inPlan, blockout: !!video, prompt };
+      }, UNPLACED);
+      return { ...out, scene: holder.name, blockout: !!video, prompt };
     },
 
     // The look pass: the previz take's own layout says which plate each shape becomes. The brief is
@@ -1233,9 +1175,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const [marks] = marked ? pictures(s, [marked]) : [];
       const { ref } = find(s, source);
       const vid = uid('v-');
-      // An edited board is still its shot's board: the same panels, what it picks up from, and its tag.
-      const board = src.panels?.length ? { panels: src.panels, ...(src.follows?.length ? { follows: src.follows, carries: src.carries || '' } : {}), ...(src.jump ? { jump: true } : {}) } : {};
-      const base = { id: vid, at: now(), by: BY, tags: src.plan ? ['previz'] : src.panels?.length ? ['storyboard'] : [], kind: 'plate', label: label ?? src.label ?? '', prompt: instruction, refs: [src.name, ...(marks ? [marks.name] : [])], parent: src.id, edit: true, model: imageModel, ...(src.plan ? { plan: src.plan } : {}), ...board, ...pictureShot(src) };
+      // An edited board is still a board of its shot.
+      const base = { id: vid, at: now(), by: BY, tags: src.plan ? ['previz'] : (src.tags || []).includes('storyboard') ? ['storyboard'] : [], kind: 'plate', label: label ?? src.label ?? '', prompt: instruction, refs: [src.name, ...(marks ? [marks.name] : [])], parent: src.id, edit: true, model: imageModel, ...(src.plan ? { plan: src.plan } : {}), ...pictureShot(src) };
       await change(project, (film) => [addVersion(film, ref, { ...base, ...RUNNING() }), null]);
       const settle = (patch) => change(project, (film) => {
         const x = media(film).find((y) => y.v.id === vid);
@@ -1435,7 +1376,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const found = await peek(project);
       if (!found) return { name: '', results: [], shots: [], archived: [], archived_media: [], studio: emptyStudio() };
       const { project: p, studio: s } = found;
-      const row = (x) => ({ ...brief(s, x), ...describeAsset(s, x), shot: x.v.shot || '', at: x.v.at, id: x.v.id, url: mediaOf(x.v) || '', format: x.v.format || (/\.mov(\?|$)/i.test(mediaOf(x.v) || '') ? 'mov' : ''), prompt: x.v.prompt || '', tags: x.v.tags || [], poster: x.v.posterUrl || '', ...(x.v.text ? { text: x.v.text } : {}), ...(x.v.scene ? { scene: x.v.scene } : {}), ...(x.v.panels?.length ? { panels: x.v.panels.length } : {}) });
+      const row = (x) => ({ ...brief(s, x), ...describeAsset(s, x), shot: x.v.shot || '', at: x.v.at, id: x.v.id, url: mediaOf(x.v) || '', format: x.v.format || (/\.mov(\?|$)/i.test(mediaOf(x.v) || '') ? 'mov' : ''), prompt: x.v.prompt || '', tags: x.v.tags || [], poster: x.v.posterUrl || '', ...(x.v.text ? { text: x.v.text } : {}), ...(x.v.scene ? { scene: x.v.scene } : {}) });
       return {
         name: p.title || p.name,
         results: media(s).filter((x) => !x.v.archived).map(row),

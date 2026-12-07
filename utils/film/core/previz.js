@@ -30,8 +30,6 @@ export const blockoutColorOf = (i) => BLOCKOUT_COLORS[i % BLOCKOUT_COLORS.length
 // What an edit of the schematic must restate, or the frame editor's photoreal default
 // turns the diagram into a photograph: the previz file's schematic-style-lock step.
 export const schematicStyleLock = () => promptStep('previz', 'schematic-style-lock');
-// The line an edit of a schematic adds to the director's words, so it stays that diagram.
-export const schematicStays = async () => promptStep('previz', 'schematic-stays', { style: await schematicStyleLock() });
 
 const P = (step, vars) => promptStep('previz', step, vars);
 const each = (list, line) => Promise.all(list.map(line));
@@ -182,27 +180,27 @@ export const lookPassBrief = async ({ scene, source }) => {
   const shapes = scene.elements.filter((e) => PLATED.includes(e.type));
   const plated = shapes.filter((e) => e.plate);
   const plates = [...new Set(plated.map((e) => String(e.plate).replace(/^@/, '')))];
-  const lines = async (step, list, extra) => (await Promise.all(list.map(async (e) => (await promptStep('scene', step, { shape: blockToken(e) || `${e.color} shape`, name: e.name, ...extra(e) })).trim()))).join('\n');
-  const brief = await promptStep('scene', 'look-pass', {
+  const lines = async (step, list, extra) => (await Promise.all(list.map(async (e) => (await promptStep('filmjam-previz', step, { shape: blockToken(e) || `${e.color} shape`, name: e.name, ...extra(e) })).trim()))).join('\n');
+  const brief = await promptStep('filmjam-previz', 'look-pass', {
     source: `@${source}`,
     plated: await lines('plated-line', plated, (e) => ({ plate: `@${String(e.plate).replace(/^@/, '')}` })),
     named: await lines('named-line', shapes.filter((e) => !e.plate), () => ({})),
-    place: scene.title ? (await promptStep('scene', 'place-line', { title: scene.title })).trim() : '',
+    place: scene.title ? (await promptStep('filmjam-previz', 'place-line', { title: scene.title })).trim() : '',
   });
   return { brief: brief.replace(/\n{3,}/g, '\n\n').trim(), plates, plated };
 };
 
-// THE PREVIZ VIDEO PROMPT: a FilmJam layout's computed facts → the brief (the scene skill) → the
+// THE PREVIZ VIDEO PROMPT: a FilmJam layout's computed facts → the brief (the filmjam-previz file) → the
 // prompt, written by the shared video writer under the model's own prompt skill, like every video
-// prompt. The facts are computed, so the writer is told they rule (the scene file's facts-authority
+// prompt. The facts are computed, so the writer is told they rule (that file's facts-authority
 // step). With `blockout`, the blockout video goes with it as @Video1 and the prompt opens with its role.
 // One corrective ask for anything left out, then an error naming it.
 export const scenePrompt = async ({ facts, blockout = false, modelKey = animaticModel(), config } = {}, ctx) => {
   const SLOT = '@@FACTS@@';
-  const reference = await promptStep('scene', blockout ? 'with-blockout' : 'without-blockout', {});
-  const brief = (await promptStep('scene', 'brief', { reference, facts: SLOT })).split(SLOT).join(factsText(facts));
-  const style = await promptStep('scene', 'look', {});
-  const authority = await promptStep('scene', 'facts-authority', {});
+  const reference = await promptStep('filmjam-previz', blockout ? 'with-blockout' : 'without-blockout', {});
+  const brief = (await promptStep('filmjam-previz', 'brief', { reference, facts: SLOT })).split(SLOT).join(factsText(facts));
+  const style = await promptStep('filmjam-previz', 'look', {});
+  const authority = await promptStep('filmjam-previz', 'facts-authority', {});
   // the brief is computed facts, not a script: a quoted run in it is a name or a move, never a spoken line
   const run = async (extra) => {
     const out = await composeShotAction({ text: brief + extra, references: [], roster: [], modelKey, style, authority, derive: false, dialogue: false, config }, ctx);
@@ -212,11 +210,11 @@ export const scenePrompt = async ({ facts, blockout = false, modelKey = animatic
   let gaps = sceneGaps(prompt, facts);
   if (!prompt || gaps.length) {
     const G = '@@GAPS@@';
-    prompt = await run(`\n\n${(await promptStep('scene', 'left-out', { gaps: G })).split(G).join(gaps.join('; ') || await promptStep('scene', 'left-out-all', {}))}`);
+    prompt = await run(`\n\n${(await promptStep('filmjam-previz', 'left-out', { gaps: G })).split(G).join(gaps.join('; ') || await promptStep('filmjam-previz', 'left-out-all', {}))}`);
     gaps = sceneGaps(prompt, facts);
   }
   if (!prompt) throw new Error('The previz prompt came back empty.');
   if (gaps.length) throw new Error(`The previz prompt left out ${gaps.join('; ')}. Nothing was rendered.`);
   // the blockout's role opens the prompt, word for word from the skill, so the video is always cited
-  return blockout ? `${await promptStep('scene', 'blockout-role', {})}\n\n${prompt}` : prompt;
+  return blockout ? `${await promptStep('filmjam-previz', 'blockout-role', {})}\n\n${prompt}` : prompt;
 };

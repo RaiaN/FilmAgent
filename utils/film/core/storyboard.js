@@ -103,7 +103,7 @@ export const storyboardMoments = async ({ script = '', style = '', references = 
   fitText(String(note || ''), 1500, "The director's note");
   const videoModel = defaultVideoModelKey();
   const seconds = momentSeconds(videoModel);
-  const system = await promptStep('storyboard', 'moments', { templates: await shotTemplateCatalog(), refCount: String(refs.length), minSeconds: String(seconds[0]), maxSeconds: String(seconds[1]), skill: await requireSkillLine(videoModel) });
+  const system = await promptStep('canvas-storyboard', 'moments', { templates: await shotTemplateCatalog(), refCount: String(refs.length), minSeconds: String(seconds[0]), maxSeconds: String(seconds[1]), skill: await requireSkillLine(videoModel) });
   const world = await worldNote(labels, places);
   const ask = async (retry) => {
     const { content } = await ctx.client.reason({
@@ -197,7 +197,7 @@ export const withDialogueGate = async (source, field, run, people = []) => {
   const missingIn = (o) => wanted.filter((l) => !normText(o?.[field] || '').includes(normText(l)));
   let missing = missingIn(out);
   if (missing.length && String(out?.[field] || '').trim()) {
-    out = await run(`\n\n${await stepWords('storyboard', 'dialogue-retry', {}, { lines: quotedList(missing) })}`);
+    out = await run(`\n\n${await stepWords('shot-prompt', 'dialogue-retry', {}, { lines: quotedList(missing) })}`);
     missing = missingIn(out);
   }
   return { ...out, missingDialogue: missing };
@@ -348,7 +348,7 @@ export const storyboardAuthor = async ({ script = '', span = '', beat = '', job 
   const skill = await requireSkillLine(defaultVideoModelKey());
   const tpl = SHOT_TEMPLATE_BY_ID[shotTemplate] || {}; // no id → the framing is left open, never a substituted camera
   const wanted = spanDialogueLines(span, people);
-  const step = (name, vars = {}, own = {}) => stepWords('storyboard', name, vars, own);
+  const step = (name, vars = {}, own = {}) => stepWords('canvas-storyboard', name, vars, own);
   const own = {
     script: String(script),
     span: String(span),
@@ -364,7 +364,7 @@ export const storyboardAuthor = async ({ script = '', span = '', beat = '', job 
   const run = async (retryNote) => {
     const { content } = await ctx.client.reason({
       prompt: await step('author-user', {}, { ...own, retry: retryNote || '' }),
-      systemPrompt: await promptStep('storyboard', 'author', { refCount: String(refs.length), skill }),
+      systemPrompt: await promptStep('canvas-storyboard', 'author', { refCount: String(refs.length), skill }),
       images: refs,
       modelId: getModel('reasoner', config),
       reasoningEffort: getRuntime(config).reasoningEffort,
@@ -404,15 +404,15 @@ export const composeFrameEdit = async ({ instruction = '', camera = null, annota
   const wanted = [...new Set([...text.matchAll(/\[Image \d+\]/g)].map((m) => m[0]))];
   // Drawn marks on the frame are part of the instruction: they say WHERE to change, and the
   // result must carry none of them.
-  const systemPrompt = await promptStep('storyboard', 'edit-compose', {
+  const systemPrompt = await promptStep('canvas-storyboard', 'edit-compose', {
     refCount: String(refs.length),
-    cameraLine: camera ? await promptStep('storyboard', 'edit-camera-change', { camera: cameraWords(camera) }) : await promptStep('storyboard', 'edit-camera-keep'),
-    marksLine: annotated ? `\n${await promptStep('storyboard', 'edit-marks')}\n` : '',
+    cameraLine: camera ? await promptStep('canvas-storyboard', 'edit-camera-change', { camera: cameraWords(camera) }) : await promptStep('canvas-storyboard', 'edit-camera-keep'),
+    marksLine: annotated ? `\n${await promptStep('canvas-storyboard', 'edit-marks')}\n` : '',
     skill: await requireSkillLine(imageModel),
   });
   const run = async (retry) => {
     const { content } = await ctx.client.reason({
-      prompt: (await stepWords('storyboard', 'edit-compose-user', {}, { instruction: text })) + retry,
+      prompt: (await stepWords('canvas-storyboard', 'edit-compose-user', {}, { instruction: text })) + retry,
       systemPrompt,
       images: refs,
       modelId: getModel('reasoner', config),
@@ -423,7 +423,7 @@ export const composeFrameEdit = async ({ instruction = '', camera = null, annota
   let prompt = await run('');
   let missing = wanted.filter((t) => !prompt.includes(t));
   if (!prompt || missing.length) {
-    prompt = await run(`\n\n${missing.length ? await promptStep('storyboard', 'edit-compose-retry', { missing: missing.join(', ') }) : await promptStep('storyboard', 'edit-compose-retry-empty')}`);
+    prompt = await run(`\n\n${missing.length ? await promptStep('canvas-storyboard', 'edit-compose-retry', { missing: missing.join(', ') }) : await promptStep('canvas-storyboard', 'edit-compose-retry-empty')}`);
     missing = wanted.filter((t) => !prompt.includes(t));
   }
   if (!prompt) throw new Error('The edit prompt came back empty.');
@@ -441,8 +441,8 @@ export const storyboardKeyframe = async ({ body = '', shotTemplate = '', style =
   if (frameEdit && composeEdit) {
     ({ prompt, missing: editMissing } = await composeFrameEdit({ instruction: body, camera, annotated: frameEditAnnotated, refs: images, imageModel, config }, ctx));
   } else if (frameEdit) {
-    const change = [camera ? await promptStep('storyboard', 'frame-edit-reframe', { camera: cameraWords(camera) }) : '', String(body || '').trim()].filter(Boolean).join(' ');
-    prompt = await stepWords('storyboard', frameEditAnnotated ? 'frame-edit-drawn' : 'frame-edit', {}, { instruction: fitText(change, 2000, 'The edit') });
+    const change = [camera ? await promptStep('image-prompt', 'frame-edit-reframe', { camera: cameraWords(camera) }) : '', String(body || '').trim()].filter(Boolean).join(' ');
+    prompt = await stepWords('image-prompt', frameEditAnnotated ? 'frame-edit-drawn' : 'frame-edit', {}, { instruction: fitText(change, 2000, 'The edit') });
   } else {
     prompt = await composeKeyframePrompt({ body, shotTemplate, style, expression, ethnicity });
   }
@@ -564,14 +564,20 @@ export const storyboardPanels = async ({ script = '', style = '', references = [
 // last, so the director sees the shot before anything is filmed. `before` and `after` say what the
 // shot picks up from and hands on to: { panel } is a neighbour's panel as its board has it,
 // { words } its words in the script when it has no board, and none of them the film's first or
-// last shot. `before.figures` are the plates that panel shows, by their number here: a first panel
-// that shows none of them does not follow from it, unless the script jumps. The answer's `follows`
-// are the plates the first panel shares with it.
+// last shot. `before.figures` are the plates that panel shows, by their number here: a first frame
+// (the first panel and the panels that hold it) that shows none of them does not follow from it,
+// unless the script jumps. The answer's `follows` are the plates the first frame shares with it.
 const MIN_BOARD_PANELS = 2;
+// The most panels one sheet is drawn with.
+export const BOARD_PANELS_MAX = 12;
+// The screen a board's panels are frames of.
+export const BOARD_FRAME = '16:9';
+// A panel's action is lettered under it as its caption: a few plain words.
+export const BOARD_CAPTION_WORDS = 12;
+const wordsIn = (s) => String(s).trim().split(/\s+/).filter(Boolean).length;
+const CITES_A_PLATE = /\[\s*Image\s*\d+\s*\]/i;
 // How many plates one board's planner is shown.
 export const BOARD_PLATES = 10;
-// A sheet's grid holds its panels and nothing else: one row up to this many, then two rows, then three.
-const BOARD_ROW = 3;
 const SAYS_SOMETHING = /[\p{L}\p{N}]/u;
 // What of a shot's words no panel quotes (`left`), and which panels quote words that are not there
 // after the panel before (`stray`, by number). Words are compared without their layout: case,
@@ -606,7 +612,7 @@ export const shotBoard = async ({ words = '', script = '', heading = '', landmar
   fitText(text, 12000, "The shot's words");
   const film = String(script || '').trim() ? `${await stepWords('storyboard', 'shot-board-film', {}, { script: fitText(String(script).trim(), 12000, 'The script') })}\n` : '';
   fitText(String(note || ''), 1500, "The director's note");
-  const system = await stepWords('storyboard', 'shot-board', { refCount: String(refs.length) });
+  const system = await stepWords('storyboard', 'shot-board', { refCount: String(refs.length), captionWords: String(BOARD_CAPTION_WORDS), maxPanels: String(BOARD_PANELS_MAX) });
   const place = String(landmarks || '').trim() ? `${await stepWords('storyboard', 'shot-board-place', {}, { landmarks })}\n` : '';
   const beforeNote = await neighbourNote(before, { panel: 'shot-board-before', words: 'shot-board-before-words', none: 'shot-board-first' });
   const afterNote = await neighbourNote(after, { panel: 'shot-board-after-panel', words: 'shot-board-after', none: 'shot-board-last' });
@@ -625,11 +631,16 @@ export const shotBoard = async ({ words = '', script = '', heading = '', landmar
       carries: String(raw.carries || '').replace(/\s+/g, ' ').trim(),
       // The film's first shot follows nothing, so it cannot jump from it.
       jump: !!(before?.panel || before?.words) && raw.jump === true,
-      panels: (Array.isArray(raw.panels) ? raw.panels : []).map((m) => {
+      panels: (Array.isArray(raw.panels) ? raw.panels : []).map((m, i) => {
         const figs = Array.isArray(m?.figures) ? [...new Set(m.figures.map((x) => Number(x)))] : [];
         return {
-          // The quote keeps its line breaks: it is the script's own text.
+          // The camera has not moved since the panel before: the same frame, the action further along.
+          holds: i > 0 && m?.holds === true,
+          // The quote keeps its line breaks: it is the script's own text. A panel that goes on with
+          // words already quoted has none.
           quote: String(m?.quote || '').trim(),
+          // What is being done in the panel, in one line: a board shows action, never a pose.
+          action: String(m?.action || '').replace(/\s+/g, ' ').trim(),
           body: String(m?.body || '').replace(/\s+/g, ' ').trim(),
           figures: figs.filter((x) => x >= 1 && x <= refs.length),
           badFigures: figs.filter((x) => !(x >= 1 && x <= refs.length)),
@@ -638,21 +649,31 @@ export const shotBoard = async ({ words = '', script = '', heading = '', landmar
     };
   };
   const carried = before?.panel ? (before.figures || []).filter((n) => n >= 1 && n <= refs.length) : [];
-  const followsOf = (board) => carried.filter((n) => board.panels[0]?.figures.includes(n));
+  // The shot's first frame: its first panel and the panels that hold it.
+  const opening = (board) => { const cut = board.panels.findIndex((m, i) => i > 0 && !m.holds); return board.panels.slice(0, cut < 0 ? board.panels.length : cut); };
+  const followsOf = (board) => carried.filter((n) => opening(board).some((m) => m.figures.includes(n)));
   const problemsOf = (board) => {
     if (board.panels.length < MIN_BOARD_PANELS) return [`${board.panels.length} panels came back: a shot's board has at least ${MIN_BOARD_PANELS}, its first frame and its last`];
+    if (board.panels.length > BOARD_PANELS_MAX) return [`${board.panels.length} panels came back: a shot's board has at most ${BOARD_PANELS_MAX}`];
     const out = [];
     const src = normText(text);
     board.panels.forEach((m, i) => {
       const tag = `panel ${i + 1}`;
-      if (!normText(m.quote) || !src.includes(normText(m.quote))) out.push(`${tag}: its quote is not word-for-word in the shot's words`);
+      if (m.quote && (!normText(m.quote) || !src.includes(normText(m.quote)))) out.push(`${tag}: its quote is not word-for-word in the shot's words`);
+      if (!m.action) out.push(`${tag}: no action — say who is doing what at this instant`);
+      else if (wordsIn(m.action) > BOARD_CAPTION_WORDS) out.push(`${tag}: its action is ${wordsIn(m.action)} words; a caption is at most ${BOARD_CAPTION_WORDS}`);
+      else if (CITES_A_PLATE.test(m.action)) out.push(`${tag}: its action cites a reference; a caption is plain words`);
       if (!m.body) out.push(`${tag}: no body`);
       if (m.badFigures.length) out.push(`${tag}: figures ${m.badFigures.join(', ')} are not attached (${refs.length} references)`);
     });
-    const { left, stray } = boardCoverage(text, board.panels.map((m) => m.quote));
+    // A board with no frame held shows moments, not an action happening.
+    if (!board.panels.some((m) => m.holds)) out.push('no panel holds the frame of the one before it: follow an action through two or three panels from one camera position');
+    const quoting = board.panels.map((m, i) => ({ n: i + 1, quote: m.quote })).filter((x) => x.quote);
+    const { left, stray: strayOf } = boardCoverage(text, quoting.map((x) => x.quote));
+    const stray = strayOf.map((k) => quoting[k - 1].n);
     if (stray.length) out.push(`panels ${stray.join(', ')} quote words out of the script's order, or words another panel already quotes`);
     left.forEach((gap) => out.push(`no panel shows these words of the shot: ${quotedList([gap])}`));
-    if (carried.length && !board.jump && !followsOf(board).length) out.push(`the first panel shows none of what the shot before ended on (${carried.map((n) => `[Image ${n}]`).join(', ')}): it picks up from there, or jump is true when the script jumps`);
+    if (carried.length && !board.jump && !followsOf(board).length) out.push(`the first frame shows none of what the shot before ended on (${carried.map((n) => `[Image ${n}]`).join(', ')}): it picks up from there, or jump is true when the script jumps`);
     return out;
   };
   let board = await ask('');
@@ -668,17 +689,20 @@ export const shotBoard = async ({ words = '', script = '', heading = '', landmar
 };
 
 // A shot's board as one picture: its panels in order on one sheet, drawn from the shot's plates
-// ([Image N] in a panel's body is the Nth of `references`). `style` is the director's look; with
+// ([Image N] in a panel's body is the Nth of `references`), every panel the screen's own frame,
+// each with its action lettered under it and an arrow along its movement; a panel that holds is
+// drawn as the frame before it, a moment later. `style` is the director's look; with
 // none, the look boards are drawn in.
 export const shotBoardSheet = async ({ panels = [], style = '', references = [], imageModel = defaultImageModelKey(), config } = {}, ctx) => {
   const images = fitList(references, imageRefCap(imageModel), 'reference images');
   const count = panels.length;
-  const rows = Math.min(BOARD_ROW, Math.ceil(count / BOARD_ROW));
-  const cols = Math.ceil(count / rows);
-  const lines = (await Promise.all(panels.map((m, i) => stepWords('storyboard', 'shot-sheet-panel', { n: String(i + 1) }, { body: m.body })))).join(' ');
+  // The sheet has the screen's own shape, so its panels keep theirs in a grid as wide as it is tall.
+  const cols = Math.ceil(Math.sqrt(count));
+  const rows = Math.ceil(count / cols);
+  const lines = (await Promise.all(panels.map((m, i) => stepWords('storyboard', i > 0 && m.holds ? 'shot-sheet-panel-held' : 'shot-sheet-panel', { n: String(i + 1), before: String(i) }, { body: m.body, caption: m.action })))).join(' ');
   const look = String(style || '').trim() ? `${await stepWords('storyboard', 'keyframe-style', {}, { style: String(style).trim() })}.` : await promptStep('storyboard', 'shot-sheet-look');
   const { url, cacheUrl } = await ctx.client.generateImage({
-    prompt: await stepWords('storyboard', 'shot-sheet-image', { rows: String(rows), cols: String(cols), count: String(count) }, { panels: lines, style: look }),
+    prompt: await stepWords('storyboard', 'shot-sheet-image', { rows: String(rows), cols: String(cols), count: String(count), ratio: BOARD_FRAME }, { panels: lines, style: look }),
     referenceImages: images,
     size: keyframeImageSize(imageModel),
     model: getModel(imageModel, config),
@@ -710,12 +734,12 @@ export const storyboardSheet = async ({ shots = [], style = '', title = '', refe
 export const storyboardShotBody = async ({ script = '', beat = '', figures = [], style = '', references = [], config } = {}, ctx) => {
   const refs = fitList(references, 8, 'reference images');
   const { content } = await ctx.client.reason({
-    prompt: await stepWords('storyboard', 'frame-user', { figures: JSON.stringify((figures || []).filter((x) => x >= 1 && x <= refs.length)) }, {
-      script: String(script || '').trim() || await promptStep('storyboard', 'frame-script-unset'),
-      beat: beat || await promptStep('storyboard', 'frame-shot-unset'),
+    prompt: await stepWords('canvas-storyboard', 'frame-user', { figures: JSON.stringify((figures || []).filter((x) => x >= 1 && x <= refs.length)) }, {
+      script: String(script || '').trim() || await promptStep('canvas-storyboard', 'frame-script-unset'),
+      beat: beat || await promptStep('canvas-storyboard', 'frame-shot-unset'),
       style: String(style || '').trim() || await promptStep('storyboard', 'style-unset'),
     }),
-    systemPrompt: await promptStep('storyboard', 'frame', { refCount: String(refs.length) }),
+    systemPrompt: await promptStep('canvas-storyboard', 'frame', { refCount: String(refs.length) }),
     images: refs,
     modelId: getModel('reasoner', config),
     reasoningEffort: getRuntime(config).reasoningEffort,
@@ -736,8 +760,8 @@ export const enhanceStill = async ({ imageUrl, context = '', imageModel = defaul
   if (!imageUrl) throw new Error('Enhance needs the rendered still.');
   if (onPhase) onPhase('look'); // step 1 of 2 — the VLM studies the frame
   const { content } = await ctx.client.reason({
-    prompt: await promptStep('storyboard', 'enhance-user'),
-    systemPrompt: await stepWords('storyboard', 'enhance', {}, { context: String(context || '').trim() ? `\n${await stepWords('storyboard', 'enhance-context', {}, { context: fitText(String(context || ''), 1200, "The shot's text") })}\n` : '' }),
+    prompt: await promptStep('canvas-storyboard', 'enhance-user'),
+    systemPrompt: await stepWords('canvas-storyboard', 'enhance', {}, { context: String(context || '').trim() ? `\n${await stepWords('canvas-storyboard', 'enhance-context', {}, { context: fitText(String(context || ''), 1200, "The shot's text") })}\n` : '' }),
     images: [imageUrl],
     modelId: getModel('reasoner', config),
     reasoningEffort: getRuntime(config).reasoningEffort,

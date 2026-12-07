@@ -128,7 +128,7 @@ export const characterVariations = async ({ imageUrl, direction = '', count = 4,
   // planned item is an INSTRUCTION — the edit grammar keeps identity/geometry pinned and
   // changes only what the instruction names (drift died with the re-compose approach).
   const SLOT = '@@EDIT@@';
-  const wrapper = await promptStep('storyboard', 'frame-edit', { instruction: SLOT });
+  const wrapper = await promptStep('image-prompt', 'frame-edit', { instruction: SLOT });
   const specs = items.map((it, i) => ({
     prompt: wrapper.split(SLOT).join(fitText(it.prompt, 2000, `Planned edit "${it.label || i + 1}"`)),
     referenceImages: [source], label: it.label || `Variation ${i + 1}`, meta: { planLabel: it.label, instruction: it.prompt },
@@ -159,7 +159,7 @@ export const locationVariations = async ({ imageUrl, direction = '', count = 4, 
   const items = await planPrompts({ task: 'locationVariations', count: n, direction, references: [source], imageModel, config }, ctx);
   // Same edit-locked foundation: coverage = reframe instructions, states = change-only.
   const SLOT = '@@EDIT@@';
-  const wrapper = await promptStep('storyboard', 'frame-edit', { instruction: SLOT });
+  const wrapper = await promptStep('image-prompt', 'frame-edit', { instruction: SLOT });
   const specs = items.map((it, i) => ({
     prompt: wrapper.split(SLOT).join(fitText(it.prompt, 2000, `Planned edit "${it.label || i + 1}"`)),
     referenceImages: [source], label: it.label || `Coverage ${i + 1}`, meta: { planLabel: it.label, instruction: it.prompt },

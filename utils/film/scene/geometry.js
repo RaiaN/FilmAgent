@@ -136,8 +136,8 @@ export const moveSeen = (scene, from, to, p, pEnd = p) => {
   return { from: a, to: b, kinds: kinds.length ? kinds : ['stays in place in frame'] };
 };
 
-// THE LENS TABLE: which description a focal length takes. The descriptions are the scene prompt
-// file's lens steps; a bare number never goes to Seedance (the lens test: the number alone was
+// THE LENS TABLE: which description a focal length takes. The descriptions are the
+// filmjam-previz file's lens steps; a bare number never goes to Seedance (the lens test: the number alone was
 // ignored; the visible description held).
 export const LENSES = [
   { max: 20, step: 'lens-ultra-wide' },
@@ -151,7 +151,7 @@ export const LENSES = [
 export const lensStep = (lens) => LENSES.find((l) => lens <= l.max).step;
 const acrossWords = (lens) => `about ${Math.round(hfovOf(lens))}° across`;
 // A lens as a prompt says it. The prompt files must have been read.
-const lensText = (lens) => `${promptStepNow('scene', lensStep(lens))} (${acrossWords(lens)})`;
+const lensText = (lens) => `${promptStepNow('filmjam-previz', lensStep(lens))} (${acrossWords(lens)})`;
 // The same for a screen: until the prompt files are read it shows the angle alone, and asks for them.
 let asked = false;
 export const lensWords = (lens) => {

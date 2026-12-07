@@ -10,7 +10,7 @@ import { startTake } from './core/shoot';
 import { runWithConcurrency } from './core/parallel';
 import { composeShotAction, editShotAction } from './core/shot';
 import { CAST_ROLE, castDraftFromParsed, castPlanFromIdea, lengthOff, plateEdit, storyboardKeyframe, sheetSeconds, BOARD_PLATES, shotBoard, shotBoardSheet, storyboardPanels, storyboardSheet } from './core/storyboard';
-import { lookPassBrief, previzRenderModel, sceneGaps, scenePrompt, schematicStays } from './core/previz';
+import { lookPassBrief, previzRenderModel, sceneGaps, scenePrompt } from './core/previz';
 import { layoutScene } from './core/layout';
 import { MAX_SECONDS as LAYOUT_MAX_SECONDS, MIN_SECONDS as LAYOUT_MIN_SECONDS, camerasOf, normalizeScene } from './scene/format';
 import { shotFacts } from './scene/geometry';
@@ -108,7 +108,7 @@ export const FILM_TOOLS = [
   tool('storyboard', "Draw the film's storyboard, so the director sees the film before anything is filmed. A film with a shot list gets one board for each shot, in the film's order: the shot's own words in the script as numbered panels from its first frame to its last, drawn from the shot's plates, the first panel picking up where the shot before ended. With shot, draws that one shot's board again. A film with no shot list gets its script's key moments as numbered panels on ONE sheet, with every panel's motion prompt and length. Returns when it is done.", { ...PROJECT, shot: str('The one shot to draw the board of, e.g. "020". Leave out for every shot.'), script: str("Only for a film with no shot list: the script, the director's words unchanged. Leave out to use the film's script."), panels: { type: 'integer', minimum: 1, description: 'Only for a film with no shot list: how many panels, if the director named a number.' }, refs: names('Only for a film with no shot list: pictures of the cast and world, in order.'), style: str('The look, if they named one. Left out, boards are pencil drawings.'), note: str("The director's note on the board."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project']),
   tool('previz_video', "Make a previz video from a FilmJam layout: where everyone stands, how they move and how each camera frames them, as a grey blockout draft with no sound. Give a layout as scene (elements with positions in metres, cameras with lens and cut order) or a saved plan that holds one. The layout is kept in the film as a plan. Returns at once; use wait.", { ...PROJECT, scene: { type: 'object', description: 'The layout: { ratio, title, elements: [...] }.' }, plan: str('A saved plan holding a layout, e.g. P2, instead of scene.'), shot: str('The shot it is for, e.g. "020". Left out, it stays in its layout\'s shot; a new layout opens the next shot.'), blockout: { type: 'boolean', description: 'Send the blockout video of the layout with the prompt. On unless told otherwise.' }, prompt: str('A prompt already written for this layout by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered or saved.' }, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project']),
   tool('look_pass', "Turn a finished previz take into the real shot with the plates its FilmJam layout gives people and objects: an edit of the take that keeps every path, camera and cut, each coloured shape becoming its plate. Shapes with no plate are named. Always 1080p MOV. Returns at once; use wait.", { ...PROJECT, source: str('The previz take, e.g. T4.'), plates: { type: 'object', description: "Looks as an object: each key a shape's name in the layout, each value the picture it becomes, by name (e.g. C2), over the ones the layout holds; an empty value drops that look. Only the ones the director listed." }, prompt: str('A prompt already written for this take by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered.' }, label: str('What it is.') }, ['project', 'source']),
-  tool('layout_scene', "Lay a shot of the shot list out on FilmJam, as a layout artist stages a storyboard: its set, its people (with their plates) and props, a camera for each cut and every move, in metres, from the shot's sheet. It is kept as a plan and FilmJam opens on it for the director to adjust. Renders nothing. Returns when it is done.", { ...PROJECT, shot: str('The shot it is for, e.g. "020".'), scene: str('Instead of shot: its title.'), note: str("The director's note, if any.") }, ['project']),
+  tool('layout_scene', "Lay a shot of the shot list out on FilmJam: its set, its people (with their plates) and props, a camera for each cut and every move, in metres, from the shot's sheet. It is kept as a plan and FilmJam opens on it for the director to adjust. Renders nothing. Returns when it is done.", { ...PROJECT, shot: str('The shot it is for, e.g. "020".'), scene: str('Instead of shot: its title.'), note: str("The director's note, if any.") }, ['project']),
   tool('save_scene', 'Keep a layout from FilmJam in the film as a new plan. Renders nothing.', { ...PROJECT, scene: { type: 'object', description: 'The layout.' }, from: str('The plan it was changed from, if any.'), shot: str('The shot it is for, e.g. "020". Left out, it stays in the shot of the plan it was changed from; a new layout opens the next shot.') }, ['project', 'scene']),
   tool('grab_frame', 'Take one frame of a video as a picture in the film, from the master, to use as a reference. Renders nothing.', { ...PROJECT, name: str('The video, e.g. T3.'), at: { type: 'number', description: 'Seconds into it.' }, last: { type: 'boolean', description: 'Its last frame instead.' } }, ['project', 'name']),
   tool('edit_image', "Edit a picture from the director's words, optionally with their drawn marks. The new version sits beside the picture it edits. Returns when it is done.", { ...PROJECT, source: str('The picture to edit, e.g. R1.'), marked: str('The copy with their red marks on it, if they drew any.'), instruction: str("The director's words, unchanged."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project', 'source', 'instruction']),
@@ -539,9 +539,9 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         // The sheet is drawn from the plates its panels use, numbered in their own order.
         const used = plates.filter((v, n) => board.panels.some((m) => m.figures.includes(n + 1)));
         const renumbered = (body, to) => body.replace(/\[Image (\d+)\]/g, (whole, n) => (plates[n - 1] ? to(plates[n - 1]) : whole));
-        const panels = board.panels.map((m) => ({ quote: m.quote, body: renumbered(m.body, (v) => `@${v.name}`), refs: m.figures.map((n) => plates[n - 1].name) }));
+        const panels = board.panels.map((m) => ({ ...(m.holds ? { holds: true } : {}), quote: m.quote, action: m.action, body: renumbered(m.body, (v) => `@${v.name}`), refs: m.figures.map((n) => plates[n - 1].name) }));
         written.set(t.code, panels);
-        plans.push({ code: t.code, words: wordsOf(t), used, board, panels, noPlate, leftOut, follows: board.follows.map((n) => plates[n - 1].name), carries: renumbered(board.carries, (v) => `@${v.name}`), drawn: board.panels.map((m) => ({ body: renumbered(m.body, (v) => `[Image ${used.indexOf(v) + 1}]`) })) });
+        plans.push({ code: t.code, words: wordsOf(t), used, board, panels, noPlate, leftOut, follows: board.follows.map((n) => plates[n - 1].name), carries: renumbered(board.carries, (v) => `@${v.name}`), drawn: board.panels.map((m) => ({ holds: m.holds, action: m.action, body: renumbered(m.body, (v) => `[Image ${used.indexOf(v) + 1}]`) })) });
       } catch (e) {
         stopped = `Shot ${t.code}: ${e.message || String(e)}`;
         break;
@@ -844,7 +844,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const plate = plateOf(base);
         const row = { kind: 'plate', label: el.name, parent: plate.id, refs: [plate.name], tags: ['view'], ...pictureShot(plate) };
         return drawn(project, row, async () => {
-          const instruction = await promptStep('scene-views', 'view', { place: base.name, landmarks: shot.sheet.landmarks, from: el.desc });
+          const instruction = await promptStep('camera-views', 'view', { place: base.name, landmarks: shot.sheet.landmarks, from: el.desc });
           const out = await plateEdit({ instruction, refs: [mediaOf(plate)], imageModel }, ctx);
           return { url: out.cacheUrl || out.url, prompt: out.prompt };
         }, () => ({}), { at: 'element', id: el.id });
@@ -1243,8 +1243,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       });
       let out;
       try {
-        // A schematic stays a diagram: without its style the frame editor makes it a photograph.
-        out = await storyboardKeyframe({ body: src.plan ? `${instruction}\n${await schematicStays()}` : instruction, refs: [mediaOf(marks || src)], imageModel, frameEdit: true, frameEditAnnotated: !!marks }, ctx);
+        out = await storyboardKeyframe({ body: instruction, refs: [mediaOf(marks || src)], imageModel, frameEdit: true, frameEditAnnotated: !!marks }, ctx);
       } catch (e) {
         return keep(project, vid, `The edit of ${src.name}`, { status: 'failed', error: e.message || String(e) }, settle);
       }

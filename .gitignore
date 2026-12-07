@@ -41,3 +41,5 @@ asset-ids.txt
 .gitignore
 tools
 tools
+# every prompt file is tracked
+!skills/tools/

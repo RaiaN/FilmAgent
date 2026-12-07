@@ -128,10 +128,12 @@ describe("a shot's board", () => {
     ] });
     return { ...laid, names: { R: 3 }, elements: laid.elements.map((e) => ({ ...e, ...(PLATES[e.name] || {}) })) };
   };
-  const panel = (quote, figures, body) => ({ quote, figures, body });
+  const panel = (quote, figures, body) => ({ quote, action: `Dan acts: ${quote}`, figures, body });
+  // a panel that holds the frame of the one before it
+  const held = (p) => ({ ...p, holds: true });
   // [Image 1] is Dan and [Image 2] the shot's own place: the order a board's plates are given in.
-  const FIRST = { carries: '', jump: false, panels: [panel('Dan opens the door.', [1, 2], 'Dan in [Image 1] opens the door of [Image 2]'), panel('The sea is gone.', [1], 'Dan in [Image 1] stares at dry sand')] };
-  const SECOND = { carries: 'Dan in [Image 1], out of breath', jump: false, panels: [panel('Dan runs along the wall.', [1, 2], 'Dan in [Image 1] runs along the wall of [Image 2]'), panel('He stops.', [1], 'Dan in [Image 1] stands still')] };
+  const FIRST = { carries: '', jump: false, panels: [panel('Dan opens the door.', [1, 2], 'Dan in [Image 1] opens the door of [Image 2]'), held(panel('The sea is gone.', [1], 'Dan in [Image 1] stares at dry sand'))] };
+  const SECOND = { carries: 'Dan in [Image 1], out of breath', jump: false, panels: [panel('Dan runs along the wall.', [1, 2], 'Dan in [Image 1] runs along the wall of [Image 2]'), held(panel('He stops.', [1], 'Dan in [Image 1] stands still'))] };
   const boards = (...list) => {
     const s = setup({ studio: filmOf() });
     const asked = [];
@@ -147,12 +149,19 @@ describe("a shot's board", () => {
     expect(s.asked).toHaveLength(2);
     expect(s.asked.map((a) => a.images)).toEqual([['dan.png', 'flat.png'], ['dan.png', 'street.png']]);
     WORDS.forEach((w, i) => expect(s.asked[i].prompt).toContain(w));
+    // each panel's action is its caption on the sheet
+    const sheet = s.seen.images.find((i) => i.prompt.includes('opens the door of'));
+    expect(sheet.prompt).toContain('Its caption: "Dan acts: Dan opens the door."');
+    expect(sheet.prompt).toContain('Its caption: "Dan acts: The sea is gone."');
+    // every panel is the screen's frame, and a panel that holds is drawn as the one before it, a moment later
+    expect(sheet.prompt).toContain('the same wide 16:9 rectangle');
+    expect(sheet.prompt).toContain('Panel 2 keeps the frame of panel 1, a moment later: Dan in [Image 1] stares at dry sand');
     // a sheet is drawn from the plates its panels use
     expect(s.seen.images.map((i) => i.referenceImages).sort()).toEqual([['dan.png', 'flat.png'], ['dan.png', 'street.png']]);
     const { panels } = await s.tools.call('read_result', { project: 'film', name: 'R4' });
     expect(panels).toEqual([
-      { quote: 'Dan opens the door.', body: 'Dan in @R1 opens the door of @R2', refs: ['R1', 'R2'] },
-      { quote: 'The sea is gone.', body: 'Dan in @R1 stares at dry sand', refs: ['R1'] },
+      { quote: 'Dan opens the door.', action: 'Dan acts: Dan opens the door.', body: 'Dan in @R1 opens the door of @R2', refs: ['R1', 'R2'] },
+      { holds: true, quote: 'The sea is gone.', action: 'Dan acts: The sea is gone.', body: 'Dan in @R1 stares at dry sand', refs: ['R1'] },
     ]);
   });
 
@@ -166,8 +175,8 @@ describe("a shot's board", () => {
     expect(out.boards[1].jump).toBeUndefined();
   });
 
-  test('a first panel with nobody the shot before ended on is asked for once more; a jump is said', async () => {
-    const empty = { ...SECOND, panels: [panel('Dan runs along the wall.', [2], 'The wall of [Image 2], nobody on it'), SECOND.panels[1]] };
+  test('a first frame with nobody the shot before ended on is asked for once more; a jump is said', async () => {
+    const empty = { ...SECOND, panels: [panel('Dan runs along the wall.', [2], 'The wall of [Image 2], nobody on it'), panel('He stops.', [1], 'Dan in [Image 1] stands still'), held(panel('', [1], 'Dan in [Image 1], still there'))] };
     const s = boards(FIRST, empty, { ...empty, jump: true });
     const out = await s.tools.call('storyboard', { project: 'film' });
     expect(s.asked).toHaveLength(3);
@@ -226,7 +235,7 @@ describe("a shot's board", () => {
   test('someone with no plate is named with the board', async () => {
     const studio = filmOf();
     const s = setup({ studio: { ...studio, elements: studio.elements.map((e) => (e.name === 'Dan' ? { ...e, picked: null, versions: [] } : e)) } });
-    const board = { carries: '', jump: false, panels: [panel('Dan opens the door.', [1], 'A man opens the door of [Image 1]'), panel('The sea is gone.', [], 'Dry sand to the horizon')] };
+    const board = { carries: '', jump: false, panels: [panel('Dan opens the door.', [1], 'A man opens the door of [Image 1]'), held(panel('The sea is gone.', [], 'Dry sand to the horizon'))] };
     s.client.reason.mockImplementation(async () => ({ content: JSON.stringify(board) }));
     const out = await s.tools.call('storyboard', { project: 'film', shot: '010' });
     expect(out.boards[0]).toMatchObject({ shot: '010', no_plate: ['Dan'] });

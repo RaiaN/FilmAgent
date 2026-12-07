@@ -6,7 +6,6 @@
 import { createBrowserClient } from './core/client';
 import { ROOT_CONFIG, maxShotSeconds, defaultVideoModelKey, imageModelKeyOf } from './suiteConfig';
 import * as ops from './core/operations';
-import * as director from './core/director';
 import { buildAnimatePrompt } from './core/operations';
 import { castFromIdea } from './core/storyboard';
 import { SIZE_TIERS as IMAGE_RESOLUTIONS, ASPECT_RATIOS as IMAGE_RATIOS } from './imageSizes';
@@ -99,12 +98,6 @@ const variationHooks = (layerId, anchor, src, { onAsset, onPendingAsset, onResol
     onFail: (i, msg) => { if (onFailAsset && ids[i]) onFailAsset(ids[i], msg); },
   };
 };
-
-// Concierge intake: classify a pile of uploaded images into recipe bible roles, and
-// report which required roles are still missing ("do you have XYZ?"). An injected
-// `client` (e.g. trace-wrapped) wins over the plain browser one.
-export const classifyAssets = ({ client, images = [], idea = '', roles = [], requiredRoles = [] }) =>
-  director.classifyAssets({ images, idea, roles, requiredRoles }, client ? { client } : browserCtx());
 
 // ---- agents -------------------------------------------------------------------
 

@@ -128,8 +128,9 @@ describe('key moments', () => {
 
 describe("a shot's board", () => {
   const WORDS = 'Dan opens the door. The sea is gone.\nHe steps out.';
-  const panel = (quote, figures = []) => ({ quote, figures, body: `the frame of ${quote}` });
-  const WHOLE = { carries: '', jump: false, panels: [panel('Dan opens the door.'), panel('The sea is gone.'), panel('He steps out.')] };
+  const panel = (quote, figures = []) => ({ quote, action: `doing ${quote}`, figures, body: `the frame of ${quote}` });
+  // the second panel holds the first one's frame: the door, further open
+  const WHOLE = { carries: '', jump: false, panels: [panel('Dan opens the door.'), { ...panel('The sea is gone.'), holds: true }, panel('He steps out.')] };
 
   test('the words no panel quotes are found, whatever the layout of the quotes', () => {
     expect(boardCoverage(WORDS, ['DAN opens the door', 'the sea is gone.', 'He steps   out'])).toEqual({ left: [], stray: [] });
@@ -144,6 +145,8 @@ describe("a shot's board", () => {
     const ctx = answers(WHOLE);
     const out = await shotBoard({ words: WORDS, heading: 'INT. FLAT - NIGHT' }, ctx);
     expect(out.panels.map((m) => m.quote)).toEqual(WHOLE.panels.map((m) => m.quote));
+    expect(out.panels.map((m) => m.holds)).toEqual([false, true, false]);
+    expect(ctx.client.reason.mock.calls[0][0].systemPrompt).toContain('at most 12');
     expect(out).toMatchObject({ follows: [], jump: false });
     expect(ctx.client.reason).toHaveBeenCalledTimes(1);
     expect(ctx.client.reason.mock.calls[0][0].prompt).toContain(WORDS);
@@ -164,12 +167,51 @@ describe("a shot's board", () => {
     const unattached = { ...WHOLE, panels: [panel('Dan opens the door.', [2]), ...WHOLE.panels.slice(1)] };
     await expect(shotBoard({ words: WORDS, references: ['dan.png'], labels: ['Dan'] }, answers(unattached, unattached))).rejects.toThrow(/panel 1: figures 2 are not attached \(1 references\)/);
   });
-  test('the first panel shows someone the shot before ended on, or the board says the script jumps', async () => {
+  test('an action is followed through frames that hold: a board of cuts alone is asked for once more, then an error', async () => {
+    const cuts = { ...WHOLE, panels: WHOLE.panels.map((m) => ({ ...m, holds: false })) };
+    const fixed = answers(cuts, WHOLE);
+    await expect(shotBoard({ words: WORDS }, fixed)).resolves.toMatchObject({ panels: [{ holds: false }, { holds: true }, { holds: false }] });
+    expect(fixed.client.reason.mock.calls[1][0].prompt).toMatch(/no panel holds the frame of the one before it/);
+    await expect(shotBoard({ words: WORDS }, answers(cuts, cuts))).rejects.toThrow(/no panel holds the frame of the one before it/);
+    // the first panel has no panel before it to hold
+    const first = { ...WHOLE, panels: [{ ...WHOLE.panels[0], holds: true }, ...WHOLE.panels.slice(1).map((m) => ({ ...m, holds: false }))] };
+    await expect(shotBoard({ words: WORDS }, answers(first, first))).rejects.toThrow(/no panel holds the frame/);
+  });
+  test('a panel that goes on with words already quoted quotes nothing, and the rest still cover the shot in order', async () => {
+    const on = { ...WHOLE, panels: [WHOLE.panels[0], { ...panel(''), action: 'the door swings wide', body: 'the door, wide open', holds: true }, { ...panel('The sea is gone.'), holds: false }, WHOLE.panels[2]] };
+    await expect(shotBoard({ words: WORDS }, answers(on))).resolves.toMatchObject({ panels: [{ quote: 'Dan opens the door.' }, { quote: '', holds: true }, { quote: 'The sea is gone.' }, { quote: 'He steps out.' }] });
+    const twice = { ...on, panels: [on.panels[0], on.panels[1], on.panels[2], { ...panel('The sea is gone.') }] };
+    await expect(shotBoard({ words: WORDS }, answers(twice, twice))).rejects.toThrow(/panels 4 quote words out of the script's order, or words another panel already quotes/);
+  });
+  test('a board is at most the panels one sheet holds', async () => {
+    const many = { ...WHOLE, panels: [...WHOLE.panels, ...Array.from({ length: 10 }, () => ({ ...panel(''), holds: true }))] };
+    await expect(shotBoard({ words: WORDS }, answers(many, many))).rejects.toThrow(/13 panels came back: a shot's board has at most 12/);
+  });
+  test('a panel that says nothing is being done is asked for once more, then the board is an error', async () => {
+    const posed = { ...WHOLE, panels: [{ ...panel('Dan opens the door.'), action: ' ' }, ...WHOLE.panels.slice(1)] };
+    const fixed = answers(posed, WHOLE);
+    await expect(shotBoard({ words: WORDS }, fixed)).resolves.toMatchObject({ panels: [{ action: 'doing Dan opens the door.' }, {}, {}] });
+    expect(fixed.client.reason.mock.calls[1][0].prompt).toContain('panel 1: no action');
+    await expect(shotBoard({ words: WORDS }, answers(posed, posed))).rejects.toThrow(/panel 1: no action/);
+  });
+  test('a panel\'s action is its caption: short, and in plain words', async () => {
+    const long = { ...WHOLE, panels: [{ ...panel('Dan opens the door.'), action: Array(13).fill('word').join(' ') }, ...WHOLE.panels.slice(1)] };
+    await expect(shotBoard({ words: WORDS }, answers(long, long))).rejects.toThrow(/panel 1: its action is 13 words; a caption is at most 12/);
+    const cited = { ...WHOLE, panels: [{ ...panel('Dan opens the door.', [1]), action: 'The man in [Image 1] opens the door' }, ...WHOLE.panels.slice(1)] };
+    await expect(shotBoard({ words: WORDS, references: ['dan.png'], labels: ['Dan'] }, answers(cited, cited))).rejects.toThrow(/panel 1: its action cites a reference; a caption is plain words/);
+    const ctx = answers(WHOLE);
+    await shotBoard({ words: WORDS }, ctx);
+    expect(ctx.client.reason.mock.calls[0][0].systemPrompt).toContain('At most 12 words');
+  });
+  test('the first frame shows someone the shot before ended on, or the board says the script jumps', async () => {
     const given = { words: WORDS, references: ['dan.png', 'flat.png'], labels: ['Dan', 'Flat'], before: { panel: 'Dan at the door', figures: [1] } };
     const picksUp = { ...WHOLE, carries: 'Dan, hand on the door', jump: true, panels: [panel('Dan opens the door.', [1, 2]), ...WHOLE.panels.slice(1)] };
     await expect(shotBoard(given, answers(picksUp))).resolves.toMatchObject({ follows: [1], jump: false, carries: 'Dan, hand on the door' });
     const without = { ...WHOLE, carries: 'Dan', panels: [panel('Dan opens the door.', [2]), ...WHOLE.panels.slice(1)] };
-    await expect(shotBoard(given, answers(without, without))).rejects.toThrow(/the first panel shows none of what the shot before ended on \(\[Image 1\]\)/);
+    await expect(shotBoard(given, answers(without, without))).rejects.toThrow(/the first frame shows none of what the shot before ended on \(\[Image 1\]\)/);
+    // whoever enters the frame the first panel opens on is in the shot's first frame
+    const enters = { ...WHOLE, carries: 'Dan', panels: [panel('Dan opens the door.', [2]), { ...panel('The sea is gone.', [1]), holds: true }, WHOLE.panels[2]] };
+    await expect(shotBoard(given, answers(enters))).resolves.toMatchObject({ follows: [1] });
     await expect(shotBoard(given, answers({ ...without, jump: true }))).resolves.toMatchObject({ follows: [], jump: true, carries: '' });
   });
   test('the film\'s first shot follows nothing, so it cannot jump', async () => {

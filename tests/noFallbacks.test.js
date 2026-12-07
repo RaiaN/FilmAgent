@@ -113,20 +113,8 @@ describe('plates', () => {
 });
 
 describe('what a planner leaves out is asked for, not guessed', () => {
-  const { classifyAssets } = require('../utils/film/core/director');
   const { planPrompts, buildAnimatePrompt } = require('../utils/film/core/operations');
   const { writeScreenplay } = require('../utils/film/core/story');
-  const roles = ['character', 'location', 'prop'];
-  test('a picture given no role, or one outside the roles, gets one corrective ask, then an error', async () => {
-    const reason = jest.fn(async () => ({ content: JSON.stringify([{ index: 0, role: 'mood', name: 'A' }]) }));
-    await expect(classifyAssets({ images: ['a', 'b'], roles }, { client: { reason } })).rejects.toThrow(/(?=[\s\S]*image 0: the role "mood" is not one of character, location, prop)(?=[\s\S]*image 1 has no entry)/);
-    expect(reason).toHaveBeenCalledTimes(2);
-    expect(reason.mock.calls[1][0].prompt).toMatch(/image 1 has no entry/);
-    const fixed = jest.fn()
-      .mockResolvedValueOnce({ content: '[]' })
-      .mockResolvedValueOnce({ content: JSON.stringify([{ index: 0, role: 'prop', name: 'Cup', confidence: 0.9 }]) });
-    expect(await classifyAssets({ images: ['a'], roles, requiredRoles: ['character'] }, { client: { reason: fixed } })).toEqual({ assets: [{ index: 0, role: 'prop', name: 'Cup', confidence: 0.9 }], gaps: ['character'] });
-  });
   test('a planned prompt is the item the step asks for: label and prompt, nothing read from other keys', async () => {
     const reason = jest.fn(async () => ({ content: JSON.stringify([{ title: 'A', description: 'a picture' }]) }));
     await expect(planPrompts({ task: 'inspiration', count: 1, idea: 'x' }, { client: { reason } })).rejects.toThrow(/no usable prompts/);

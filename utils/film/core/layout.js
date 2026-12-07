@@ -129,7 +129,7 @@ export const layoutScene = async ({ sheet, title = '', people = [], props = [], 
   // a FilmJam layout is one take, within the layout format's own lengths; the sheet's own length,
   // said back when it had to change
   const seconds = Math.min(MAX_SECONDS, Math.max(MIN_SECONDS, Math.round(Number(sheet.seconds))));
-  const step = (name, vars) => promptStep('layout', name, vars);
+  const step = (name, vars) => promptStep('filmjam-layout', name, vars);
   const [none, unstated, shotAdvice, cameraAdvice, notJson] = await Promise.all(['none', 'not-stated', 'reframe-shot', 'reframe-camera', 'not-json'].map((n) => step(n)));
   const stranger = await step('unknown-person', { name: '@@NAME@@' });
   const unknownPerson = (name) => stranger.split('@@NAME@@').join(name);

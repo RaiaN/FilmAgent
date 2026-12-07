@@ -48,7 +48,7 @@ import LibraryPanel from './LibraryPanel';
 import StoryTimeline from './StoryTimeline';
 import PipelineStrip from './PipelineStrip';
 import HistoryPanel from './HistoryPanel';
-import { AGENT_MAP, AGENTS, castAgent, createBrowserTransport, classifyAssets } from '../../../utils/film/agents';
+import { AGENT_MAP, AGENTS, castAgent, createBrowserTransport } from '../../../utils/film/agents';
 import { createProduction } from '../../../utils/film/core/production';
 import { animate as animateOp, finishDraft, generateFilmAudio } from '../../../utils/film/core/operations';
 import { startTake } from '../../../utils/film/core/shoot';
@@ -61,7 +61,7 @@ import { createBrowserClient } from '../../../utils/film/core/client';
 import { createTrace } from '../../../utils/film/core/trace';
 import { emptyTimeline, emptyBible } from '../../../utils/film/projectShape';
 import { bibleEntry, timelineEvent, orderedEvents, renumber, mirrorSessionEvents } from '../../../utils/film/timelineModel';
-import { BIBLE_ROLES, SHORT_FILM_RECIPE, shotReferences, shotTemplateCinematography, SHOT_TEMPLATE_BY_ID } from '../../../utils/film/recipes';
+import { SHORT_FILM_RECIPE, shotReferences, shotTemplateCinematography, SHOT_TEMPLATE_BY_ID } from '../../../utils/film/recipes';
 import {
   createAssetNode,
   originFromSelection,
@@ -1404,36 +1404,6 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
       return ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, label: clean } } : n));
     });
   }, [setNodes]);
-
-  // "Build brand kit": classify the board's UNTAGGED image nodes into AD roles and
-  // tag each (role + lock) → they flow into project.bible via the reconciler.
-  const classifyBoardAssets = useCallback(async () => {
-    const targets = nodesRef.current.filter((n) => n.data?.kind === 'image' && (n.data?.localUrl || n.data?.url)
-      && !n.data?.bibleRole && !n.id.startsWith('shot-') && !n.id.startsWith('film-'));
-    if (!targets.length) { Message.warning('No untagged board images to sort — drop a few brand assets on the board first.'); return []; }
-    const images = targets.map(refUrl).filter(Boolean);
-    traceRef.current.startRun({ note: 'Build brand kit' });
-    const rec = traceRef.current.log({ kind: 'bible.classify', note: `${images.length} board image${images.length === 1 ? '' : 's'}`, status: 'running' });
-    try {
-      const { assets } = await classifyAssets({ client: traceRef.current.wrapClient(createBrowserClient()), images, idea: '', roles: BIBLE_ROLES, requiredRoles: ['character', 'location'] });
-      rec.status = 'ok';
-      rec.assignments = assets.map((c) => `${c.role || '?'}(${c.confidence != null ? c.confidence.toFixed(2) : '?'})`).join(', ');
-      let tagged = 0;
-      assets.forEach((c) => {
-        const node = targets[c.index];
-        if (!node || !c.role) return;
-        tagNode(node.id, c.role);
-        if (c.name) setNodes((ns) => ns.map((n) => (n.id === node.id ? { ...n, data: { ...n.data, label: c.name } } : n)));
-        tagged += 1;
-      });
-      Message.success(tagged ? `Sorted ${tagged} asset${tagged === 1 ? '' : 's'} into your brand kit — fix any role on its badge.` : 'Nothing could be sorted — tag roles on the nodes directly.');
-      return assets.filter((c) => c.role).map((c) => c.role);
-    } catch (err) {
-      rec.status = 'error'; rec.error = err.message;
-      Message.error(err.message);
-      return [];
-    }
-  }, [tagNode, setNodes]);
 
 
   // Delete is keyboard-driven (deleteKeyCode) — ReactFlow removes the node AND its

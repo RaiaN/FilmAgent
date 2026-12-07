@@ -71,10 +71,10 @@ export const shotReferences = (data = {}, bibleEntries = []) => {
 
 // Someone's own words inside a step: they go in after the step is filled, so nothing in them is
 // read as a placeholder or respaced. Words that are empty leave their slot empty.
-const stepWith = async (step, vars, words) => {
+const stepWith = async (file, step, vars, words) => {
   const keys = Object.keys(words).filter((k) => String(words[k]));
   const mark = (k) => `@@${k.toUpperCase()}@@`;
-  const text = await promptStep('storyboard', step, { ...vars, ...Object.fromEntries(Object.keys(words).map((k) => [k, keys.includes(k) ? mark(k) : ''])) });
+  const text = await promptStep(file, step, { ...vars, ...Object.fromEntries(Object.keys(words).map((k) => [k, keys.includes(k) ? mark(k) : ''])) });
   return keys.reduce((t, k) => t.split(mark(k)).join(String(words[k])), text);
 };
 
@@ -94,17 +94,17 @@ export const composeKeyframePrompt = async ({ body = '', shotTemplate = '', styl
   const camera = [
     t.framing,
     t.angle,
-    lens ? await promptStep('storyboard', 'keyframe-lens', { lens }) : '',
-    sty ? await stepWith('keyframe-style', {}, { style: sty }) : '',
+    lens ? await promptStep('canvas-storyboard', 'keyframe-lens', { lens }) : '',
+    sty ? await stepWith('storyboard', 'keyframe-style', {}, { style: sty }) : '',
   ].filter(Boolean).join(', ');
   const overrides = [
-    exp ? await stepWith('keyframe-expression', {}, { expression: exp }) : '',
-    eth ? await stepWith('keyframe-ethnicity', {}, { ethnicity: eth }) : '',
+    exp ? await stepWith('canvas-storyboard', 'keyframe-expression', {}, { expression: exp }) : '',
+    eth ? await stepWith('canvas-storyboard', 'keyframe-ethnicity', {}, { ethnicity: eth }) : '',
   ].filter(Boolean).join(' ');
   return [
-    camera ? await stepWith('keyframe-camera', {}, { camera }) : '',
+    camera ? await stepWith('canvas-storyboard', 'keyframe-camera', {}, { camera }) : '',
     [String(body || '').trim(), overrides].filter(Boolean).join(' '),
-    [dof, await promptStep('storyboard', 'keyframe-finish')].filter(Boolean).join(', '),
+    [dof, await promptStep('canvas-storyboard', 'keyframe-finish')].filter(Boolean).join(', '),
   ].filter(Boolean).join('\n');
 };
 
@@ -117,13 +117,13 @@ export const composeStoryboardSheetPrompt = async ({ shots = [], style = '', tit
   const n = Math.max(1, shots.length);
   const cols = Math.min(n, 4);
   const rows = Math.max(1, Math.ceil(n / cols));
-  const panels = (await Promise.all(shots.map((s, i) => stepWith('sheet-panel', { n: String(i + 1) }, { beat: String(s.beat || '').trim() ? ` — ${String(s.beat).trim()}` : '', body: String(s.body || '').replace(/\s+/g, ' ').trim() })))).join(' ');
+  const panels = (await Promise.all(shots.map((s, i) => stepWith('storyboard', 'sheet-panel', { n: String(i + 1) }, { beat: String(s.beat || '').trim() ? ` — ${String(s.beat).trim()}` : '', body: String(s.body || '').replace(/\s+/g, ' ').trim() })))).join(' ');
   const sty = String(style || '').trim();
   const name = String(title || '').trim();
-  return stepWith('sheet-image', { rows: String(rows), cols: String(cols), count: String(n) }, {
-    title: name ? await stepWith('sheet-title', {}, { title: name }) : '',
+  return stepWith('storyboard', 'sheet-image', { rows: String(rows), cols: String(cols), count: String(n) }, {
+    title: name ? await stepWith('storyboard', 'sheet-title', {}, { title: name }) : '',
     panels,
-    style: sty ? `${await stepWith('keyframe-style', {}, { style: sty })},` : '',
+    style: sty ? `${await stepWith('storyboard', 'keyframe-style', {}, { style: sty })},` : '',
   });
 };
 

@@ -17,16 +17,6 @@ const videoCaps = (slot) => ({
 
 const SLOT_CAPABILITIES = {
     // --- SEEDREAM (IMAGE) ---
-    // Seedream 5.0 Lite (Tools → Image default).
-    seedream: {
-        sizes: ['2K', '4K'],
-        optimize_prompt_modes: ['standard'],
-        sequential_generation: true,
-        guidance_scale: false,
-        supports_watermark: true,
-        output_format: true,
-        ...imageCaps('seedream'),
-    },
     // Seedream 5.0 Pro — output area caps at 2048² (4.19MP): no 4K, so explicit
     // sub-cap sizes.
     // 'thinking' = optimize_prompt_options {thinking:'enabled'}.
@@ -62,15 +52,6 @@ const SLOT_CAPABILITIES = {
         supports_ref_videos: true,
         supports_ref_audios: true,
     },
-    // Seedance 2.0 Fast — faster than the default.
-    seedanceFast: {
-        ...videoCaps('seedanceFast'),
-        ratios: ['16:9', '9:16', '1:1', '21:9'],
-        supports_audio: true,
-        supports_ref_images: true,
-        supports_ref_videos: true,
-        supports_ref_audios: true,
-    },
     // Seedance 2.5 — 30s single takes, 30 image + 10 video + 10
     // audio refs. It DOES take role first_frame/last_frame: that form is exact and LOCKS
     // the output ratio to the first-frame image, while designating a reference_image in
@@ -84,19 +65,10 @@ const SLOT_CAPABILITIES = {
         supports_ref_videos: true,
         supports_ref_audios: true,
     },
-    // Seedance 2.5 Premium — 2.5's capability set, plus 4K output.
-    seedance25Premium: {
-        ...videoCaps('seedance25Premium'),
+    // Seedance 2.5 Flash — 2.5's capability set at up to 720p, no Draft mode.
+    seedance25Flash: {
+        ...videoCaps('seedance25Flash'),
         ratios: ['adaptive', '16:9', '4:3', '1:1', '3:4', '9:16', '21:9'],
-        supports_audio: true,
-        supports_ref_images: true,
-        supports_ref_videos: true,
-        supports_ref_audios: true,
-    },
-    // Seedance 2.0 Mini — cheaper/faster.
-    seedanceMini: {
-        ...videoCaps('seedanceMini'),
-        ratios: ['16:9', '9:16', '1:1', '21:9'],
         supports_audio: true,
         supports_ref_images: true,
         supports_ref_videos: true,
@@ -108,20 +80,6 @@ const SLOT_CAPABILITIES = {
         input_modalities: ['text', 'image', 'video', 'audio'],
         supportsImage: true,
         supportsVideo: true,
-    },
-};
-
-// PUBLIC catalog names — portable across accounts (standard model names, never
-// account-scoped endpoint ids), so a literal key is safe here.
-const CATALOG_CAPABILITIES = {
-    'seedream-5-0-260128': {
-        sizes: ['2K', '3K', '4K', 'Custom'],
-        optimize_prompt_modes: ['standard'],
-        sequential_generation: true,
-        guidance_scale: false,
-        supports_watermark: true,
-        output_format: true,
-        max_ref_images: 14,
     },
 };
 
@@ -150,7 +108,7 @@ export const DEFAULT_CAPABILITIES = {
 };
 
 // Does this LLM take a deep-reasoning effort? Only configured planner slots are used,
-// and each declares it (its endpoint was probed — Seed-SC's rejects effort).
+// and each declares it (Seed-SC's rejects effort).
 export const supportsReasoningEffort = (modelId) => !!reasonerOptionOfId(modelId)?.effort;
 
 // Always returns an object (DEFAULT_CAPABILITIES when the id is unknown/unset).
@@ -160,5 +118,5 @@ export const getModelCapabilities = (modelId) => {
     for (const [slot, caps] of Object.entries(SLOT_CAPABILITIES)) {
         if (resolveModelId(slot) === id) return caps;
     }
-    return CATALOG_CAPABILITIES[id] || DEFAULT_CAPABILITIES;
+    return DEFAULT_CAPABILITIES;
 };

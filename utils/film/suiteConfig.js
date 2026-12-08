@@ -11,15 +11,11 @@ export const ROOT_CONFIG = {
   // are account-scoped, so a silent default would bill/break someone else's account.
   // The keys here define the SLOTS (enumeration for the config route + option lists).
   models: {
-    seedream: null,      // Seedream 5.0 Lite image endpoint  (MODELARK_MODEL_SEEDREAM)
     seedreamPro: null,   // Seedream 5.0 Pro                  (MODELARK_MODEL_SEEDREAM_PRO)
     seedream55: null,    // Seedream 5.5                      (MODELARK_MODEL_SEEDREAM_55)
     seedance: null,      // Seedance 2.0 video endpoint       (MODELARK_MODEL_SEEDANCE)
-    seedanceFast: null,  // Seedance 2.0 Fast                 (MODELARK_MODEL_SEEDANCE_FAST)
-    seedanceMini: null,  // Seedance 2.0 Mini                 (MODELARK_MODEL_SEEDANCE_MINI)
     seedance25: null,    // Seedance 2.5 — 30s takes, 50 refs  (MODELARK_MODEL_SEEDANCE_25)
-    seedance25Premium: null, // Seedance 2.5 Premium              (MODELARK_MODEL_SEEDANCE_25_PREMIUM)
-    reasoner: null,      // Seed 2.0 Pro reasoner             (MODELARK_MODEL_REASONER)
+    seedance25Flash: null, // Seedance 2.5 Flash — up to 720p    (MODELARK_MODEL_SEEDANCE_25_FLASH)
     reasonerSC: null,    // Seed-SC reasoner                  (MODELARK_MODEL_REASONER_SC)
     reasoner21Turbo: null, // Seed 2.1 Turbo reasoner          (MODELARK_MODEL_REASONER_21_TURBO)
     reasonerEvolving: null, // Seed-Evolving reasoner           (MODELARK_MODEL_REASONER_EVOLVING)
@@ -30,9 +26,9 @@ export const ROOT_CONFIG = {
     reasoningEffort: 'low',  // Reasoning EFFORT for every planner call — one of
                              // REASONING_EFFORTS, set in Project settings. Sent as
                              // reasoning.effort, only to slots whose `effort` is true.
-    // WHICH LLM every planner calls. One switch, because every agent asks for the
-    // 'reasoner' slot by name and getModel redirects — 19 call sites, none of which
-    // should have to know there is a choice.
+    // WHICH LLM every planner calls. One switch, because every agent asks for
+    // 'reasoner' by name and getModel redirects, so no call site has to know there
+    // is a choice.
     reasonerSlot: 'reasoner21Turbo', // the DEFAULT planner — Seed 2.1 Turbo
   },
   // Per-agent default parameters (the headless equivalent of the UI's defaultSettings).
@@ -89,15 +85,11 @@ export const resetClientConfig = () => {
 // ones). Server code reads the env directly; the browser can't see server env, so the
 // canvas hydrates the same values once from GET /api/film/config (applyDeployModels).
 export const MODEL_ENV_VARS = {
-  seedream: 'MODELARK_MODEL_SEEDREAM',
   seedreamPro: 'MODELARK_MODEL_SEEDREAM_PRO',
   seedream55: 'MODELARK_MODEL_SEEDREAM_55',
   seedance: 'MODELARK_MODEL_SEEDANCE',
-  seedanceFast: 'MODELARK_MODEL_SEEDANCE_FAST',
-  seedanceMini: 'MODELARK_MODEL_SEEDANCE_MINI',
   seedance25: 'MODELARK_MODEL_SEEDANCE_25',
-  seedance25Premium: 'MODELARK_MODEL_SEEDANCE_25_PREMIUM',
-  reasoner: 'MODELARK_MODEL_REASONER',
+  seedance25Flash: 'MODELARK_MODEL_SEEDANCE_25_FLASH',
   reasonerSC: 'MODELARK_MODEL_REASONER_SC',
   reasoner21Turbo: 'MODELARK_MODEL_REASONER_21_TURBO',
   reasonerEvolving: 'MODELARK_MODEL_REASONER_EVOLVING',
@@ -146,11 +138,10 @@ export const resolveModelId = (key, perCall) => resolveConfig(perCall).models[ke
 
 // The LLM slots a planner can run on. Every agent asks for 'reasoner'; runtime
 // .reasonerSlot decides which of these that resolves to.
-// `effort`: whether the endpoint takes reasoning.effort — live-probed 2026-09-29. Seed-SC's
-// endpoint runs with thinking DISABLED and rejects any effort ("low + disabled").
+// `effort`: whether the endpoint takes reasoning.effort. Seed-SC's endpoint runs with
+// thinking DISABLED and rejects any effort ("low + disabled").
 export const REASONER_OPTIONS = [
   { key: 'reasoner21Turbo', label: 'Seed 2.1 Turbo', effort: true },
-  { key: 'reasoner', label: 'Seed 2.0 Pro', effort: true },
   { key: 'reasonerSC', label: 'Seed-SC', effort: false },
   { key: 'reasonerEvolving', label: 'Seed-Evolving', effort: true },
   { key: 'reasonerDeepseek', label: 'DeepSeek V4.1 Flash', effort: true },
@@ -184,11 +175,10 @@ const slotLabels = () => ({
   ...Object.fromEntries(VIDEO_MODEL_OPTIONS.map((o) => [o.key, o.label])),
   ...Object.fromEntries(IMAGE_MODEL_OPTIONS.map((o) => [o.key, o.label])),
   ...Object.fromEntries(REASONER_OPTIONS.map((o) => [o.key, o.label])),
-  seedanceFast: 'Seedance 2.0 Fast',
   seedAudio: 'Seed Audio 1.0',
 });
 
-// 'Seed-SC · …292sg' — the slot that owns this id, plus enough of the id to tell two
+// 'Seed 2.1 Turbo · …292sg' — the slot that owns this id, plus enough of the id to tell two
 // endpoints apart. An id no slot claims prints as itself.
 export const modelLabelOf = (id) => {
   const raw = String(id || '').trim();
@@ -203,7 +193,7 @@ export const modelLabelOf = (id) => {
 // STRICT resolver: configured id or a clear error naming the env var. No fallbacks —
 // an unconfigured slot must never silently ride another account's endpoint.
 //
-// 'reasoner' is the one INDIRECT key: it means "whichever LLM the project is set to
+// 'reasoner' is not a slot but the one INDIRECT key: it means "whichever LLM the project is set to
 // plan with". Resolving it here keeps every call site writing getModel('reasoner').
 export const getModel = (key, perCall) => {
   const slot = key === 'reasoner' ? reasonerSlotOf(perCall) : key;
@@ -217,25 +207,39 @@ export const getModel = (key, perCall) => {
 // The Seedance (video) endpoints a SHOT card can shoot a take on. `key` indexes
 // ROOT_CONFIG.models; the card stores the key in data.videoModel ('seedance' = default).
 export const VIDEO_MODEL_OPTIONS = [
-  { key: 'seedance25', label: 'Seedance 2.5 · 30s' },
-  { key: 'seedance25Premium', label: 'Seedance 2.5 Premium · 30s' },
+  { key: 'seedance25', label: 'Seedance 2.5' },
+  { key: 'seedance25Flash', label: 'Seedance 2.5 Flash' },
   { key: 'seedance', label: 'Seedance 2.0' },
-  { key: 'seedanceMini', label: 'Seedance 2.0 Mini' },
 ];
+// What a dropdown shows for a video model: its name, longest take and largest picture,
+// read from its traits. 'Seedance 2.5 · up to 30 s · 4K'.
+export const videoOptionLabel = (key) => {
+  const t = VIDEO_MODEL_TRAITS[key];
+  const name = VIDEO_MODEL_OPTIONS.find((o) => o.key === key)?.label || key;
+  return t ? `${name} · up to ${t.maxSeconds} s · ${t.res[t.res.length - 1]}` : name;
+};
+export const videoModelChoices = () => VIDEO_MODEL_OPTIONS.map((o) => ({ label: videoOptionLabel(o.key), value: o.key }));
 
 // The Seedream (image) models the Storyboard keyframes can render on. `key` indexes
 // ROOT_CONFIG.models; agents store the key in settings/data.imageModel
-// ('seedreamPro' = Pro = the suite-wide default; 'seedream' = Lite).
-// Pro accepts up to 10 reference images; Lite is capped lower.
+// ('seedream55' = 5.5 = the suite-wide default).
 export const IMAGE_MODEL_OPTIONS = [
-  { key: 'seedreamPro', label: 'Seedream 5.0 Pro' },
   { key: 'seedream55', label: 'Seedream 5.5' },
-  { key: 'seedream', label: 'Seedream 5.0 Lite' },
+  { key: 'seedreamPro', label: 'Seedream 5.0 Pro' },
 ];
+// What a dropdown shows for an image model: its name, largest picture and reference count.
+// 'Seedream 5.5 · up to 4K UHD · 10 refs'. 5.5 renders up to 8.3 MP across aspect ratios,
+// 3840×2160 included; 4096×4096 is over that, so it is never called full 4K.
+export const imageOptionLabel = (key) => {
+  const t = IMAGE_MODEL_TRAITS[key];
+  const name = IMAGE_MODEL_OPTIONS.find((o) => o.key === key)?.label || key;
+  return t ? `${name} · up to ${t.largest} · ${t.refCap} refs` : name;
+};
+export const imageModelChoices = () => IMAGE_MODEL_OPTIONS.map((o) => ({ label: imageOptionLabel(o.key), value: o.key }));
 // Per-slot IMAGE capability table — same contract as VIDEO_MODEL_TRAITS: behavior
 // keys off traits, never off slot-name comparisons.
 // keyframeSize: the storyboard-still render size — Pro caps the image AREA at
-// 4,194,304 px (2048²), so its largest 16:9 is 2560×1440; Lite allows the full 2K 16:9.
+// 4,194,304 px (2048²), so its largest 16:9 is 2560×1440.
 // editArea: the pixel budget of an EDIT, which keeps the source's own aspect ratio.
 // maxArea: the largest image the endpoint renders (null = its presets are the limit);
 // an explicit 'WxH' over it scales down, a bare tier name becomes the largest square
@@ -243,13 +247,12 @@ export const IMAGE_MODEL_OPTIONS = [
 // thinkingParam: whether the endpoint takes optimize_prompt_options.thinking at all —
 // 5.5 refuses the field even set to 'disabled'.
 const IMAGE_MODEL_TRAITS = {
-  seedream: { refCap: 6, shortLabel: 'Lite', thinkingToggle: false, thinkingParam: true, keyframeSize: '2848x1600', editArea: 2848 * 1600, maxArea: null },
-  seedreamPro: { refCap: 10, shortLabel: 'Pro', thinkingToggle: true, thinkingParam: true, keyframeSize: '2560x1440', editArea: 2048 * 2048, maxArea: 2048 * 2048 },
-  seedream55: { refCap: 10, shortLabel: '5.5', thinkingToggle: false, thinkingParam: false, keyframeSize: '2736x1536', editArea: 2848 * 1600, maxArea: 3840 * 2160, presets: ['2K'] },
+  seedreamPro: { refCap: 10, shortLabel: 'Pro', thinkingToggle: true, thinkingParam: true, keyframeSize: '2560x1440', editArea: 2048 * 2048, maxArea: 2048 * 2048, largest: '2K' },
+  seedream55: { refCap: 10, shortLabel: '5.5', thinkingToggle: false, thinkingParam: false, keyframeSize: '2736x1536', editArea: 2848 * 1600, maxArea: 3840 * 2160, presets: ['2K'], largest: '4K UHD' },
 };
 // The image slot that owns an endpoint id, or null.
 export const imageSlotOfId = (id) => IMAGE_MODEL_OPTIONS.find((o) => id && resolveModelId(o.key) === id)?.key || null;
-export const imageTraits = (key) => IMAGE_MODEL_TRAITS[key] || IMAGE_MODEL_TRAITS[imageModelKeyOf(key)] || IMAGE_MODEL_TRAITS.seedream;
+export const imageTraits = (key) => IMAGE_MODEL_TRAITS[key] || IMAGE_MODEL_TRAITS[imageModelKeyOf(key)] || IMAGE_MODEL_TRAITS[defaultImageModelKey()];
 export const IMAGE_REF_CAP = Object.fromEntries(Object.entries(IMAGE_MODEL_TRAITS).map(([k, t]) => [k, t.refCap]));
 export const imageRefCap = (key) => imageTraits(key).refCap;
 export const keyframeImageSize = (key) => imageTraits(key).keyframeSize;
@@ -310,46 +313,28 @@ const VIDEO_MODEL_TRAITS = {
     overallBlock: false,              // no closing Overall-requirements section
     refCap: 30,                       // reference images per request
   },
-  seedanceFast: {
-    maxSeconds: 15,
-    res: ['480p', '720p', '1080p', '4K'],
-    resDefault: '1080p',
-    keyframes: false,
-    refPrefix: '',
-    overallBlock: false,
-    refCap: 30,
-  },
-  seedanceMini: {
-    maxSeconds: 15,
-    res: ['480p', '720p'],
-    resDefault: '720p',
-    keyframes: false,
-    refPrefix: '',
-    overallBlock: false,
-    refCap: 30,
-  },
   seedance25: {
     maxSeconds: 30,
-    res: ['480p', '720p', '1080p'],
+    res: ['480p', '720p', '1080p', '4K'],
     resDefault: '720p',
     keyframes: true,                  // ordered first/last-frame anchors are real here
     refPrefix: '@',                   // 2.5 cites references as "@Image1"
     overallBlock: true,               // closes with the Overall-requirements section
     refCap: 30,
-    draftFinals: ['1080p'],           // Draft mode: final resolutions a 480p draft renders to (live-probed: 720p and 4K rejected)
-    movAt: ['1080p'],                 // MOV master (HEVC 10-bit 4:4:4) via output_format: 'mov' — verified at 1080p
+    draftFinals: ['1080p', '4K'],     // Draft mode: final resolutions a 480p draft renders to (live-probed: 720p rejected)
+    movAt: ['1080p', '4K'],           // MOV master (HEVC 10-bit 4:4:4) via output_format: 'mov'
   },
-  // Same model family and prompt grammar as 2.5; Premium additionally renders 4K.
-  seedance25Premium: {
+  // Same model family and prompt grammar as 2.5; Flash renders up to 720p and has no
+  // Draft mode (live-probed: 1080p, 4K and draft rejected). Its MOV is H.264 8-bit, so
+  // it offers no MOV master.
+  seedance25Flash: {
     maxSeconds: 30,
-    res: ['480p', '720p', '1080p', '4K'],
+    res: ['480p', '720p'],
     resDefault: '720p',
     keyframes: true,
     refPrefix: '@',
     overallBlock: true,
     refCap: 30,
-    draftFinals: ['1080p', '4K'],     // live-probed: 1080p and 4K finals render (HEVC Main 10); 480p and 720p rejected
-    movAt: ['1080p', '4K'],           // MOV master (HEVC 10-bit 4:4:4) via output_format: 'mov'
   },
 };
 
@@ -385,12 +370,12 @@ export const clampShotSeconds = (model, v) => (String(v) === AUTO_SECONDS
 // a hardcoded model id, and an unconfigured slot is skipped, not silently used.
 // With nothing configured the seedance slot key is returned so the shoot fails
 // loudly with getModel's exact MODELARK_MODEL_SEEDANCE message.
-const VIDEO_SLOT_PREFERENCE = ['seedance25', 'seedance25Premium', 'seedance', 'seedanceFast', 'seedanceMini'];
+const VIDEO_SLOT_PREFERENCE = ['seedance25', 'seedance25Flash', 'seedance'];
 export const defaultVideoModelKey = () => filmModelOf('video') || VIDEO_SLOT_PREFERENCE.find((k) => resolveModelId(k)) || 'seedance';
 export const videoModelKeyOf = (picked) => (picked && VIDEO_MODEL_TRAITS[picked] ? picked : defaultVideoModelKey());
 // The image twin — one source for the default Seedream slot (no scattered literals).
-const IMAGE_SLOT_PREFERENCE = ['seedreamPro', 'seedream'];
-export const defaultImageModelKey = () => filmModelOf('image') || IMAGE_SLOT_PREFERENCE.find((k) => resolveModelId(k)) || 'seedreamPro';
+const IMAGE_SLOT_PREFERENCE = ['seedream55', 'seedreamPro'];
+export const defaultImageModelKey = () => filmModelOf('image') || IMAGE_SLOT_PREFERENCE.find((k) => resolveModelId(k)) || 'seedream55';
 export const imageModelKeyOf = (picked) => picked || defaultImageModelKey();
 export const clampResolution = (model, res) => {
   const opts = RES_BY_MODEL[model] || RES_BY_MODEL.seedance;

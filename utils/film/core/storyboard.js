@@ -484,7 +484,7 @@ export const composeFrameEdit = async ({ instruction = '', camera = null, annota
 };
 
 export const storyboardKeyframe = async ({ body = '', shotTemplate = '', style = '', expression = '', ethnicity = '', refs = [], imageModel = defaultImageModelKey(), frameEdit = false, frameEditAnnotated = false, composeEdit = false, camera = null, config } = {}, ctx) => {
-  const images = fitList(refs, imageRefCap(imageModel), 'reference images'); // attach in order → [Image 1..N] (Pro: 10, Lite: 6)
+  const images = fitList(refs, imageRefCap(imageModel), 'reference images'); // attach in order → [Image 1..N]
   // frameEdit = the Edit-shot editor's structure lock: [Image 1] IS the current frame and
   // the body is the CHANGE. composeEdit (the edit dialogs) has the planner write the edit
   // under the image model's skill — camera and drawn marks included. Internal fixed

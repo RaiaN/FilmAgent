@@ -7,7 +7,7 @@ import { C, MONO, mediaOf } from './ui';
 import { pad2, shotNumber, findShot, VIDEO_MODELS, STYLES, allVersions } from '../../utils/film/studio/model';
 import { ASSET_GROUPS, filmAssets, resolveMention } from '../../utils/film/studio/assets';
 import { MAX_TAKES, MIN_SECONDS, RATIOS, barOnModel, barSummary } from '../../utils/film/studio/bar';
-import { videoTraits } from '../../utils/film/suiteConfig';
+import { videoOptionLabel, videoTraits } from '../../utils/film/suiteConfig';
 
 // THE GENERATE BAR — the big control: references, the film's look and the prompt, then the render's
 // settings and Generate. Docked under every page; it fills in from the shot you are on.
@@ -89,7 +89,9 @@ export const GenerateBar = ({ s, bar, setBar, onGenerate, onEnhance, enhancing, 
             <Input.TextArea ref={area} className="st-bare" aria-label="Describe the shot" value={bar.text} onFocus={() => setOpen(true)} onChange={(v, e) => { patch({ text: v, before: null }); setCaret(e?.target?.selectionStart ?? v.length); setClosed(false); }} onKeyDown={onKeys} onKeyUp={(e) => setCaret(e.target.selectionStart)} onClick={(e) => setCaret(e.target.selectionStart)} autoSize={{ minRows: open ? 2 : 1, maxRows: open ? 5 : 1 }} placeholder="Describe the shot, @ to add cast, places and takes" style={{ fontSize: 17, lineHeight: 1.5, color: C.ink }} />
             {open && (
               <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-                <Dropdown trigger="click" getPopupContainer={popup} droplist={<Menu onClickMenuItem={(k) => setBar((b) => barOnModel(b, k))}>{VIDEO_MODELS.map((m) => <Menu.Item key={m.key}>{m.label}</Menu.Item>)}</Menu>}><Pill onClick={() => {}} style={{ background: C.bg }}>{VIDEO_MODELS.find((m) => m.key === bar.model)?.label || bar.model}<IconDown style={{ fontSize: 12, color: C.muted }} /></Pill></Dropdown>
+                {VIDEO_MODELS.length > 1
+                  ? <Dropdown trigger="click" getPopupContainer={popup} droplist={<Menu onClickMenuItem={(k) => setBar((b) => barOnModel(b, k))}>{VIDEO_MODELS.map((m) => <Menu.Item key={m.key}>{videoOptionLabel(m.key)}</Menu.Item>)}</Menu>}><Pill onClick={() => {}} style={{ background: C.bg }}>{VIDEO_MODELS.find((m) => m.key === bar.model)?.label || bar.model}<IconDown style={{ fontSize: 12, color: C.muted }} /></Pill></Dropdown>
+                  : <Pill style={{ background: C.bg }} title={videoOptionLabel(bar.model)}>{VIDEO_MODELS.find((m) => m.key === bar.model)?.label || bar.model}</Pill>}
                 {!editing && <Dropdown trigger="click" getPopupContainer={popup} droplist={<Menu onClickMenuItem={(k) => patch(k === 'draft' ? { quality: 'draft' } : { quality: 'final', resolution: k })}><Menu.Item key="draft">Draft · 480p</Menu.Item>{(traits.movAt || []).map((r) => <Menu.Item key={r}>Final · {r} MOV</Menu.Item>)}</Menu>}><Pill onClick={() => {}} style={{ background: C.bg }}>{bar.quality === 'draft' ? '480p draft' : bar.resolution}</Pill></Dropdown>}
                 {!editing && <Dropdown trigger="click" getPopupContainer={popup} droplist={<Menu onClickMenuItem={(k) => patch({ ratio: k })}>{RATIOS.map((r) => <Menu.Item key={r}>{r}</Menu.Item>)}</Menu>}><Pill onClick={() => {}} style={{ background: C.bg }}>{bar.ratio}</Pill></Dropdown>}
                 {!editing && <Pill style={{ background: C.bg, padding: '0 6px 0 13px' }}>Seconds<InputNumber aria-label="Seconds" size="small" min={MIN_SECONDS} max={traits.maxSeconds} value={bar.seconds} onChange={(v) => patch({ seconds: v || MIN_SECONDS })} style={{ width: 76 }} /></Pill>}

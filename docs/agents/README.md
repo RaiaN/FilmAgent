@@ -6,7 +6,7 @@ language:
 | Color | Meaning |
 | --- | --- |
 | Gray | input artifact (your words, an anchor image) |
-| Blue | Seed 2.0 Pro reasoning call |
+| Blue | planner reasoning call |
 | Teal | generative render (Seedream / Seedance / Seed Audio) |
 | Amber | board artifact |
 

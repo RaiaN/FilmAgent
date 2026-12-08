@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { resolveModelId } from '../utils/film/suiteConfig';
+import { getModel } from '../utils/film/suiteConfig';
 import { Select, Input, Button, Upload, Dropdown, Menu, Message, Tooltip, Checkbox } from '@arco-design/web-react';
 import { IconCode, IconStar, IconRefresh, IconBook } from '@arco-design/web-react/icon';
 import styles from '../styles/Playground.module.css';
@@ -41,7 +41,7 @@ const SeedreamPlayground = ({
               body: JSON.stringify({
                   prompt: currentPrompt,
                   systemPrompt: "Refine and enhance this image generation prompt to be more descriptive and artistic. Keep the core intent but add details about lighting, texture, and style. Return ONLY the enhanced prompt text.",
-                  modelId: resolveModelId('reasoner') // env slot — the old literal went stale and 404'd 
+                  modelId: getModel('reasoner') // the planner in use 
               })
           });
           const data = await response.json();

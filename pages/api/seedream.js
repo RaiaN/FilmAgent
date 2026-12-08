@@ -1,8 +1,9 @@
-import { getEndpointUrl, arkKey, ARK_KEY_MISSING } from '../../utils/config';
+import { getEndpointUrl, ARK_KEY_MISSING } from '../../utils/config';
+import { arkKey } from '../../utils/server/cloudKeys';
 
-// Seedream 5.0 Lite endpoint — the fallback when a request doesn't name a model.
-// The Image tab now sends the selected endpoint (Lite or Pro) in the request body.
-const DEFAULT_SEEDREAM_MODEL_ID = process.env.MODELARK_MODEL_SEEDREAM || null; // REQUIRED via env — no built-in default
+// Seedream 5.5 endpoint — used when a request doesn't name a model.
+// The Image tab sends the selected endpoint in the request body.
+const DEFAULT_SEEDREAM_MODEL_ID = process.env.MODELARK_MODEL_SEEDREAM_55 || null; // REQUIRED via env — no built-in default
 
 export const config = {
   api: {
@@ -28,14 +29,16 @@ async function seedreamHandler(req, res) {
     return res.status(400).json({ error: 'Prompt is required' });
   }
 
-  const token = arkKey();
+  let token;
+
+  try { token = await arkKey(); } catch (e) { return res.status(500).json({ error: e.message }); }
   if (!token) {
     return res.status(500).json({ error: ARK_KEY_MISSING });
   }
 
   // NO fallbacks: the model comes from the request or .env, the base URL from .env alone — else a clear error.
   if (!model && !DEFAULT_SEEDREAM_MODEL_ID) {
-    return res.status(500).json({ error: "Model 'seedream' is not configured — set MODELARK_MODEL_SEEDREAM in .env.local (see .env.example)." });
+    return res.status(500).json({ error: "Model 'seedream55' is not configured — set MODELARK_MODEL_SEEDREAM_55 in .env.local (see .env.example)." });
   }
   let endpoint;
   try {

@@ -7,6 +7,7 @@ import { registerAsset } from '../../../utils/film/server/registerAsset';
 import { ffmpegPath, parseInfo, run } from '../../../utils/server/videoInfo';
 import { linearFrameAt, underexposedRgb8 } from '../../../utils/server/headroom';
 import { EV_RANGE, MAX_KEYFRAMES, keyframeTimes } from '../../../utils/headroom';
+import { getCloudKeys } from '../../../utils/server/cloudKeys';
 
 // Headroom keyframes: `count` evenly spaced frames of a 10-bit master, each brought down by exactly `ev`
 // stops in linear light (BT.709 decode, inverse BT.1886, × 2^−ev, BT.1886 encode), as 8-bit PNG.
@@ -15,8 +16,7 @@ import { EV_RANGE, MAX_KEYFRAMES, keyframeTimes } from '../../../utils/headroom'
 // frames that show people; an asset id passes. Only when the user turns it on.
 
 const register = async (url, name) => {
-  const accessKey = process.env.MODELARK_ASSET_ACCESS_KEY;
-  const secretKey = process.env.MODELARK_ASSET_SECRET_KEY;
+  const { accessKey, secretKey } = getCloudKeys();
   if (!accessKey || !secretKey) throw new Error('Assets keys are not set — add MODELARK_ASSET_ACCESS_KEY / MODELARK_ASSET_SECRET_KEY to .env.local.');
   const presigned = await presignStoreKey(storeKeyFromUrl(url));
   if (!presigned) throw new Error('The keyframe could not be presigned — check the TOS settings in .env.local.');

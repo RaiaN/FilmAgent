@@ -20,7 +20,7 @@ import { emptyProject } from '../../utils/film/projectShape';
 import { hasStudioWork, VIDEO_MODELS } from '../../utils/film/studio/model';
 import { sameFilm } from '../../utils/film/studio/sync';
 import { saveProjectToCloud, listCloudProjects, loadCloudProject, deleteCloudProject, prefetchCloudMedia, setLastProjectPointer, getLastProjectPointer, clearLastProjectPointer } from '../../utils/film/cloudStore';
-import { AGENT_EFFORT, AGENT_PLANNER, applyDeployModels, applyFilmModels, defaultImageModelKey, defaultVideoModelKey, IMAGE_MODEL_OPTIONS, REASONER_OPTIONS, REASONING_EFFORTS, reasonerSlotOf, resolveModelId, getRuntime } from '../../utils/film/suiteConfig';
+import { AGENT_EFFORT, AGENT_PLANNER, applyDeployModels, applyFilmModels, defaultImageModelKey, defaultVideoModelKey, imageOptionLabel, videoOptionLabel, IMAGE_MODEL_OPTIONS, REASONER_OPTIONS, REASONING_EFFORTS, reasonerSlotOf, resolveModelId, getRuntime } from '../../utils/film/suiteConfig';
 
 const { Title, Text } = Typography;
 
@@ -407,9 +407,9 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
               <Select
                 value={plannerSlot}
                 onChange={(v) => patchProject({ planner: v })}
-                style={{ width: 220 }}
+                style={{ width: 320 }}
                 options={REASONER_OPTIONS.map((o) => ({
-                  label: resolveModelId(o.key) ? o.label : `${o.label} — not configured`,
+                  label: resolveModelId(o.key) ? `${o.label}${o.effort ? '' : ' · no reasoning effort'}` : `${o.label} — not configured`,
                   value: o.key,
                   disabled: !resolveModelId(o.key),
                 }))}
@@ -426,7 +426,7 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
                 value={effort}
                 onChange={(v) => patchProject({ reasoningEffort: v })}
                 disabled={!REASONER_OPTIONS.find((o) => o.key === plannerSlot)?.effort}
-                style={{ width: 220 }}
+                style={{ width: 320 }}
                 options={REASONING_EFFORTS.map((v) => ({ label: v, value: v }))}
               />
               <Text type="secondary" style={{ fontSize: 11, display: 'block', marginTop: 4 }}>
@@ -442,9 +442,9 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
               <Select
                 value={project.imageModel || defaultImageModelKey()}
                 onChange={(v) => patchProject({ imageModel: v })}
-                style={{ width: 220 }}
+                style={{ width: 320 }}
                 options={IMAGE_MODEL_OPTIONS.map((o) => ({
-                  label: resolveModelId(o.key) ? o.label : `${o.label} — not configured`,
+                  label: resolveModelId(o.key) ? imageOptionLabel(o.key) : `${o.label} — not configured`,
                   value: o.key,
                   disabled: !resolveModelId(o.key),
                 }))}
@@ -459,9 +459,9 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
                 value={project.videoModel || (VIDEO_MODELS.some((m) => m.key === defaultVideoModelKey()) ? defaultVideoModelKey() : undefined)}
                 placeholder="Pick a video model"
                 onChange={(v) => patchProject({ videoModel: v })}
-                style={{ width: 220 }}
+                style={{ width: 320 }}
                 options={VIDEO_MODELS.map((o) => ({
-                  label: resolveModelId(o.key) ? o.label : `${o.label} — not configured`,
+                  label: resolveModelId(o.key) ? videoOptionLabel(o.key) : `${o.label} — not configured`,
                   value: o.key,
                   disabled: !resolveModelId(o.key),
                 }))}

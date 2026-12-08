@@ -47,7 +47,7 @@ export const constructWorkflowSeedreamPayload = (formValues) => {
     };
 
     if (formValues.image && formValues.image.length > 0) {
-      // Respect the model's reference-image cap (Lite 6, Pro 10) so we never send more than it accepts.
+      // Respect the model's reference-image cap so we never send more than it accepts.
       const cap = getModelCapabilities(formValues.model).max_ref_images;
       requestBody.image = cap ? formValues.image.slice(0, cap) : formValues.image;
     }

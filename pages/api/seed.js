@@ -1,4 +1,5 @@
-import { CONFIG, getEndpointUrl, arkKey, ARK_KEY_MISSING } from '../../utils/config';
+import { CONFIG, getEndpointUrl, ARK_KEY_MISSING } from '../../utils/config';
+import { arkKey, assertArkKeyCovers } from '../../utils/server/cloudKeys';
 import { getModel, resolveModelId, REASONER_OPTIONS, REASONING_EFFORTS_ALL, MODEL_ENV_VARS } from '../../utils/film/suiteConfig';
 import { supportsReasoningEffort } from '../../utils/modelCapabilities';
 import { storeKeyFromUrl, readStoreBytes } from '../../utils/server/mediaStore';
@@ -26,7 +27,9 @@ async function seedHandler(req, res) {
     return res.status(400).json({ error: 'Prompt is required' });
   }
 
-  const token = arkKey();
+  let token;
+
+  try { token = await arkKey(); } catch (e) { return res.status(500).json({ error: e.message }); }
   if (!token) {
     return res.status(500).json({ error: ARK_KEY_MISSING });
   }
@@ -38,6 +41,7 @@ async function seedHandler(req, res) {
   if (!resolvedModelId) {
     try { resolvedModelId = getModel('reasoner'); } catch (e) { return res.status(500).json({ error: e.message }); }
   }
+  try { assertArkKeyCovers(resolvedModelId); } catch (e) { return res.status(400).json({ error: e.message }); }
   // Only the LLM endpoints configured in .env.local (the planner slots) are callable:
   // a standard model name or a stale id is refused, naming the variables to set.
   const reasonerIds = REASONER_OPTIONS.map((o) => resolveModelId(o.key)).filter(Boolean);
@@ -82,7 +86,7 @@ async function seedHandler(req, res) {
     if (video && !videoUrl) {
       return res.status(400).json({ error: 'The video could not be presigned for the reasoner — check TOS credentials in .env.local, or re-check-in the clip.' });
     }
-    // WHICH API SHAPE: every configured LLM slot (Seed 2.0 Pro, Seed-SC, Seed 2.1 Turbo)
+    // WHICH API SHAPE: every configured LLM slot
     // speaks /responses; MODELARK_REASONER_PROTOCOL=chat points a deployment at chat
     // completions instead.
     // DEEP-REASONING EFFORT: sent only to a model that takes it ('minimal' = off).

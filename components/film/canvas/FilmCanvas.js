@@ -5084,7 +5084,7 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
     } finally { setViewerBusy(null); }
   }, [viewerSrcNode, viewerBusy, addToExtractPanel]);
 
-  // 📝 — extract the playhead frame, then ONE explicit Seed 2.0 Pro vision call → the
+  // 📝 — extract the playhead frame, then ONE explicit planner vision call → the
   // description lands as an editable text NOTE beside the take.
   const viewerDescribe = useCallback(async (t = 0) => {
     const node = viewerSrcNode();

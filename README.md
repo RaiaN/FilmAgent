@@ -33,9 +33,9 @@ FilmAgent is an agent loop built on Pi. There is no fixed pipeline: for each req
 
 | | |
 |---|---|
-| Video | Seedance 2.5: takes up to 30 s with sound, 480p drafts, 1080p finals. 4K with Seedance 2.5 Premium. |
-| Images | Seedream 5.0 Pro by default; Seedream 5.5 and 5.0 Lite selectable. |
-| Planner | FilmAgent's session runs on DeepSeek V4.1 Flash unless the film picks one; tool prompts run on Seed 2.1 Turbo by default. Seed 2.0 Pro and Seed-Evolving are selectable. |
+| Video | Seedance 2.5: takes up to 30 s with sound, 480p drafts, 1080p or 4K finals. |
+| Images | Seedream 5.5 by default: 4K UHD (3840×2160) and multi-aspect-ratio images up to 8.3 MP. Seedream 5.0 Pro selectable. |
+| Planner | FilmAgent's session runs on DeepSeek V4.1 Flash unless the film picks one; tool prompts run on Seed 2.1 Turbo by default. Seed-SC and Seed-Evolving are selectable. |
 | Sound | Seed Audio 1.0 on the Canvas. Seedance takes come with their own sound. |
 
 Each model slot is an environment variable on BytePlus ModelArk. An empty slot is an error that names its variable; nothing falls back to another model.

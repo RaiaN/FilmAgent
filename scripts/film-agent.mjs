@@ -39,7 +39,7 @@ if ((!serve && !sentence) || !project === !newName) die('Usage: film-agent (--ne
 
 const env = Object.fromEntries(fs.readFileSync('.env.local', 'utf8').split('\n').map((l) => /^([A-Z0-9_]+)=(.*)$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2].replace(/\s+#.*$/, '').trim().replace(/^["']|["']$/g, '')]));
 const need = (k) => env[k] || die(`${k} is not set in .env.local.`);
-process.env.FILM_AGENT_KEY = need('MODELARK_API_KEY');
+if (!process.env.FILM_AGENT_KEY) die('FILM_AGENT_KEY is not set: the session route sets it to the ModelArk API key.');
 const modelId = process.env.FILM_AGENT_MODEL || die('FILM_AGENT_MODEL is not set: the session route sets it from the film\'s planner.');
 const thinking = process.env.FILM_AGENT_THINKING || die('FILM_AGENT_THINKING is not set: the planner\'s effort, or off.');
 

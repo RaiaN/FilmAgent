@@ -15,18 +15,14 @@ const { Text, Title } = Typography;
 // /api/seedance-status), so nothing here forks server behaviour.
 
 const MODEL_LABELS = {
-  seedance25: 'Seedance 2.5 · up to 30s',
-  seedance25Premium: 'Seedance 2.5 Premium · up to 30s',
-  seedance: 'Seedance 2.0',
-  seedanceFast: 'Seedance 2.0 Fast',
-  seedanceMini: 'Seedance 2.0 Mini',
+  seedance25: 'Seedance 2.5 · up to 30 s · 4K',
+  seedance25Flash: 'Seedance 2.5 Flash · up to 30 s · 720p',
+  seedance: 'Seedance 2.0 · up to 15 s · 4K',
 };
 const RES_BY_MODEL = {
-  seedance25: ['480p', '720p', '1080p'],
-  seedance25Premium: ['480p', '720p', '1080p', '4K'],
+  seedance25: ['480p', '720p', '1080p', '4K'],
+  seedance25Flash: ['480p', '720p'],
   seedance: ['480p', '720p', '1080p', '4K'],
-  seedanceFast: ['480p', '720p', '1080p', '4K'],
-  seedanceMini: ['480p', '720p'],
 };
 const RATIOS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', 'adaptive'];
 const POLL_MS = 4000;
@@ -199,7 +195,7 @@ export default function VideoPlayground() {
   };
 
   // Only 2.5 has first/last-frame roles — 2.0 treats every image as a reference, full stop.
-  const kfCapable = modelKey === 'seedance25' || modelKey === 'seedance25Premium';
+  const kfCapable = modelKey === 'seedance25' || modelKey === 'seedance25Flash';
   const imageCount = picked.filter((it) => it.kind !== 'video').length;
   const locking = kfCapable && keyframeMode === 'locked' && imageCount > 0;
 

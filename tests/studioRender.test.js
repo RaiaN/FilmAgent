@@ -27,7 +27,7 @@ const inWork = () => {
   s = addVersion(s, plate, { id: 'p1', at: 1, by: 'casting', kind: 'plate', status: 'review', url: 'p.png', prompt: 'a man', entry: { type: 'character', name: 'Dan', facePrompt: 'a man' } });
   s = addVersion(s, plate, { id: 'p2', at: 2, by: 'casting', kind: 'plate', status: 'failed', error: 'refused', prompt: 'a man' });
   s = pickVersion(s, plate, 'p1');
-  s = addVersion(s, take, v('t1', { status: 'review', res: '480p', draft: { taskId: 'x', modelKey: 'seedance25Premium', at: Date.now() } }));
+  s = addVersion(s, take, v('t1', { status: 'review', res: '480p', draft: { taskId: 'x', modelKey: 'seedance25', at: Date.now() } }));
   s = addVersion(s, take, v('t2', { status: 'failed', error: 'refused', prompt: 'p' }));
   s = addVersion(s, take, v('t3', { status: 'running', taskId: 'y' }));
   s = pickVersion(s, take, 't1');

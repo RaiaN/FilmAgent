@@ -107,9 +107,9 @@ describe('the tools', () => {
     const project = await withPicture(s);
     s.cloud.get(project).project.imageModel = 'seedream55';
     await s.tools.call('generate_image', { project, prompt: 'a face sheet' });
-    await s.tools.call('generate_image', { project, prompt: 'a face sheet', model: 'seedream' });
+    await s.tools.call('generate_image', { project, prompt: 'a face sheet', model: 'seedreamPro' });
     const sent = s.calls.filter((c) => c[1] === '/api/film/imagine').map((c) => c[2].model);
-    expect(sent).toEqual(['test-seedream55', 'test-seedream']);
+    expect(sent).toEqual(['test-seedream55', 'test-seedreamPro']);
   });
   test('a running render can be cancelled, and a result arriving later does not land', async () => {
     let finish;

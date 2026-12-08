@@ -1,3 +1,4 @@
+import { getCloudKeys } from '../../server/cloudKeys';
 // Reusable server-side final-cut assembly: download ordered shot URLs → concat with
 // ffmpeg (re-encoding to a uniform spec so disparate Seedance clips join cleanly) →
 // re-host to TOS → return a presigned (playable) URL + an asset id.
@@ -39,8 +40,7 @@ export const stitchShots = async ({ shots, name }) => {
     throw new Error('Video assembly is not available on the server. Install it once with:  npm install ffmpeg-static');
   }
 
-  const accessKey = process.env.MODELARK_ASSET_ACCESS_KEY;
-  const secretKey = process.env.MODELARK_ASSET_SECRET_KEY;
+  const { accessKey, secretKey } = getCloudKeys();
   const tosBucket = process.env.MODELARK_TOS_BUCKET;
   if (!accessKey || !secretKey || !tosBucket) {
     throw new Error('TOS storage is not configured on the server (.env.local).');

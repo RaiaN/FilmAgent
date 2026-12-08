@@ -183,7 +183,7 @@ describe('enhance', () => {
     await withPicture(s);
     s.client.reason.mockImplementation(async () => ({ content: 'A portrait of [Image 1] at dawn' }));
     const out = await s.tools.call('write_prompt', { project: 'film', for: 'image', brief: '@R1 at dawn', refs: ['R1'] });
-    expect(out).toEqual({ prompt: 'A portrait of @R1 at dawn', model: 'seedreamPro' });
+    expect(out).toEqual({ prompt: 'A portrait of @R1 at dawn', model: 'seedream55' });
     expect(s.client.startVideo).not.toHaveBeenCalled();
   });
   test('it refuses a citation that is not a reference', async () => {
@@ -196,15 +196,15 @@ describe('enhance', () => {
 
 describe('resolution', () => {
   const ask = { project: 'film', prompt: 'Walks', seconds: 6, quality: 'final' };
-  test('Premium renders a 4K final, as a MOV', async () => {
+  test('2.5 renders a 4K final, as a MOV', async () => {
     const s = setup();
-    const out = await s.tools.call('generate_video', { ...ask, model: 'seedance25Premium', resolution: '4K' });
+    const out = await s.tools.call('generate_video', { ...ask, model: 'seedance25', resolution: '4K' });
     expect(out.res).toBe('4K');
     expect(s.seen.startVideo[0]).toMatchObject({ resolution: '4K', outputFormat: 'mov' });
   });
-  test('2.5 refuses 4K before anything renders', async () => {
+  test('2.5 refuses a 720p final before anything renders', async () => {
     const s = setup();
-    await expect(s.tools.call('generate_video', { ...ask, model: 'seedance25', resolution: '4K' })).rejects.toThrow(/at 1080p, not 4K/);
+    await expect(s.tools.call('generate_video', { ...ask, model: 'seedance25', resolution: '720p' })).rejects.toThrow(/not 720p/);
     expect(s.client.startVideo).not.toHaveBeenCalled();
   });
   test('going on from a frame keeps the shot and shape, with the frame cited and referenced', () => {
@@ -213,12 +213,6 @@ describe('resolution', () => {
     const bar = barFromFrame(film, { at: 'take', sceneId: 'a', shotId: 'b' }, { model: 'seedance25', seconds: 6, ratio: '9:16' }, 'R9');
     expect(bar).toMatchObject({ shotId: 'b', sceneId: 'a', text: '@R9 ', refs: ['R9'], seconds: 6, ratio: '9:16' });
     expect(requestOf(film, { ...bar, text: '@R9 she runs' }).args).toMatchObject({ refs: ['R9'], shot_id: 'b' });
-  });
-  test('moving the bar off Premium brings 4K back to 1080p', () => {
-    const { barOnModel, emptyBar, requestOf } = require('../utils/film/studio/bar');
-    const bar = { ...emptyBar(emptyStudio()), model: 'seedance25Premium', quality: 'final', resolution: '4K', text: 'x' };
-    expect(requestOf(emptyStudio(), bar).args.resolution).toBe('4K');
-    expect(barOnModel(bar, 'seedance25').resolution).toBe('1080p');
   });
 });
 
@@ -534,12 +528,12 @@ describe('previz from a scene layout', () => {
     const { applyFilmModels } = require('../utils/film/suiteConfig');
     const s = setup();
     s.client.reason.mockImplementation(async () => say(FULL));
-    applyFilmModels({ video: 'seedance25Premium' });
+    applyFilmModels({ video: 'seedance25' });
     try {
       await previz(s, SCENE);
     } finally { applyFilmModels({}); }
-    expect(s.seen.startVideo[0].model).toBe('test-seedance25Premium');
-    expect((await s.tools.call('read_result', { project: 'film', name: 'T1' })).model).toBe('seedance25Premium');
+    expect(s.seen.startVideo[0].model).toBe('test-seedance25');
+    expect((await s.tools.call('read_result', { project: 'film', name: 'T1' })).model).toBe('seedance25');
   });
   test('a film whose video model has no draft mode gets no previz, and no other model renders it', async () => {
     const { applyFilmModels } = require('../utils/film/suiteConfig');

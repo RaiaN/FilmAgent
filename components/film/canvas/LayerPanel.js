@@ -1,7 +1,7 @@
 import { Button, Checkbox, Input, InputNumber, Select, Typography } from '@arco-design/web-react';
 import { IconPlayArrow, IconPlus, IconClose } from '@arco-design/web-react/icon';
 import { AGENT_MAP, IMAGE_RESOLUTIONS } from '../../../utils/film/agents';
-import { IMAGE_MODEL_OPTIONS, imageModelKeyOf, imageTraits, maxShotSeconds, AUTO_SECONDS, defaultVideoModelKey } from '../../../utils/film/suiteConfig';
+import { imageModelChoices, imageModelKeyOf, imageTraits, maxShotSeconds, AUTO_SECONDS, defaultVideoModelKey } from '../../../utils/film/suiteConfig';
 import { SHOT_TEMPLATES_BY_CATEGORY } from '../../../utils/film/recipes';
 import { agentIcon } from './agentIcons';
 
@@ -101,7 +101,7 @@ const ShotTemplateSelect = ({ value, onChange, placeholder = 'let the model choo
 
 const ModelSelect = ({ value, onChange }) => (
   <Select size="small" style={{ width: '100%' }} value={imageModelKeyOf(value)} onChange={onChange}
-    options={IMAGE_MODEL_OPTIONS.map((m) => ({ label: m.label, value: m.key }))} />
+    options={imageModelChoices()} />
 );
 
 // Storyboard consistency lever — the customer's race-drift fix. Free-typeable (allowCreate).

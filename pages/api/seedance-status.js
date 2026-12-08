@@ -1,4 +1,5 @@
-import { getEndpointUrl, arkKey, ARK_KEY_MISSING } from '../../utils/config';
+import { getEndpointUrl, ARK_KEY_MISSING } from '../../utils/config';
+import { arkKey } from '../../utils/server/cloudKeys';
 import { checkInUrl as storeCheckInUrl } from '../../utils/server/mediaStore';
 import { createLandOnce } from '../../utils/server/landOnce';
 import '../../utils/server/longCalls';
@@ -38,7 +39,8 @@ async function seedanceStatusHandler(req, res) {
 
     // The key comes from .env.local only — never from the request, so a key the browser
     // still has stored cannot make every status poll fail with 401.
-    const bearerToken = arkKey();
+    let bearerToken;
+    try { bearerToken = await arkKey(); } catch (e) { return res.status(500).json({ error: e.message }); }
     if (!bearerToken) {
       return res.status(500).json({ error: ARK_KEY_MISSING });
     }

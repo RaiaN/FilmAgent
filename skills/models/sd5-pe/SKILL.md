@@ -3,7 +3,6 @@ name: sd5-pe
 description: Seedream 5.0 Pro image prompt spec — prompt structure (subject / style / lighting / composition / finish), the film vocabulary, and the working patterns for scene plates, storyboard grids, keyframes, palette control and edits.
 models:
   - seedreamPro
-  - seedream
   - seedream55
 tasks:
   - generate

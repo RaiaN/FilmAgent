@@ -12,7 +12,7 @@
 // rejected, or failed. Nothing enters the film until the director picks it; a note makes the
 // next version (parent + note).
 // Pure functions only — the React shell owns state, the runners own the calls.
-import { DRAFT_MODE, defaultVideoModelKey } from '../suiteConfig';
+import { DRAFT_MODE, VIDEO_MODEL_OPTIONS, defaultVideoModelKey, draftFinalsOf, videoTraits } from '../suiteConfig';
 import { promptStepNow } from '../skills';
 
 // A new shot's length, in seconds, until the director or the shot list says otherwise.
@@ -451,7 +451,7 @@ export const withFilmStyle = (s, prompt) => {
 
 // ---- video models -------------------------------------------------------------------------
 // The models a film or a shot drafts on. A draft finishes only on the model that made it, at
-// the resolutions that model renders finals at (Seedance 2.5: 1080p · Premium: 1080p or 4K).
-export const VIDEO_MODELS = [{ key: 'seedance25', label: 'Seedance 2.5' }, { key: 'seedance25Premium', label: 'Seedance 2.5 Premium' }];
+// the resolutions that model renders finals at (Seedance 2.5: 1080p or 4K).
+export const VIDEO_MODELS = VIDEO_MODEL_OPTIONS.filter((o) => draftFinalsOf(o.key).length && (videoTraits(o.key).movAt || []).length);
 export const videoModelLabel = (key) => VIDEO_MODELS.find((m) => m.key === key)?.label || key;
 export const modelOfShot = (s, shot) => shot?.videoModel || s?.videoModel || defaultVideoModelKey();

@@ -142,7 +142,7 @@ describe('what a planner leaves out is asked for, not guessed', () => {
   test('a slot\'s capabilities are its traits', () => {
     const { getModelCapabilities } = require('../utils/modelCapabilities');
     const { RES_BY_MODEL, IMAGE_REF_CAP } = require('../utils/film/suiteConfig');
-    expect(getModelCapabilities('test-seedanceFast').resolutions).toEqual(RES_BY_MODEL.seedanceFast.map((r) => r.toLowerCase()));
+    expect(getModelCapabilities('test-seedance25Flash').resolutions).toEqual(RES_BY_MODEL.seedance25Flash.map((r) => r.toLowerCase()));
     expect(getModelCapabilities('test-seedance25')).toMatchObject({ supports_draft: true, supports_first_frame: true, supports_last_frame: true });
     expect(getModelCapabilities('test-seedance')).toMatchObject({ supports_draft: false, supports_first_frame: false });
     expect(getModelCapabilities('test-seedreamPro').max_ref_images).toBe(IMAGE_REF_CAP.seedreamPro);

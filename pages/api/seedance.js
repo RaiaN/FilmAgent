@@ -1,5 +1,6 @@
 import fs from 'fs';
-import { getEndpointUrl, arkKey, ARK_KEY_MISSING } from '../../utils/config';
+import { getEndpointUrl, ARK_KEY_MISSING } from '../../utils/config';
+import { arkKey } from '../../utils/server/cloudKeys';
 import { uploadLocalMediaToTos, getServerTosConfig, presignTosObject, headTosObject } from '../../utils/server/tosUpload';
 import { CLOUD_MEDIA_PREFIX, mediaFilePath, mediaFileExists, mirrorKeyToTos } from '../../utils/server/mediaStore';
 import '../../utils/server/longCalls';
@@ -162,7 +163,9 @@ async function seedanceHandler(req, res) {
   // The server's key goes to the server's own endpoint only: a base URL in the request is not used.
   const { baseUrl: _unused, ...payload } = req.body;
 
-  const token = arkKey();
+  let token;
+
+  try { token = await arkKey(); } catch (e) { return res.status(500).json({ error: e.message }); }
   if (!token) {
     return res.status(500).json({ error: ARK_KEY_MISSING });
   }

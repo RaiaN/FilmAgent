@@ -28,19 +28,15 @@ npm start          # or: npm run dev
 
 | Slot | Env var | What it is | Public name (default in `.env.example`) |
 | --- | --- | --- | --- |
-| Reasoner | `MODELARK_MODEL_REASONER` | Seed 2.0 Pro (agents, division, director) | `seed-2-0-pro-260328` |
 | Reasoner Turbo | `MODELARK_MODEL_REASONER_21_TURBO` | Seed 2.1 Turbo, the default planner | `dola-seed-2-1-turbo-260628` |
 | Reasoner SC | `MODELARK_MODEL_REASONER_SC` | Seed-SC planner (optional) | none — endpoint only (`ep-…`) |
 | Reasoner Evolving | `MODELARK_MODEL_REASONER_EVOLVING` | Seed-Evolving planner | `dola-seed-evolving` |
 | Reasoner DeepSeek | `MODELARK_MODEL_REASONER_DEEPSEEK` | DeepSeek V4.1 Flash, FilmAgent's planner unless the film picks one | `deepseek-v4-1-flash-261017` |
-| Image Lite | `MODELARK_MODEL_SEEDREAM` | Seedream 5.0 Lite | `seedream-5-0-260128` |
 | Image Pro | `MODELARK_MODEL_SEEDREAM_PRO` | Seedream 5.0 Pro | `dola-seedream-5-0-pro-260628` |
 | Image 5.5 | `MODELARK_MODEL_SEEDREAM_55` | Seedream 5.5 | `dola-seedream-5-5-261028` |
 | Video | `MODELARK_MODEL_SEEDANCE` | Seedance 2.0 | `dreamina-seedance-2-0-260128` |
-| Video Fast | `MODELARK_MODEL_SEEDANCE_FAST` | Seedance 2.0 Fast | `dreamina-seedance-2-0-fast-260128` |
-| Video Mini | `MODELARK_MODEL_SEEDANCE_MINI` | Seedance 2.0 Mini | `dreamina-seedance-2-0-mini-260615` |
 | Video 2.5 | `MODELARK_MODEL_SEEDANCE_25` | Seedance 2.5 (needs a 2.5 resource pack) | `dreamina-seedance-2-5-260628` |
-| Video 2.5 Premium | `MODELARK_MODEL_SEEDANCE_25_PREMIUM` | Seedance 2.5 Premium | `dreamina-seedance-2-5-premium-260915` |
+| Video 2.5 Flash | `MODELARK_MODEL_SEEDANCE_25_FLASH` | Seedance 2.5 Flash (up to 720p, no Draft mode) | `dreamina-seedance-2-5-flash-261115` |
 | Audio | `MODELARK_MODEL_SEED_AUDIO` | Seed Audio 1.0 | `seed-audio-1.0` |
 
 `ep-…` ids are **account-scoped**: an endpoint id works only on the account that
@@ -60,12 +56,27 @@ autosaves live at `projects/<id>/project.json` in the same bucket. Deleting a
 project from the Cloud-open dialog garbage-collects its media (reference-counted —
 bytes shared with other projects are kept).
 
-Required for storage: `MODELARK_ASSET_ACCESS_KEY`, `MODELARK_ASSET_SECRET_KEY`,
-`MODELARK_TOS_BUCKET`, `MODELARK_TOS_REGION` (a region like `ap-southeast-1` —
+Required for storage: a key set (below), `MODELARK_TOS_BUCKET`, `MODELARK_TOS_REGION` (a region like `ap-southeast-1` —
 required, there is no default). Optional: `MODELARK_TOS_ENDPOINT` (derived from the
 region when unset), `MODELARK_TOS_OBJECT_PREFIX`, `MODELARK_TOS_PUBLIC_BASE_URL`
-(only for public-read buckets). Without the required four, media durability and
+(only for public-read buckets). Without these, media durability and
 cloud project saves are disabled.
+
+The key set signs TOS and Assets API calls and comes from one of two places:
+
+- **Deployments:** `MODELARK_ASSET_ACCESS_KEY` and `MODELARK_ASSET_SECRET_KEY`, an IAM
+  key pair with access to the bucket.
+- **Dev / internal:** temporary keys through the ByteCloud login. Set
+  `MODELARK_TSP_ACCOUNT_ID` (the BytePlus account ID) and `MODELARK_TSP_SITE` (for
+  example `i18n-bd`), and optionally `MODELARK_TSP_USER` (IAM username; defaults to
+  your email prefix). When the account ID is set the static pair is not read.
+  Install `bytedcli` and log in once: `bytedcli --site <site> auth login`. The server
+  requests keys with `bytedcli tsp sts user-token get`, keeps them in memory and
+  replaces them before they expire. Presigned links made with temporary keys stop
+  working when those keys expire (about 12 hours), so links are re-signed on load.
+  The ModelArk API key is minted from the same keys (`GetApiKey`) and `MODELARK_API_KEY`
+  is not read. A minted key covers endpoints only, so every `MODELARK_MODEL_*` value
+  must be an `ep-…` id.
 
 ## Access control (read this)
 

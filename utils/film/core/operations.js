@@ -232,7 +232,7 @@ export const animate = async ({ imageUrl, assetId, refUrls = [], refAssetIds = [
   // this order). data: urls are staged to TOS by /api/seedance.
   (audioRefUrls || []).filter(Boolean).forEach((u) => content.push({ type: 'audio_url', audio_url: { url: u }, role: 'reference_audio' }));
   (videoRefUrls || []).filter(Boolean).forEach((u) => content.push({ type: 'video_url', video_url: { url: u }, role: 'reference_video' }));
-  // Per-shot endpoint choice: the SHOT card may pick a variant (e.g. Seedance 2.0 Mini) by
+  // Per-shot endpoint choice: the SHOT card may pick a variant by
   // modelKey; blank falls back to the env-preferred default slot, never a literal.
   const videoModel = getModel(videoModelKeyOf(modelKey), config);
   const { taskId } = await ctx.client.startVideo({ content, model: videoModel, resolution, ratio, duration, generateAudio, draft, outputFormat });

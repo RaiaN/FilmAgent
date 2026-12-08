@@ -62,7 +62,7 @@ Each job is a contract, declared once in `crew.js`: where it works, what it deli
 | **Script** (no `@`) | Script · scene | an answer; told to, it rewrites the screenplay or a scene's shots at once (Undo on the reply). At a scene it is that scene's shots. A scene's new shots are a new picked blocking; its shot is made from them. | — |
 | **Shot** (no `@`) | Shot | an answer; told to, it rewrites its own text and references at once (Undo on the reply). Watches the latest take. | — |
 
-**Buttons, not @:** *Final* on a draft (the same picture in MOV on the model that drafted it — 2.5: 1080p · Premium: 1080p or 4K — within the draft's 7 days) and *Draw again* on a Casting plate (the plate from its edited prompt).
+**Buttons, not @:** *Final* on a draft (the same picture in MOV on the model that drafted it — 1080p or 4K — within the draft's 7 days) and *Draw again* on a Casting plate (the plate from its edited prompt).
 
 **Resolution (no guessing):**
 
@@ -86,7 +86,7 @@ Each job is a contract, declared once in `crew.js`: where it works, what it deli
 
 **Style.** The film's look, in the header: pick one, type your own, or leave it on *From the script*, where Casting reads it from the script's words. The Writers write no other look, every plate prompt ends with it word for word, and every shot prompt carries it (code adds it when the writer left it out). It applies to what the crew makes next: plates already made keep theirs, and a view or edit follows the plate it is made from.
 
-**Video model.** The film drafts on Seedance 2.5 or Seedance 2.5 Premium (header select); a shot can pick its own (*Drafts on* on the selected shot).
+**Video model.** The film drafts on Seedance 2.5.
 
 ## 2. Review
 

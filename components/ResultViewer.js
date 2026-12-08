@@ -1,6 +1,5 @@
 import ImageResultViewer from './ImageResultViewer';
 import VideoResultViewer from './VideoResultViewer';
-import ProductionDesignResultViewer from './ProductionDesignResultViewer';
 
 const ResultViewer = ({ result, modelType, ...rest }) => {
   if (!result) return null;
@@ -13,10 +12,6 @@ const ResultViewer = ({ result, modelType, ...rest }) => {
   // Render Video Viewer for Seedance
   if (modelType === 'seedance') {
       return <VideoResultViewer result={result} />;
-  }
-
-  if (modelType === 'production-design') {
-      return <ProductionDesignResultViewer result={result} {...rest} />;
   }
 
   // Default fallback if type is unknown or mismatched

@@ -1,5 +1,6 @@
 import { spawn } from 'child_process';
 import path from 'path';
+import { arkKey, assertArkKeyCovers } from '../../../utils/server/cloudKeys';
 import { AGENT_EFFORT, AGENT_PLANNER, REASONER_OPTIONS, getModel } from '../../../utils/film/suiteConfig';
 import '../../../utils/server/longCalls';
 
@@ -54,14 +55,17 @@ const open = async (project, tools) => {
 };
 
 // The session runs on the film's planner and its effort from Project settings, as they are when
-// the agent starts. A film that has picked neither runs on FilmAgent's own, AGENT_PLANNER at AGENT_EFFORT.
+// the agent starts. A film that has picked neither, or a planner
+// that is no longer offered, runs on FilmAgent's own, AGENT_PLANNER at AGENT_EFFORT.
 const plannerOf = async (host, project) => {
   const res = await fetch(`http://${host}/api/film/cloud?action=load&id=${encodeURIComponent(project)}`);
   const out = await res.json().catch(() => ({}));
   if (!res.ok && !/No cloud save/.test(out.error || '')) throw new Error(out.error || `Could not read the film's settings (HTTP ${res.status}).`);
   const p = out.project || {};
-  const slot = p.planner || AGENT_PLANNER;
-  return { model: getModel(slot), thinking: REASONER_OPTIONS.find((o) => o.key === slot).effort ? p.reasoningEffort || AGENT_EFFORT : 'off' };
+  const option = REASONER_OPTIONS.find((o) => o.key === p.planner) || REASONER_OPTIONS.find((o) => o.key === AGENT_PLANNER);
+  const model = getModel(option.key);
+  assertArkKeyCovers(model);
+  return { model, key: await arkKey(), thinking: option.effort ? p.reasoningEffort || AGENT_EFFORT : 'off' };
 };
 
 // What the agent process prints is the session: one JSON event a line.
@@ -73,7 +77,7 @@ const start = (s, tools, host) => {
   return s.starting;
 };
 const launch = (s, tools, planner) => {
-  const child = spawn(process.execPath, [path.join(process.cwd(), 'scripts', 'film-agent.mjs'), '--serve', '--project', s.project], { cwd: process.cwd(), env: { ...process.env, FILM_AGENT_MODEL: planner.model, FILM_AGENT_THINKING: planner.thinking }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [path.join(process.cwd(), 'scripts', 'film-agent.mjs'), '--serve', '--project', s.project], { cwd: process.cwd(), env: { ...process.env, FILM_AGENT_KEY: planner.key, FILM_AGENT_MODEL: planner.model, FILM_AGENT_THINKING: planner.thinking }, stdio: ['pipe', 'pipe', 'pipe'] });
   s.child = child;
   // What came before a reset is gone: only the session since then is kept.
   const save = () => tools('save_transcript', { project: s.project, transcript: s.events.slice(s.events.map((e) => e.type).lastIndexOf('reset') + 1) }).catch((e) => add(s, { type: 'error', text: `The session was not saved: ${e.message}` }));

@@ -1,4 +1,5 @@
-import { CONFIG, getEndpointUrl, arkKey, ARK_KEY_MISSING } from '../../../utils/config';
+import { CONFIG, getEndpointUrl, ARK_KEY_MISSING } from '../../../utils/config';
+import { arkKey } from '../../../utils/server/cloudKeys';
 import { getModel, defaultImageModelKey, sizeForAspect, imageSlotOfId, imageTraits } from '../../../utils/film/suiteConfig';
 import { imageDims } from '../../../utils/server/imageDims';
 import { checkInBytes, storeKeyFromUrl, readStoreBytes } from '../../../utils/server/mediaStore';
@@ -53,7 +54,9 @@ export default async function imagineHandler(req, res) {
     return res.status(400).json({ error: 'prompt is required' });
   }
 
-  const token = arkKey();
+  let token;
+
+  try { token = await arkKey(); } catch (e) { return res.status(500).json({ error: e.message }); }
   if (!token) {
     return res.status(500).json({ error: ARK_KEY_MISSING });
   }

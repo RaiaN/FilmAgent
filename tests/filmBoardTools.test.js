@@ -207,6 +207,29 @@ describe('resolution', () => {
     await expect(s.tools.call('generate_video', { ...ask, model: 'seedance25', resolution: '720p' })).rejects.toThrow(/not 720p/);
     expect(s.client.startVideo).not.toHaveBeenCalled();
   });
+  test('a model with no MOV master renders a finished MP4 at its own resolution', async () => {
+    const s = setup();
+    const flash = await s.tools.call('generate_video', { ...ask, model: 'seedance25Flash' });
+    expect(flash.res).toBe('720p');
+    expect(s.seen.startVideo[0]).toMatchObject({ model: 'test-seedance25Flash', resolution: '720p', draft: false, outputFormat: null });
+    const two = await s.tools.call('generate_video', { ...ask, model: 'seedance', resolution: '4K' });
+    expect(two.res).toBe('4K');
+    expect(s.seen.startVideo[1]).toMatchObject({ model: 'test-seedance', resolution: '4K', outputFormat: null });
+  });
+  test('a model with no draft mode refuses a draft, a resolution it lacks, and an edit', async () => {
+    const s = setup();
+    await expect(s.tools.call('generate_video', { ...ask, model: 'seedance25Flash', quality: 'draft' })).rejects.toThrow(/has no draft mode/);
+    await expect(s.tools.call('generate_video', { ...ask, model: 'seedance25Flash', resolution: '1080p' })).rejects.toThrow(/not 1080p/);
+    await expect(s.tools.call('edit_video', { project: 'film', source: 'T1', prompt: 'Edit @T1: make it night.', model: 'seedance' })).rejects.toThrow(/An edit is a MOV master/);
+    expect(s.client.startVideo).not.toHaveBeenCalled();
+  });
+  test('the bar on a model with no drafts asks for a final it renders', () => {
+    const { barOnModel, barSummary, emptyBar } = require('../utils/film/studio/bar');
+    const bar = barOnModel({ ...emptyBar(emptyStudio()), quality: 'draft', resolution: '4K' }, 'seedance25Flash');
+    expect(bar).toMatchObject({ model: 'seedance25Flash', quality: 'final', resolution: '720p' });
+    expect(barSummary(bar)).toMatch(/720p MP4$/);
+    expect(barOnModel(bar, 'seedance25')).toMatchObject({ quality: 'final', resolution: '1080p' });
+  });
   test('going on from a frame keeps the shot and shape, with the frame cited and referenced', () => {
     const { barFromFrame, requestOf } = require('../utils/film/studio/bar');
     const film = emptyStudio();

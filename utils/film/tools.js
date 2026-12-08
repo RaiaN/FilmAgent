@@ -28,13 +28,23 @@ import { DASHES, describeAsset, mentionSlug, resolveMention } from './studio/ass
 import { isNetworkError } from './agentRules.mjs';
 import { isLocalMediaUrl } from './mediaUrl';
 
-// FilmAgent's models are Project settings' own lists. Its finals are MOV masters, so its video
-// models are the ones that render one.
-const VIDEO_KEYS = VIDEO_MODEL_OPTIONS.map((o) => o.key).filter((k) => (videoTraits(k).movAt || []).length);
+// FilmAgent's models are Project settings' own lists. A model with a MOV master drafts at 480p and
+// finishes as that master; the others render a finished MP4 at once. Edits are MOV masters, so they
+// run on the models that render one.
+const VIDEO_KEYS = VIDEO_MODEL_OPTIONS.map((o) => o.key);
+const MASTER_KEYS = VIDEO_KEYS.filter((k) => (videoTraits(k).movAt || []).length);
+const videoName = (k) => VIDEO_MODEL_OPTIONS.find((o) => o.key === k)?.label || k;
+// What a video model renders, for the tool's reader: 'seedance25 = Seedance 2.5: up to 30 s, 480p drafts, MOV finals at 1080p or 4K'.
+const videoFacts = (k) => {
+  const t = videoTraits(k);
+  const master = (t.movAt || []).length;
+  return `${k} = ${videoName(k)}: up to ${t.maxSeconds} s, ${draftFinalsOf(k).length ? `${DRAFT_MODE.resolution} drafts, ` : 'no drafts, '}${master ? `MOV finals at ${t.movAt.join(' or ')}` : `MP4 finals at ${t.res.join(', ')}`}`;
+};
 const IMAGE_KEYS = IMAGE_MODEL_OPTIONS.map((o) => o.key);
 // The image model a drawing tool runs on: the one asked for, else the film's default.
 const IMAGE_MODEL = { type: 'string', enum: IMAGE_KEYS, description: "Image model, only when the director named one for this: seedream55 = Seedream 5.5, seedreamPro = 5.0 Pro. Left out, the film's image model." };
-const VIDEO_MODEL = { type: 'string', enum: VIDEO_KEYS, description: "Video model, only when the director named one for this. Left out, the film's video model." };
+const VIDEO_MODEL = { type: 'string', enum: VIDEO_KEYS, description: `Video model, only when the director named one for this. ${VIDEO_KEYS.map(videoFacts).join('. ')}. Left out, the film's video model.` };
+const EDIT_MODEL = { type: 'string', enum: MASTER_KEYS, description: "Video model for the edit, only when the director named one for this. Left out, the film's video model." };
 const DRAFT_RES = DRAFT_MODE.resolution;
 const FINAL_RES = '1080p';
 const LOOK_POINTS = [0.05, 0.25, 0.45, 0.65, 0.85, 0.98];
@@ -112,8 +122,8 @@ export const FILM_TOOLS = [
   tool('save_scene', 'Keep a layout from FilmJam in the film as a new plan. Renders nothing.', { ...PROJECT, scene: { type: 'object', description: 'The layout.' }, from: str('The plan it was changed from, if any.'), shot: str('The shot it is for, e.g. "020". Left out, it stays in the shot of the plan it was changed from; a new layout opens the next shot.') }, ['project', 'scene']),
   tool('grab_frame', 'Take one frame of a video as a picture in the film, from the master, to use as a reference. Renders nothing.', { ...PROJECT, name: str('The video, e.g. T3.'), at: { type: 'number', description: 'Seconds into it.' }, last: { type: 'boolean', description: 'Its last frame instead.' } }, ['project', 'name']),
   tool('edit_image', "Edit a picture from the director's words, optionally with their drawn marks. The new version sits beside the picture it edits. Returns when it is done.", { ...PROJECT, source: str('The picture to edit, e.g. R1.'), marked: str('The copy with their red marks on it, if they drew any.'), instruction: str("The director's words, unchanged."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project', 'source', 'instruction']),
-  tool('generate_video', 'Start a new take from a prompt and references. In the prompt, cite each reference by its name, e.g. @R1 or @T3, or by @ and the Cast & World name it is the plate of: every name cited must be in refs or video_refs, and code numbers them for the model. Returns at once; use wait.', { ...PROJECT, prompt: str('The prompt.'), refs: names('Reference pictures, in citation order.'), video_refs: names('Reference videos, in citation order.'), seconds: { type: 'number', description: 'Length in seconds.' }, ratio: str('e.g. 16:9, 9:16, adaptive.'), model: VIDEO_MODEL, quality: { type: 'string', enum: ['draft', 'final'], description: 'draft is 480p and can be finished later. final is MOV now.' }, resolution: str('For a final: 1080p or 4K.'), audio: { type: 'boolean', description: 'Generate sound. Defaults to on.' }, label: str('What it is.'), shot: str('The shot it is for, e.g. "020". Left out, a rework stays in its parent\'s shot and a new take opens the next shot.'), parent: str('The result this one reworks, if any.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'prompt', 'seconds', 'quality']),
-  tool('edit_video', 'Start an edit of a video: only what the prompt names changes. It must read as an instruction and cite the source by its name, e.g. @T3; cite pictures by name too, each in refs. Length and shape follow the source. Always 1080p MOV: there is no draft edit. Returns at once; use wait.', { ...PROJECT, source: str('The video to edit, e.g. T3.'), prompt: str('The instruction.'), refs: names('Pictures the edit uses, in citation order.'), model: VIDEO_MODEL, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'source', 'prompt']),
+  tool('generate_video', 'Start a new take from a prompt and references. In the prompt, cite each reference by its name, e.g. @R1 or @T3, or by @ and the Cast & World name it is the plate of: every name cited must be in refs or video_refs, and code numbers them for the model. Returns at once; use wait.', { ...PROJECT, prompt: str('The prompt.'), refs: names('Reference pictures, in citation order.'), video_refs: names('Reference videos, in citation order.'), seconds: { type: 'number', description: 'Length in seconds.' }, ratio: str('e.g. 16:9, 9:16, adaptive.'), model: VIDEO_MODEL, quality: { type: 'string', enum: ['draft', 'final'], description: 'draft is 480p and can be finished later, on a model that drafts. final is the finished take now.' }, resolution: str('For a final: one the model renders finals at. Left out, 1080p on a model with MOV finals, else the model\'s own.'), audio: { type: 'boolean', description: 'Generate sound. Defaults to on.' }, label: str('What it is.'), shot: str('The shot it is for, e.g. "020". Left out, a rework stays in its parent\'s shot and a new take opens the next shot.'), parent: str('The result this one reworks, if any.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'prompt', 'seconds', 'quality']),
+  tool('edit_video', 'Start an edit of a video: only what the prompt names changes. It must read as an instruction and cite the source by its name, e.g. @T3; cite pictures by name too, each in refs. Length and shape follow the source. Always 1080p MOV: there is no draft edit. Returns at once; use wait.', { ...PROJECT, source: str('The video to edit, e.g. T3.'), prompt: str('The instruction.'), refs: names('Pictures the edit uses, in citation order.'), model: EDIT_MODEL, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'source', 'prompt']),
   tool('finish', 'Start the full-resolution final of a draft: the same picture, MOV. Returns at once; use wait.', { ...PROJECT, name: str('The draft.'), resolution: str('1080p or 4K.') }, ['project', 'name']),
   tool('wait', `Wait for renders to end, up to ${WAIT_LIMIT_S} seconds at a time. Name only renders a tool has returned. Call again for what is still running.`, { ...PROJECT, names: names('The renders.') }, ['project', 'names']),
   tool('look', 'See a finished result. A video comes back with its frames, its technical facts, its volume and its own URL.', { ...PROJECT, name: str('Its name.'), at: { type: 'array', items: { type: 'number' }, description: 'Seconds to see frames at, instead of across its length.' } }, ['project', 'name']),
@@ -227,7 +237,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   // read, exactly as they are.
   const stepWith = async (skill, step, slot, words, facts = {}) => (await promptStep(skill, step, { ...facts, [slot]: '@@WORDS@@' })).split('@@WORDS@@').join(words);
   // The film's video model, as Project settings picked it.
-  const filmVideoModel = () => { const key = defaultVideoModelKey(); return VIDEO_KEYS.includes(key) ? key : fail(`No video model ${key}. Models: ${VIDEO_KEYS.join(', ')}.`); };
+  // An edit renders on a model with a MOV master: the one named, else the film's.
+  const editModelOf = (key = defaultVideoModelKey()) => (MASTER_KEYS.includes(key) ? key : fail(VIDEO_KEYS.includes(key) ? `An edit is a MOV master, and ${videoName(key)} renders none. Edit on: ${MASTER_KEYS.join(', ')}.` : `No video model ${key}. Models: ${MASTER_KEYS.join(', ')}.`));
 
   const read = async (id) => {
     if (!id) fail('Name the project.');
@@ -1082,7 +1093,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       }) });
       const { brief, plates, plated } = await lookPassBrief({ scene, source: src.name });
       if (!plates.length) fail(`No one and nothing in ${holder.name} has a plate. Give people and objects their plates on the FilmJam board first.`);
-      const model = filmVideoModel();
+      const model = editModelOf();
       const cap = videoTraits(model).refCap;
       if (plates.length > cap) fail(`${holder.name} gives ${plates.length} plates; an edit takes ${cap} at most.`);
       const refs = pictures(s, plates).map((v) => v.name);
@@ -1145,6 +1156,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const key = model || defaultVideoModelKey();
       if (!VIDEO_KEYS.includes(key)) fail(`No video model ${key}. Models: ${VIDEO_KEYS.join(', ')}.`);
       if (kind === 'video_edit') {
+        editModelOf(key);
         if (!source) fail('Say which video the edit changes: source.');
         const [src] = videos(s, [source]);
         const numbered = citeNumbers(brief, resolver(s), { images: list, videos: [src] });
@@ -1208,12 +1220,16 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       return added;
     },
 
-    generate_video: async ({ project, prompt, refs = [], video_refs = [], seconds, ratio = '16:9', model = defaultVideoModelKey(), quality, resolution = FINAL_RES, audio = true, label = '', shot: asked, shot_id, parent, director_asked_retry = false }) => {
+    generate_video: async ({ project, prompt, refs = [], video_refs = [], seconds, ratio = '16:9', model = defaultVideoModelKey(), quality, resolution: askedRes, audio = true, label = '', shot: asked, shot_id, parent, director_asked_retry = false }) => {
       if (!String(prompt || '').trim()) fail('The prompt is empty.');
       if (!VIDEO_KEYS.includes(model)) fail(`No video model ${model}. Models: ${VIDEO_KEYS.join(', ')}.`);
       if (!['draft', 'final'].includes(quality)) fail('Say the quality: draft or final.');
       const traits = videoTraits(model);
-      if (quality === 'final' && !(traits.movAt || []).includes(resolution)) fail(`${model} renders finals at ${(traits.movAt || []).join(' or ')}, not ${resolution}.`);
+      const master = (traits.movAt || []).length > 0;
+      if (quality === 'draft' && !draftFinalsOf(model).length) fail(`${videoName(model)} has no draft mode. Ask for quality final, or draft on ${VIDEO_KEYS.filter((k) => draftFinalsOf(k).length).join(', ')}.`);
+      const finals = master ? traits.movAt : traits.res;
+      const resolution = askedRes || (master ? FINAL_RES : traits.resDefault);
+      if (quality === 'final' && !finals.includes(resolution)) fail(`${model} renders finals at ${finals.join(' or ')}, not ${resolution}.`);
       if (!(seconds >= MIN_SHOT_SECONDS && seconds <= traits.maxSeconds)) fail(`${model} renders ${MIN_SHOT_SECONDS} to ${traits.maxSeconds} seconds, not ${seconds}.`);
       if (refs.length > traits.refCap) fail(`${model} takes ${traits.refCap} pictures at most, not ${refs.length}.`);
       const { studio: s } = await load(project);
@@ -1237,14 +1253,14 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const assetIds = ids.slice(0, list.length);
         const clipIds = ids.slice(list.length);
         return startTake({
-        motion: sent, refUrls: list.map(mediaOf), refRoles: [], durationSec: seconds, resolution: draft ? DRAFT_RES : resolution, ratio, generateAudio: audio, modelKey: model, draft, outputFormat: draft ? null : 'mov', videoRefUrls: clipIds.map((a) => `asset://${a}`),
+        motion: sent, refUrls: list.map(mediaOf), refRoles: [], durationSec: seconds, resolution: draft ? DRAFT_RES : resolution, ratio, generateAudio: audio, modelKey: model, draft, outputFormat: draft || !master ? null : 'mov', videoRefUrls: clipIds.map((a) => `asset://${a}`),
       }, assetIds, ctx, { nameOf: (u) => list.find((v) => mediaOf(v) === u)?.name || 'a reference picture' });
       }, where);
     },
 
-    edit_video: async ({ project, source, prompt, refs = [], model = defaultVideoModelKey(), label = '', director_asked_retry = false }) => {
+    edit_video: async ({ project, source, prompt, refs = [], model: askedModel, label = '', director_asked_retry = false }) => {
       if (!String(prompt || '').trim()) fail('The prompt is empty.');
-      if (!VIDEO_KEYS.includes(model)) fail(`No video model ${model}. Models: ${VIDEO_KEYS.join(', ')}.`);
+      const model = editModelOf(askedModel);
       const { studio: s } = await load(project);
       const [src] = videos(s, [source]);
       if (src.seconds && (src.seconds < 4 || src.seconds > 30)) fail(`${src.name} is ${src.seconds} s. An edit takes 4 to 30 s, so it can't be edited as it is.`);

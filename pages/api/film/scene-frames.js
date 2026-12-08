@@ -11,11 +11,11 @@ import { checkInBytes, readStoreBytes, storeKeyFromUrl } from '../../../utils/se
 // video: every frame of the scene, 24 fps, as an MP4, half a second shorter than the take so Seedance
 // generates from it rather than editing it. With { sheet: [{ url, label }] }, those pictures from the
 // media store on one storyboard sheet instead: in order, left to right and top to bottom, in a grid as
-// wide as it is tall, each with its label lettered in its top-left corner.
+// wide as it is tall, each with its label lettered in its top-left corner; with grey: true, in greys only.
 const FPS = 24;
 const PANEL_W = 960;
 const GAP = 32;
-const sheetOf = async (panels) => {
+const sheetOf = async (panels, grey = false) => {
   const bytes = await Promise.all(panels.map(async (p) => {
     const key = storeKeyFromUrl(p.url);
     if (!key) throw new Error(`${p.url} is not in the media store.`);
@@ -30,7 +30,7 @@ const sheetOf = async (panels) => {
     const label = String(p.label || '');
     const box = Math.round(size * 0.62 * label.length + size);
     const tag = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><rect x="0.5" y="0.5" width="${W - 1}" height="${H - 1}" fill="none" stroke="#000" stroke-width="2"/>${label ? `<rect x="0" y="0" width="${box}" height="${Math.round(size * 1.5)}" fill="#fff" stroke="#000" stroke-width="2"/><text x="${Math.round(size / 2)}" y="${Math.round(size * 1.12)}" font-family="Helvetica, Arial, sans-serif" font-weight="700" font-size="${size}" fill="#000">${esc(label)}</text>` : ''}</svg>`;
-    const input = await sharp(bytes[i]).resize(W, H, { fit: 'cover' }).composite([{ input: Buffer.from(tag) }]).png().toBuffer();
+    const input = await (grey ? sharp(bytes[i]).greyscale() : sharp(bytes[i])).resize(W, H, { fit: 'cover' }).composite([{ input: Buffer.from(tag) }]).png().toBuffer();
     return { input, left: GAP + (i % cols) * (W + GAP), top: GAP + Math.floor(i / cols) * (H + GAP) };
   }));
   const width = GAP + cols * (W + GAP); const height = GAP + rows * (H + GAP);
@@ -62,7 +62,7 @@ export default async function handler(req, res) {
   if (Array.isArray(req.body?.sheet)) {
     if (!req.body.sheet.length) return res.status(400).json({ error: 'A sheet needs at least one picture.' });
     try {
-      const { png, width, height } = await sheetOf(req.body.sheet);
+      const { png, width, height } = await sheetOf(req.body.sheet, req.body.grey === true);
       const { url } = await checkInBytes(png, 'image/png');
       return res.status(200).json({ url, width, height });
     } catch (e) { return res.status(400).json({ error: e.message }); }

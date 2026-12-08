@@ -533,11 +533,12 @@ export const boardLabels = (holds) => {
 };
 
 // A BOARD FRAME: one frame rendered from a shot's FilmJam layout, drawn again as a storyboard frame
-// in the director's look (pencil when none is named), keeping the frame's camera and staging.
+// in the director's look (a marker thumbnail when none is named), keeping the frame's camera and staging.
 // `references` are the plates; each of `shapes` is { color, shape, name, ref }: its colour, the
 // layout's form for it ('' for a thing that goes by its own name), and the number of its plate in
-// `references` from 1, or 0 for none. `place` is { title, ref } the same way.
-export const boardFrame = async ({ frame, shapes = [], place = {}, references = [], style = '', note = '', imageModel = defaultImageModelKey(), config } = {}, ctx) => {
+// `references` from 1, or 0 for none. `place` is { title, ref } the same way. `action` is the text of
+// the frame's beat: the people take its poses.
+export const boardFrame = async ({ frame, shapes = [], place = {}, action = '', references = [], style = '', note = '', imageModel = defaultImageModelKey(), config } = {}, ctx) => {
   if (!frame) throw new Error('A board frame needs its rendered frame.');
   const step = async (name, vars, own) => (await stepWords('storyboard', name, vars, own)).trim();
   const image = (ref) => String(ref + 1);
@@ -552,9 +553,40 @@ export const boardFrame = async ({ frame, shapes = [], place = {}, references = 
     look,
     shapes: shapeLines.join(' '),
     place: placeLine,
+    action: String(action || '').trim() ? await step('frame-action', {}, { action: String(action).trim() }) : '',
     note: String(note || '').trim() ? await step('frame-note', {}, { note: String(note).trim() }) : '',
   })).replace(/ {2,}/g, ' ');
   return plateEdit({ instruction, refs: fitList([frame, ...references], imageRefCap(imageModel), 'pictures for a board frame'), imageModel, config }, ctx);
+};
+
+// A BOARD FRAME FROM THE SHOT'S TEXT: one beat of a shot that has no layout yet, drawn as a storyboard
+// frame from the shot list's words: where its view's camera stands (`from`), who is seen, what they do
+// and what their eyes are on. `people` are { name, ref } with ref the number of the person's plate in
+// `references` from 1, or 0 for none; `place` is { title, ref } the same way.
+export const boardBeat = async ({ from = '', people = [], place = {}, action = '', looksAt = '', references = [], style = '', note = '', imageModel = defaultImageModelKey(), config } = {}, ctx) => {
+  const step = async (name, vars, own) => (await stepWords('storyboard', name, vars, own)).trim();
+  const lines = await Promise.all(people.filter((x) => x.ref).map((x) => step('beat-person-plated', { n: String(x.ref) }, { name: x.name })));
+  const title = String(place.title || '').trim();
+  const placeLine = !title ? '' : place.ref ? await step('frame-place-plated', { n: String(place.ref) }, { title }) : await step('frame-place-named', {}, { title });
+  const look = String(style || '').trim() ? `${await step('frame-style', {}, { style: String(style).trim() })}.` : await step('frame-pencil', {}, {});
+  const said = (name, value) => (String(value || '').trim() ? step(name, {}, { [name.replace('beat-', '')]: String(value).trim() }) : '');
+  const prompt = (await step('beat-look', {}, {
+    look,
+    camera: await said('beat-camera', from),
+    people: lines.join(' '),
+    place: placeLine,
+    action: await said('beat-action', action),
+    eyes: await said('beat-eyes', looksAt),
+    note: String(note || '').trim() ? await step('frame-note', {}, { note: String(note).trim() }) : '',
+  })).replace(/ {2,}/g, ' ');
+  const { url, cacheUrl } = await ctx.client.generateImage({
+    prompt,
+    referenceImages: fitList(references, imageRefCap(imageModel), 'plates for a board frame'),
+    size: keyframeImageSize(imageModel),
+    model: getModel(imageModel, config),
+  });
+  if (!url) throw new Error('No board frame URL in response');
+  return { url, cacheUrl };
 };
 
 // SINGLE-IMAGE mode: render the WHOLE storyboard as ONE sheet (a grid of numbered panels). Composed

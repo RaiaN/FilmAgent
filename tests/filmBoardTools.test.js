@@ -42,7 +42,7 @@ const setup = ({ moments = [QUOTES], plan = PLAN, studio = emptyStudio() } = {})
       if (route === '/api/film/stitch') { seen.stitch = body; return { cacheUrl: 'cut.mp4' }; }
       if (route === '/api/film/scene-frames' && body?.plan) return { url: 'plan.png', width: 1600, height: 1000 };
       if (route === '/api/film/scene-frames' && body?.blockout) return { url: 'blockout.mp4', seconds: body.scene.seconds - 0.5 };
-      if (route === '/api/film/scene-frames' && body?.sheet) { seen.sheets = [...(seen.sheets || []), body.sheet]; return { url: `board${seen.sheets.length}.png`, width: 2000, height: 1200 }; }
+      if (route === '/api/film/scene-frames' && body?.sheet) { seen.sheets = [...(seen.sheets || []), body.sheet]; seen.grey = [...(seen.grey || []), !!body.grey]; return { url: `board${seen.sheets.length}.png`, width: 2000, height: 1200 }; }
       if (route === '/api/film/scene-frames') return { frames: [{ camera: 'cam1', order: 1, phase: 'start', url: 'f0.png' }, { camera: 'cam1', order: 1, phase: 'end', url: 'f1.png' }] };
       throw new Error(`unexpected ${route}`);
     },
@@ -80,9 +80,10 @@ describe("a shot's board", () => {
     end: 'door open',
   };
   const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
+  const BEATS = [{ n: 1, text: 'Mara stops at the door.', seconds: 4 }, { n: 2, text: 'Mara reaches the car.', seconds: 4 }];
   const plate = (n, url) => ({ picked: `p${n}`, versions: [{ id: `p${n}`, kind: 'plate', name: `R${n}`, status: 'picked', url, at: n }] });
   const PLATES = { Dan: plate(1, 'dan.png'), Flat: plate(2, 'flat.png'), Street: plate(3, 'street.png') };
-  const layoutFor = (shot, n) => ({ id: `v-l${n}`, name: `P${n}`, kind: 'plan', status: 'review', url: 'plan.png', shot, at: 10 + n, scene: { ...SCENE, elements: SCENE.elements.map((e) => (e.id === 'mara' ? { ...e, plate: 'R1' } : e)) } });
+  const layoutFor = (shot, n) => ({ id: `v-l${n}`, name: `P${n}`, kind: 'plan', status: 'review', url: 'plan.png', shot, at: 10 + n, scene: { ...SCENE, beats: BEATS, elements: SCENE.elements.map((e) => (e.id === 'mara' ? { ...e, plate: 'R1' } : e.type === 'camera' ? { ...e, beats: [1, 2] } : e)) } });
   const filmOf = (laidOut = ['010', '020']) => {
     const layout = require('../utils/film/studio/layout');
     const laid = layout.applyShotList({ ...emptyStudio(), script: `INT. FLAT - NIGHT\n${WORDS[0]}\n\nEXT. STREET - DAY\n${WORDS[1]}` }, { people: [{ name: 'Dan', aka: [] }], places: ['Flat', 'Street'], scriptHash: '0', scenes: [
@@ -92,7 +93,7 @@ describe("a shot's board", () => {
     return { ...laid, names: { R: 3, P: 2 }, unplaced: { versions: laidOut.map((code, i) => layoutFor(code, i + 1)), picked: null }, elements: laid.elements.map((e) => ({ ...e, ...(PLATES[e.name] || {}) })) };
   };
 
-  test("a shot's layout frames go on a sheet, then each is drawn again in pencil with its plates, and no planner is asked", async () => {
+  test("a shot's layout frames go on a sheet, then each is drawn again as a marker sketch of its beat with its plates, and no planner is asked", async () => {
     const s = setup({ studio: filmOf() });
     const out = await s.tools.call('storyboard', { project: 'film', shot: '010' });
     expect(out.boards.map((b) => [b.schematic.name, b.board.name, b.board.shot, b.board.panels, b.board.status])).toEqual([['R4', 'R5', '010', 2, 'review']]);
@@ -100,8 +101,12 @@ describe("a shot's board", () => {
     // the schematic is the frames as rendered, lettered by code; the board is the drawn frames
     expect(s.seen.sheets).toEqual([[{ url: 'f0.png', label: '1A' }, { url: 'f1.png', label: '1B' }], [{ url: 'sheet.png', label: '1A' }, { url: 'sheet.png', label: '1B' }]]);
     expect(s.seen.images.map((i) => i.referenceImages)).toEqual([['f0.png', 'dan.png', 'flat.png'], ['f1.png', 'dan.png', 'flat.png']]);
+    // the board in its own look is greyed by code; the schematic keeps its colours
+    expect(s.seen.grey).toEqual([false, true]);
     const frame = s.seen.images[0].prompt;
-    expect(frame).toMatch(/^A monochrome graphite pencil storyboard frame/);
+    expect(frame).toMatch(/^A storyboard thumbnail in one black felt-tip marker/);
+    expect(frame).toContain('What happens in this frame: Mara stops at the door.');
+    expect(s.seen.images[1].prompt).toContain('What happens in this frame: Mara reaches the car.');
     expect(frame).toContain('[Image 1] is a rough frame of one shot');
     expect(frame).toContain('The red figure is Mara, as in [Image 2]. The blue car is Car. The white shape is Building. The green tree is Tree.');
     expect(frame).toContain('The place is Flat, as in [Image 3]');
@@ -116,15 +121,24 @@ describe("a shot's board", () => {
     expect(s.seen.images[0].prompt).toMatch(/^charcoal aesthetic\. \[Image 1\] is a rough frame/);
     expect(s.seen.images[0].prompt).toContain("The director's note on this drawing: Dan small in frame");
     expect(s.seen.images[0].referenceImages).toEqual(['f0.png', 'dan.png', 'street.png']);
+    expect(s.seen.grey).toEqual([false, false]);
     await expect(s.tools.call('storyboard', { project: 'film', shot: '070' })).rejects.toThrow(/Shot 070 is not in the shot list[\s\S]*010, 020/);
   });
 
-  test('a shot with no layout is named, and the others are drawn; a film with no shot list is refused', async () => {
+  test('a shot with no layout is drawn from its shot list, one frame per beat; a film with no shot list is refused', async () => {
     const s = setup({ studio: filmOf(['010']) });
-    const out = await s.tools.call('storyboard', { project: 'film' });
-    expect(out.boards.map((b) => b.board.shot)).toEqual(['010']);
-    expect(out.no_layout).toEqual(['020']);
-    await expect(s.tools.call('storyboard', { project: 'film', shot: '020' })).rejects.toThrow(/Shot 020 has no FilmJam layout to draw from: lay it out first/);
+    const out = await s.tools.call('storyboard', { project: 'film', shot: '020' });
+    expect(out.boards.map((b) => [b.board.shot, b.board.panels, b.board.from, b.board.status])).toEqual([['020', 1, 'shot list', 'review']]);
+    expect(s.client.reason).not.toHaveBeenCalled();
+    expect(s.seen.sheets).toEqual([[{ url: 'sheet.png', label: '1' }]]);
+    expect(s.seen.grey).toEqual([true]);
+    const [frame] = s.seen.images;
+    expect(frame.referenceImages).toEqual(['dan.png', 'street.png']);
+    expect(frame.prompt).toMatch(/^A storyboard thumbnail in one black felt-tip marker/);
+    ['The camera: by the window, looking at the door', 'Dan is as in [Image 1].', 'The place is Street, as in [Image 2]', 'What happens in this frame: Dan opens the door', 'Their eyes are on the door.']
+      .forEach((line) => expect(frame.prompt).toContain(line));
+    const all = await setup({ studio: filmOf(['010']) }).tools.call('storyboard', { project: 'film' });
+    expect(all.boards.map((b) => [b.board.shot, b.board.from || 'layout'])).toEqual([['010', 'layout'], ['020', 'shot list']]);
     await expect(setup().tools.call('storyboard', { project: 'film' })).rejects.toThrow(/no shot list/);
   });
 
@@ -542,6 +556,7 @@ describe('script to film', () => {
 
 describe('previz from a scene layout', () => {
   const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
+  const BEATS = [{ n: 1, text: 'Mara stops at the door.', seconds: 4 }, { n: 2, text: 'Mara reaches the car.', seconds: 4 }];
   const FULL = 'Shot 1 (8 s): the red figure walks from left of frame to the blue car at right; the green tree and the white building stand behind. Silent grey blockout.';
   // the shared video writer answers in JSON
   const say = (action) => ({ content: JSON.stringify({ action, audio: '', dropped: [], toCamera: [] }) });
@@ -649,6 +664,7 @@ describe('previz from a scene layout', () => {
 
 describe('the look pass: a previz take becomes its plates', () => {
   const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
+  const BEATS = [{ n: 1, text: 'Mara stops at the door.', seconds: 4 }, { n: 2, text: 'Mara reaches the car.', seconds: 4 }];
   const plated = (plates) => ({ ...SCENE, elements: SCENE.elements.map((e) => (plates[e.id] ? { ...e, plate: plates[e.id] } : e)) });
   const film = (scene) => {
     const plan = { id: 'v-p1', name: 'P1', kind: 'plan', status: 'review', url: 'plan.png', scene, at: 1 };
@@ -949,6 +965,7 @@ describe('names typed the way they are written', () => {
 
 describe('a previz that failed is not rendered again unasked', () => {
   const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
+  const BEATS = [{ n: 1, text: 'Mara stops at the door.', seconds: 4 }, { n: 2, text: 'Mara reaches the car.', seconds: 4 }];
   const FULL = 'Shot 1 (8 s): the red figure walks from left of frame to the blue car at right; the green tree and the white building stand behind. Silent grey blockout.';
   test('the same layout and prompt after a failure is refused, unless the director asks', async () => {
     const s = setup();

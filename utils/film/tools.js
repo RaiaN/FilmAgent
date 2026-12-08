@@ -9,7 +9,7 @@ import { AsyncLocalStorage, AsyncResource } from 'async_hooks';
 import { startTake } from './core/shoot';
 import { runWithConcurrency } from './core/parallel';
 import { composeShotAction, editShotAction } from './core/shot';
-import { CAST_ROLE, castDraftFromParsed, castPlanFromIdea, lengthOff, plateEdit, storyboardKeyframe, sheetSeconds, boardFrame, boardLabels } from './core/storyboard';
+import { CAST_ROLE, castDraftFromParsed, castPlanFromIdea, lengthOff, plateEdit, storyboardKeyframe, sheetSeconds, boardBeat, boardFrame, boardLabels } from './core/storyboard';
 import { lookPassBrief, previzRenderModel, sceneGaps, scenePrompt } from './core/previz';
 import { PASSES, layoutPass } from './core/layout';
 import { MAX_SECONDS as LAYOUT_MAX_SECONDS, MIN_SECONDS as LAYOUT_MIN_SECONDS, PLATED, camerasOf, normalizeScene } from './scene/format';
@@ -115,7 +115,7 @@ export const FILM_TOOLS = [
   tool('scene_views', "Draw the camera views a shot needs, each an edit of the place's plate so every view is the same room in the same light. Returns when it is done.", { ...PROJECT, scene_id: str('The shot, e.g. "020".') , image_model: IMAGE_MODEL }, ['project', 'scene_id']),
   tool('cast', "Cast the film: plan the characters, places and props from the script or the director's words, and draw a plate for each in Cast & World under their names. A character gets a frontal face plate and a full-body sheet. Anyone already plated is left alone. Returns when it is done.", { ...PROJECT, brief: str("Who or what to cast, the director's words unchanged. Leave out to cast from the film's script."), note: str("The director's note, if any."), names: names('Exactly who and what to draw, under exactly these names. Nothing else is drawn.') , image_model: IMAGE_MODEL }, ['project']),
   tool('variations', "More pictures of one element, each an edit of its plate so identity and place hold: background plates of a location (other angles, times, weather), looks of a character (costume, age). With no plate yet, one is drawn from the description first and becomes the plate. New ones sit beside the plate. Returns when it is done.", { ...PROJECT, element: str('Who or where, by their Cast & World name.'), kind: { type: 'string', enum: ELEMENT_KINDS, description: 'Only if the element is new.' }, description: str('What it looks like, for an element with no plate.'), direction: str("What should differ, the director's words unchanged."), count: { type: 'integer', minimum: 1, maximum: 8, description: 'How many. Defaults to 4.' } , image_model: IMAGE_MODEL }, ['project', 'element']),
-  tool('storyboard', "Draw each shot's storyboard from its newest FilmJam layout, so the director sees how the shot is filmed before anything is: every camera's frames as the layout renders them on one sheet, then each frame drawn again in pencil (or the look named) with the plates of who and what is in it, on a second sheet. A shot with no layout is not drawn: lay it out first. With shot, draws that one shot. Returns when it is done.", { ...PROJECT, shot: str('The one shot to draw, e.g. "020". Leave out for every shot.'), style: str('The look, if they named one. Left out, boards are pencil drawings.'), note: str("The director's note on the drawing."), image_model: IMAGE_MODEL }, ['project']),
+  tool('storyboard', "Draw each shot's storyboard, so the director sees how the shot might look before anything is filmed. From a shot's newest FilmJam layout: every camera's frames as the layout renders them on one sheet, then each frame drawn again as a marker sketch (or the look named) with the plates of who and what is in it, on a second sheet. A shot with no layout yet is drawn from its shot list: one marker sketch per beat. With shot, draws that one shot. Returns when it is done.", { ...PROJECT, shot: str('The one shot to draw, e.g. "020". Leave out for every shot.'), style: str('The look, if they named one. Left out, boards are marker sketches.'), note: str("The director's note on the drawing."), image_model: IMAGE_MODEL }, ['project']),
   tool('previz_video', "Make a previz video from a FilmJam layout: where everyone stands, how they move and how each camera frames them, as a grey blockout draft with no sound. Returns at once; use wait.", { ...PROJECT, plan: str('The plan holding the layout, e.g. P2.'), shot: str('The shot it is for, e.g. "020". Left out, it stays in its layout\'s shot.'), blockout: { type: 'boolean', description: 'Send the blockout video of the layout with the prompt. On unless told otherwise.' }, prompt: str('A prompt already written for this layout by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered or saved.' }, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'plan']),
   tool('look_pass', "Turn a finished previz take into the real shot with the plates its FilmJam layout gives people and objects: an edit of the take that keeps every path, camera and cut, each coloured shape becoming its plate. Shapes with no plate are named. Always 1080p MOV. Returns at once; use wait.", { ...PROJECT, source: str('The previz take, e.g. T4.'), plates: { type: 'object', description: "Looks as an object: each key a shape's name in the layout, each value the picture it becomes, by name (e.g. C2), over the ones the layout holds; an empty value drops that look. Only the ones the director listed." }, prompt: str('A prompt already written for this take by a dry run, to render unchanged.'), dry_run: { type: 'boolean', description: 'Only write the prompt: nothing is rendered.' }, label: str('What it is.') }, ['project', 'source']),
   tool('layout_scene', "One pass over a shot's FilmJam layout, from the shot's own words and its newest layout, the director's hand changes included: place adds the pieces, the movers and the things where the shot starts; moves cuts the text into beats and blocks every move, replacing the moves and removing the cameras; cameras covers the beats, replacing the cameras, each placed by code against the blocking. Each pass is kept as a new plan from the one before and FilmJam opens on it. Returns only what the pass added. Renders nothing.", { ...PROJECT, shot: str('The shot, e.g. "020".'), pass: { type: 'string', enum: PASSES, description: 'The one layer to add or redo.' }, note: str("The director's note, if any.") }, ['project', 'shot', 'pass']),
@@ -498,7 +498,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   // THE BOARDS: each shot drawn from its newest FilmJam layout, or the one shot named. The layout's
   // frames go on a sheet as they are (the schematic board); then each frame is drawn again in the
   // board's look with the plates the layout gives its people and things and the shot's place, and
-  // those go on the storyboard. Each shot is drawn on its own: one that fails says why, and the
+  // those go on the storyboard. A shot with no layout yet is drawn from its shot list's beats. Each shot is drawn on its own: one that fails says why, and the
   // others are drawn all the same. Two shots at a time, two frames of each.
   const BOARDS_AT_ONCE = 2;
   const FRAMES_AT_ONCE = 2;
@@ -516,12 +516,41 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   const shotBoards = async ({ project, s, listed, shot, style, note, imageModel }) => {
     const targets = shot !== undefined ? listed.filter((x) => x.code === codeNamed(shot)) : listed;
     if (!targets.length) fail(`Shot ${codeNamed(shot)} is not in the shot list. Its shots: ${listed.map((x) => x.code).join(', ') || 'none'}.`);
-    const unlaid = targets.filter((t) => !layoutOf(s, t.code)).map((t) => t.code);
-    const laid = targets.filter((t) => !unlaid.includes(t.code));
-    if (!laid.length) fail(`Shot ${unlaid.join(', ')} has no FilmJam layout to draw from: lay it out first.`);
+    const sheetFor = (labels) => (urls, grey = false) => api.post('/api/film/scene-frames', { sheet: urls.map((url, i) => ({ url, label: labels[i] })), ...(grey ? { grey } : {}) });
+    // A shot with no layout yet, or none with a camera, is drawn from its shot list: one frame per beat.
+    const fromText = async (t) => {
+      const sheet = t.record.sh?.sheet;
+      const beats = sheet?.beats || [];
+      if (!beats.length) fail(`Shot ${t.code} has no layout and no beats in the shot list to draw from.`);
+      const labels = boardLabels(beats.map((b, i) => i > 0 && b.view === beats[i - 1].view));
+      const cast = s.elements.filter((e) => e.kind === 'character' && !e.viewOf);
+      const personOf = (name) => cast.find((e) => e.name === name || (e.aka || []).includes(name));
+      const place = placeOf(s, t.record.sh);
+      const placePlate = place && plateOf(place);
+      const seen = [...new Set(beats.flatMap((b) => b.who || []))].map((name) => ({ name, v: plateOf(personOf(name) || {}) }));
+      const plates = [...new Map([...seen.map((x) => x.v).filter(Boolean), ...(placePlate ? [placePlate] : [])].map((v) => [v.id, v])).values()];
+      const refOf = (v) => (v ? plates.findIndex((p) => p.id === v.id) + 1 : 0);
+      const board = await drawn(project, { kind: 'plate', tags: ['storyboard'], shot: t.code, label: `Storyboard · shot ${t.code}`, prompt: '', refs: plates.map((v) => v.name), model: imageModel }, async () => {
+        const looks = [];
+        await runWithConcurrency(beats.map((b, i) => async () => {
+          const out = await boardBeat({
+            from: (sheet.views || []).find((v) => v.name === b.view)?.from || '',
+            people: (b.who || []).map((name) => ({ name, ref: refOf(seen.find((x) => x.name === name)?.v) })),
+            place: { title: place?.name || sheet.place || '', ref: refOf(placePlate) },
+            action: b.action, looksAt: b.looksAt, references: plates.map(mediaOf), style, note, imageModel,
+          }, ctx);
+          looks[i] = out.cacheUrl || out.url;
+        }), FRAMES_AT_ONCE);
+        // the board's own look has no colour: code keeps it so
+        return { url: (await sheetFor(labels)(looks, !String(style || '').trim())).url };
+      }, () => ({ panels: beats.length, from: 'shot list' }));
+      return { board };
+    };
     const rows = [];
-    await runWithConcurrency(laid.map((t, n) => async () => { try {
+    await runWithConcurrency(targets.map((t, n) => async () => { try {
+      // a layout with no camera yet has no frames to draw from
       const layout = layoutOf(s, t.code);
+      if (!layout || !camerasOf(normalizeScene(layout.scene)).length) { rows[n] = await fromText(t); return; }
       const scene = normalizeScene(layout.scene);
       const cams = camerasOf(scene);
       const { frames } = await api.post('/api/film/scene-frames', { scene });
@@ -530,7 +559,13 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         const move = cams.find((c) => c.id === f.camera)?.move;
         return [names[i], move && move !== 'static' ? move.toUpperCase() : ''].filter(Boolean).join(' ');
       });
-      const sheet = (urls) => api.post('/api/film/scene-frames', { sheet: urls.map((url, i) => ({ url, label: labels[i] })) });
+      // the text of a frame's beat: its camera's first beat at the start, its last at the end
+      const beatOf = (f) => {
+        const ns = cams.find((c) => c.id === f.camera)?.beats || [];
+        const n = f.phase === 'end' ? ns[ns.length - 1] : ns[0];
+        return (scene.beats || []).find((b) => b.n === n)?.text || '';
+      };
+      const sheet = sheetFor(labels);
       const base = { kind: 'plate', parent: layout.id, tags: ['storyboard'], shot: t.code };
       const schematic = await drawn(project, { ...base, label: `Schematic board · shot ${t.code}`, prompt: '', refs: [] }, async () => ({ url: (await sheet(frames.map((f) => f.url))).url }), () => ({ panels: frames.length }));
       // The plates: each shape's from the layout, then the shot's place; one picture once.
@@ -544,14 +579,15 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const board = await drawn(project, { ...base, label: `Storyboard · shot ${t.code}`, prompt: '', refs: plates.map((v) => v.name), model: imageModel }, async () => {
         const looks = [];
         await runWithConcurrency(frames.map((f, i) => async () => {
-          const out = await boardFrame({ frame: f.url, shapes: drawnShapes, place: { title: place?.name || scene.title, ref: refOf(placePlate) }, references: plates.map(mediaOf), style, note, imageModel }, ctx);
+          const out = await boardFrame({ frame: f.url, shapes: drawnShapes, place: { title: place?.name || scene.title, ref: refOf(placePlate) }, action: beatOf(f), references: plates.map(mediaOf), style, note, imageModel }, ctx);
           looks[i] = out.cacheUrl || out.url;
         }), FRAMES_AT_ONCE);
-        return { url: (await sheet(looks)).url };
+        // the board's own look has no colour: code keeps it so
+        return { url: (await sheet(looks, !String(style || '').trim())).url };
       }, () => ({ panels: frames.length, ...(shapes.some((e) => !e.plate) ? { no_plate: shapes.filter((e) => !e.plate).map((e) => e.name) } : {}) }));
       rows[n] = { schematic, board };
     } catch (e) { rows[n] = { shot: t.code, status: 'failed', error: e.message || String(e) }; } }), BOARDS_AT_ONCE);
-    return { boards: rows, ...(unlaid.length ? { no_layout: unlaid } : {}) };
+    return { boards: rows };
   };
 
   // One pass over the renders still running: `only` these names, or everything the agent started.
@@ -1002,7 +1038,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       return { element: el.name, plate: byName(done, done.elements.find((e) => e.id === el.id).picked), results: made.map((id) => brief(done, media(done).find((x) => x.v.id === id))) };
     },
 
-    // The storyboard: each shot's plan drawn in pencil.
+    // The storyboard: each shot drawn from its layout, or from its shot list before it has one.
     storyboard: async ({ project, shot, style = '', note = '', image_model }) => {
       const { studio: s } = await load(project);
       const listed = shotsOf(s).filter((x) => x.planned);

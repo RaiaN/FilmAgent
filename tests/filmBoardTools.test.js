@@ -698,14 +698,14 @@ describe('layout: a shot staged on FilmJam in passes', () => {
   };
   const PLACE = { steps: [
     { do: 'block', name: 'Snowman', at: [0, 6], w: 0.8, d: 0.8, h: 1.7 },
-    { do: 'person', name: 'Ines', at: [-1, 12], faces: [-1, 0] },
-    { do: 'person', name: 'Tom', at: [1, 6], faces: 'Ines' },
+    { do: 'mover', name: 'Ines', at: [-1, 12], faces: [-1, 0] },
+    { do: 'mover', name: 'Tom', at: [1, 6], faces: 'Ines' },
     { do: 'prop', name: 'Snowball', with: 'Ines', w: 1, d: 1, h: 1 },
-    { do: 'person', name: 'Skier', at: [4, 14], faces: [0, 0] },
+    { do: 'mover', name: 'Skier', at: [4, 14], faces: [0, 0] },
   ] };
   const MOVES = { beats: [{ text: 'Ines pushes the snowball down the slope.', seconds: 5 }, { text: 'Tom steps back.', seconds: 3 }, { text: 'Ines watches.', seconds: 4 }], steps: [
-    { do: 'walk', beat: 1, name: 'Ines', to: [-1, 10], action: 'pushes the snowball' },
-    { do: 'walk', beat: 2, name: 'Tom', to: [2, 5], action: 'steps back' },
+    { do: 'move', beat: 1, name: 'Ines', to: [-1, 10], action: 'pushes the snowball' },
+    { do: 'move', beat: 2, name: 'Tom', to: [2, 5], action: 'steps back' },
   ] };
   const CAMERAS = { cameras: [
     { name: 'Wide', beats: [1, 2], watches: 'Ines', size: 'wide', side: 'front', lens: 28, height: 1.5, move: 'static' },
@@ -722,7 +722,7 @@ describe('layout: a shot staged on FilmJam in passes', () => {
     expect(out.cameras).toBeUndefined();
     const brief = s.client.reason.mock.calls[0][0].prompt;
     expect(brief).toContain(TEXT);
-    expect(brief).toMatch(/- Ines \(a person\): a girl in a yellow coat/);
+    expect(brief).toMatch(/- Ines \(cast\): a girl in a yellow coat/);
     expect(brief).toContain('(nothing placed yet)');
     const { scene } = (await plans(s))[0];
     expect(scene.elements.find((e) => e.name === 'Ines')).toMatchObject({ type: 'character', plate: 'Ines' });
@@ -739,7 +739,7 @@ describe('layout: a shot staged on FilmJam in passes', () => {
     const out = await run(s, 'moves', MOVES);
     expect(out).toMatchObject({ name: 'P2', from: 'P1', pass: 'moves', beats: 3, moved: ['Ines', 'Tom'] });
     expect(out.placed).toBeUndefined();
-    expect(s.client.reason.mock.calls[1][0].prompt).toMatch(/Ines: a person at \[-1, 12\]/);
+    expect(s.client.reason.mock.calls[1][0].prompt).toMatch(/Ines: a mover at \[-1, 12\]/);
     const { scene } = (await plans(s)).find((p) => p.name === 'P2');
     expect(scene.beats.map((b) => b.seconds)).toEqual([5, 3, 4]);
     expect(scene.elements.find((e) => e.name === 'Tom').moves).toEqual([{ step: 1, x: 2, y: 5, action: 'steps back', beat: 2 }]);
@@ -770,15 +770,14 @@ describe('layout: a shot staged on FilmJam in passes', () => {
     // beat 2's move belongs to the camera covering it: the first, so it names none
     expect(scene.elements.find((e) => e.name === 'Tom').moves[0].shot).toBeUndefined();
   });
-  test('a camera code would stand inside a set piece gets one corrective ask, then is reported for the board', async () => {
+  test('a camera may stand anywhere and watch anything placed: no second ask for what stands around it', async () => {
     const s = setup({ studio: film() });
     await run(s, 'place', { steps: [...PLACE.steps, { do: 'block', name: 'Shed', at: [-1, 3], w: 6, d: 2, h: 2.5 }] });
     await run(s, 'moves', MOVES);
-    const out = await run(s, 'cameras', CAMERAS);
-    expect(s.client.reason).toHaveBeenCalledTimes(4);
-    expect(s.client.reason.mock.calls[3][0].prompt).toContain('The camera Wide would stand inside the Shed');
+    const out = await run(s, 'cameras', { cameras: [{ ...CAMERAS.cameras[0], beats: [1, 2, 3], watches: 'Shed' }] });
+    expect(s.client.reason).toHaveBeenCalledTimes(3);
     expect(out.name).toBe('P3');
-    expect(out.problems.join(' ')).toMatch(/The camera Wide would stand inside the Shed/);
+    expect(out.problems).toBeUndefined();
   });
   test('a pass reads the newest layout: what the director placed by hand stays where it is', async () => {
     const s = setup({ studio: film() });
@@ -793,7 +792,7 @@ describe('layout: a shot staged on FilmJam in passes', () => {
   });
   test('a pass out of order, a missing pass name or a shot with no text is refused before any planner call', async () => {
     const s = setup({ studio: film() });
-    await expect(s.tools.call('layout_scene', { project: 'film', shot: '010', pass: 'moves' })).rejects.toThrow(/Nobody is placed yet/);
+    await expect(s.tools.call('layout_scene', { project: 'film', shot: '010', pass: 'moves' })).rejects.toThrow(/Nothing is placed yet/);
     await expect(s.tools.call('layout_scene', { project: 'film', shot: '010', pass: 'cameras' })).rejects.toThrow(/no beats yet/);
     await expect(s.tools.call('layout_scene', { project: 'film', shot: '010', pass: 'all' })).rejects.toThrow(/Say which pass/);
     const f = film(); f.scenes[0].shots[0].quote = '';
@@ -801,18 +800,13 @@ describe('layout: a shot staged on FilmJam in passes', () => {
     await expect(t.tools.call('layout_scene', { project: 'film', shot: '010', pass: 'place' })).rejects.toThrow(/has no text of its own/);
     expect(s.client.reason).not.toHaveBeenCalled();
   });
-  test('a thing small enough to hold is left off the plan and reported; the layout stands, with no second ask', async () => {
+  test('code judges no content: a small thing and someone standing within a set piece are placed as the answer says, with no second ask', async () => {
     const s = setup({ studio: film() });
-    const out = await run(s, 'place', { steps: [...PLACE.steps, { do: 'prop', name: 'Mitten', at: [0, 10], w: 0.2, d: 0.1, h: 0.1 }] });
+    const out = await run(s, 'place', { steps: [...PLACE.steps, { do: 'prop', name: 'Mitten', at: [0, 10], w: 0.2, d: 0.1, h: 0.1 }, { do: 'mover', name: 'Zed', at: [0, 6], faces: [0, 5] }] });
     expect(out.name).toBe('P1');
-    expect(out.problems).toEqual(['Mitten is small enough to be held in the hand, so it is left off the plan.']);
-    expect(out.placed).not.toContain('Mitten');
+    expect(out.problems).toBeUndefined();
+    expect(out.placed).toEqual(expect.arrayContaining(['Mitten', 'Zed']));
     expect(s.client.reason).toHaveBeenCalledTimes(1);
-  });
-  test('someone placed inside a set piece is asked about once, then no plan', async () => {
-    const s = setup({ studio: film() });
-    await expect(run(s, 'place', { steps: [...PLACE.steps, { do: 'person', name: 'Zed', at: [0, 6], faces: [0, 5] }] })).rejects.toThrow(/Zed stands inside the Snowman/);
-    expect(s.client.reason).toHaveBeenCalledTimes(2);
   });
   test('a call names one pass: with none it is refused before any planner call', async () => {
     const s = setup({ studio: film() });

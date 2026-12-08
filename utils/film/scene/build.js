@@ -1,16 +1,15 @@
-import { CHARACTER, MOVES, PALETTE, PRESETS, normalizeScene } from './format';
-import { SENSOR_W, SIGHT_HEIGHT, blockerOf, insideBox, poseAt, ratioOf, seen } from './geometry';
+import { CHARACTER, MOVES, PALETTE, PRESETS, normalizeScene, sizeOf } from './format';
+import { SENSOR_W, poseAt, ratioOf, seen } from './geometry';
 
 // SCENE BUILD — a FilmJam layout made in passes, each adding one layer to the layout as it stands:
-//   place    the set, the people and the big things where they start, and who rides or pushes what
-//   moves    the shot's text cut into beats, and every walk per beat
-//   cameras  one camera for each run of beats, said as who it watches and how, never as metres
+//   place    the pieces, the movers and the things where they start, and what goes with whom
+//   moves    the shot's text cut into beats, and every move per beat
+//   cameras  one camera for each run of beats, said as what it watches and how, never as metres
 // A pass's answer is a list of steps in plan metres (x east, y north) that say where things are and
-// what they look at; code works out every facing, turn, opening and camera position. Each builder
-// returns the layout and its problems, { why, ...facts }: the caller words them.
+// what they look at; code works out every facing, turn and camera position. Code checks only
+// the form of an answer, never what the things in it are. Each builder returns the layout and its
+// problems, { why, ...facts }: the caller words them.
 
-const POST = 0.6; // m: each side of an opening
-const SMALL = 0.4; // m: a thing smaller than this across is held, not placed
 const num = (v) => typeof v === 'number' && Number.isFinite(v);
 const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const key = (v) => clean(v).normalize('NFC').toLowerCase();
@@ -44,19 +43,14 @@ const finder = (spots, bad) => (v, s, field) => {
 };
 const spotsOf = (elements) => new Map(elements.filter((e) => e.type !== 'camera').map((e) => [key(e.name), { x: e.x, y: e.y }]));
 const problemOf = (problems) => (why, s, more = {}) => problems.push({ why, step: clean(s?.do), about: clean(s?.name || ''), ...more });
-// the set piece a point stands inside, or null
-const pieceAt = (norm, p) => norm.elements.find((e) => e.type === 'set' && e.w > 0 && e.d > 0 && insideBox(p, e).inside) || null;
-// whether the straight way from a to b crosses a set piece, low or high
-const crosses = (piece, a, b) => Boolean(blockerOf({ elements: [{ ...piece, h: SIGHT_HEIGHT }] }, a, b));
 
 // ── PASS 1: PLACE ───────────────────────────────────────────────────────────────────────────────────
-// steps: block | row | opening | prop | person. `cast` is who and what of the film may stand in it
-// ({ name, kind: character|prop, plate? }): a person or prop named as the cast names it gets its
-// plate; anyone or anything else stands as itself. A prop "with" a person rides, or is pushed, with
-// them and starts where they stand. The layout on the board stays: a step for something already on
+// steps: block | row | prop | mover. `cast` is who and what of the film may stand in it
+// ({ name, kind: character|prop, plate? }): a mover or prop named as the cast names it gets its
+// plate; anything else stands as itself. A prop "with" a mover goes with them and starts where they
+// stand. The layout on the board stays: a step for something already on
 // it is passed over, unless the director's note asks for changes (`edit`); then a step for it puts it
-// anew, keeping its colour, plate and moves, and remove takes it off. Nobody and nothing stands
-// inside a piece of the set.
+// anew, keeping its colour, plate and moves, and remove takes it off.
 export const buildPlace = ({ steps, cast = [], scene = null, title = '', seconds, edit = false }) => {
   const problems = [];
   const bad = problemOf(problems);
@@ -109,30 +103,16 @@ export const buildPlace = ({ steps, cast = [], scene = null, title = '', seconds
       made.push({ id: slug(s.name), type: 'set', name: clean(s.name), x: round(mid.x), y: round(mid.y), facing: round(facing), w: round(length), d: s.d, h: s.h });
       return;
     }
-    if (s.do === 'opening') {
-      if (!clean(s.name) || !pt(s.at) || !(num(s.width) && num(s.h) && s.width > 0 && s.h > 0)) { bad('needs-fields', s); return; }
-      const at = { x: s.at[0], y: s.at[1] };
-      const t = where(s.toward, s, 'toward');
-      if (!t) return;
-      const run = compass(at, t);
-      // the two sides stand either side of the way through, across it
-      const across = (run + 90) * RAD;
-      const off = s.width / 2 + POST / 2;
-      [-1, 1].forEach((side) => made.push({ id: slug(s.name), type: 'set', name: clean(s.name), x: round(at.x + Math.sin(across) * off * side), y: round(at.y + Math.cos(across) * off * side), facing: round(alongFacing(run)), w: POST, d: POST, h: s.h }));
-      return;
-    }
     if (s.do === 'prop') {
       const c = castOf(s, 'prop');
       const e = block({ ...s, name: c ? c.name : s.name, ...(s.with !== undefined && !pt(s.at) ? { at: [0, 0] } : {}) }, 'prop');
       if (!e) return;
-      const z = e.preset ? PRESETS[e.preset] : e;
-      if (Math.max(z.w, z.d) < SMALL) { bad('too-small', s, { name: e.name }); return; }
       if (c?.plate) e.plate = c.plate;
       made.push(e);
       if (s.with !== undefined) riders.push({ s, e });
       return;
     }
-    if (s.do === 'person') {
+    if (s.do === 'mover') {
       if (!clean(s.name) || !pt(s.at)) { bad('needs-fields', s); return; }
       const c = castOf(s, 'character');
       const at = { x: s.at[0], y: s.at[1] };
@@ -162,30 +142,25 @@ export const buildPlace = ({ steps, cast = [], scene = null, title = '', seconds
     Object.assign(e, { with: p.id, x: p.x, y: p.y, facing: p.facing });
   });
   // colours: each new person and prop one no one has yet; each new set piece one no person or prop
-  // has, the two sides of an opening the same; grey once the palette runs out
+  // has, pieces of one name the same; grey once the palette runs out
   const taken = new Set(elements.map((e) => e.color).filter(Boolean));
   const free = () => { const c = PALETTE.find((x) => !taken.has(x) && x !== 'grey' && x !== 'white'); if (c) taken.add(c); return c || 'grey'; };
   made.filter((e) => e.type !== 'set' && !e.color).forEach((e) => { e.color = free(); });
   const byName = new Map(made.filter((e) => e.type === 'set' && e.color).map((e) => [key(e.name), e.color]));
   made.filter((e) => e.type === 'set' && !e.color).forEach((e) => { if (!byName.has(key(e.name))) byName.set(key(e.name), free()); e.color = byName.get(key(e.name)); });
   const next = { title: scene?.title ?? title, ...(scene?.ratio ? { ratio: scene.ratio } : {}), ...(num(seconds) ? { seconds } : num(scene?.seconds) ? { seconds: scene.seconds } : {}), ...(scene?.beats ? { beats: scene.beats } : {}), elements };
-  // nobody and nothing stands inside a piece of the set
-  const norm = normalizeScene(next);
-  made.filter((e) => e.type !== 'set' && !e.with).forEach((e) => {
-    const piece = pieceAt(norm, e);
-    if (piece) problems.push({ why: 'inside', step: e.type === 'character' ? 'person' : 'prop', about: e.name, name: e.name, piece: piece.name });
-  });
   return { scene: next, problems };
 };
 
 // ── PASS 2: MOVES ───────────────────────────────────────────────────────────────────────────────────
-// answer: { beats: [{ text, seconds }], steps: [walk] }. The beats, joined, are the shot's text word
-// for word, and their seconds add up to the shot's. walk: { beat, name, to, action } moves a person;
-// nobody walks into or through a piece of the set. The board stays: beats already cut are kept, and
-// so is everyone's walk, unless the director's note asks for changes (`edit`). Then the beats may be
-// cut anew, and a person the answer walks has their walks replaced; when the beats change, everyone
-// who walks walks again, and the cameras covering the old beats go.
-const words = (t) => clean(t).normalize('NFC');
+// answer: { beats: [{ text, seconds }], steps: [move] }. The beats, joined, are the shot's text word
+// for word, and their seconds add up to the shot's. move: { beat, name, to, action } moves a mover.
+// The board stays: beats already cut are kept, and so is every mover's path, unless the director's
+// note asks for changes (`edit`). Then the beats may be cut anew, and a mover the answer moves has
+// its moves replaced; when the beats change, every mover that moves moves again, and the cameras
+// covering the old beats go.
+// the text with no spacing at all, so a script written without spaces between words cuts as well
+const words = (t) => String(t ?? '').normalize('NFC').replace(/\s+/g, '');
 const SECONDS_SLACK = 0.5;
 export const buildMoves = ({ answer, text, seconds, scene, edit = false }) => {
   const problems = [];
@@ -201,8 +176,8 @@ export const buildMoves = ({ answer, text, seconds, scene, edit = false }) => {
   const recut = had.length > 0 && had.map((b) => words(b.text)).join('\n') !== beats.map((b) => words(b.text)).join('\n');
   if (recut && !edit) bad('beats-kept', {});
   const steps = listOf(answer?.steps);
-  steps.forEach((s) => { if (s.do !== 'walk') bad('unknown-step', s); });
-  const walks = steps.filter((s) => s.do === 'walk');
+  steps.forEach((s) => { if (s.do !== 'move') bad('unknown-step', s); });
+  const walks = steps.filter((s) => s.do === 'move');
   const walked = new Set(walks.map((s) => key(s.name)));
   // who walks anew: anyone with no walk yet, and with a note anyone the answer walks
   const anew = (e) => !(e.moves || []).length || (edit && walked.has(key(e.name)));
@@ -224,34 +199,25 @@ export const buildMoves = ({ answer, text, seconds, scene, edit = false }) => {
   // a person's new moves in beat order: the steps of one beat in the order given
   const fresh = elements.filter((e) => e.anew);
   fresh.forEach((e) => { e.moves = [...e.moves].sort((a, b) => a.beat - b.beat).map((m, i) => ({ ...m, step: i + 1 })); delete e.anew; });
-  // nobody walks into or through a piece of the set
   const next = linkShots({ ...scene, ...(beats.length ? { beats } : {}), elements });
-  const norm = normalizeScene(next);
-  fresh.forEach((p) => {
-    let from = { x: p.x, y: p.y };
-    p.moves.some((m) => {
-      const piece = pieceAt(norm, m) || norm.elements.find((e) => e.type === 'set' && e.w > 0 && e.d > 0 && !insideBox(from, e).inside && crosses(e, from, m));
-      if (piece) problems.push({ why: 'walks-through', step: 'walk', about: p.name, name: p.name, piece: piece.name, beat: String(m.beat) });
-      from = m;
-      return Boolean(piece);
-    });
-  });
   return { scene: next, problems, dropped };
 };
 
 // ── PASS 3: CAMERAS ─────────────────────────────────────────────────────────────────────────────────
 // answer: { cameras: [{ name, beats, watches, size, side, height, lens, move, push? }] }. A camera
 // covers a run of beats; together they cover every beat once, in order. It is said as a crew says it:
-// the one person it watches, how big they are in frame, from which side of them, how high, which
-// lens, and how it moves. Code finds where it stands: far enough for that size on that lens, on that
-// side of them as they face (or as they travel), looking at them; a pan turns with them, a track
+// the one thing placed it watches, how big it is in frame, from which side of it, how high, which
+// lens, and how it moves. Code finds where it stands: far enough for that size of that thing's height
+// on that lens, on that side of it as it faces (or as it travels), looking at it; a pan turns with them, a track
 // travels with them, a push closes in. The cameras layer is made new; the cut follows the beats.
 export const SIZES = { wide: 0.3, full: 0.8, medium: 1.6, close: 2.6 };
 export const SIDES = { front: 0, 'front-right': 45, right: 90, 'back-right': 135, back: 180, 'back-left': 225, left: 270, 'front-left': 315 };
 const TRAVELS = 0.3; // m: less than this between start and end is standing still
 
-// a person's path through a run of beats: where they are as the first beat starts, and every move in it
-const spanOf = (person, beats) => {
+// a thing's path through a run of beats: where it is as the first beat starts, and every move in it;
+// a thing that goes with a mover takes the mover's path
+const spanOf = (thing, beats, elements = []) => {
+  const person = (thing.with && elements.find((e) => e.id === thing.with)) || thing;
   const moves = person.moves || [];
   const before = moves.filter((m) => m.beat < beats[0]);
   const during = moves.filter((m) => beats.includes(m.beat));
@@ -278,7 +244,7 @@ export const buildCameras = ({ answer, scene, edit = false }) => {
   const beats = scene.beats || [];
   const order = beats.map((b) => b.n);
   const ratio = ratioOf(scene.ratio);
-  const people = scene.elements.filter((e) => e.type === 'character');
+  const things = scene.elements.filter((e) => e.type !== 'camera');
   const board = scene.elements.filter((e) => e.type === 'camera');
   const named = (n) => board.find((c) => key(c.name) === key(n));
   // what comes off: only with a note
@@ -302,17 +268,18 @@ export const buildCameras = ({ answer, scene, edit = false }) => {
       solved.set(was.id, { ...was, beats: run });
       return;
     }
-    const subject = people.find((e) => key(e.name) === key(c.watches));
+    const subject = things.find((e) => key(e.name) === key(c.watches));
     if (!subject) { bad('not-placed', s, { name: clean(c.watches) }); return; }
     const ok = clean(c.name) && run.length && c.size in SIZES && c.side in SIDES && MOVES.includes(c.move)
       && num(c.lens) && c.lens >= 8 && c.lens <= 800 && num(c.height) && c.height > 0 && (c.move !== 'push' || (num(c.push) && c.push > 0));
     if (!ok) { bad('bad-camera', s, { sizes: Object.keys(SIZES).join(', '), sides: Object.keys(SIDES).join(', '), moves: MOVES.join(', ') }); return; }
-    const { from, to } = spanOf(subject, run);
+    const { from, to } = spanOf(subject, run, scene.elements);
     const travels = Math.hypot(to.x - from.x, to.y - from.y) > TRAVELS;
     // which way they face: their way of travel when they travel, else the way they stand
     const facing = travels ? compass(from, to) : (subject.facing || 0);
-    // a size is how much of a person's height fills the frame's height
-    const distance = (CHARACTER.height * c.lens) / (SIZES[c.size] * (SENSOR_W / ratio));
+    // a size is how much of the thing's height fills the frame's height
+    const tall = subject.type === 'character' ? CHARACTER.height : sizeOf(subject).h;
+    const distance = (tall * c.lens) / (SIZES[c.size] * (SENSOR_W / ratio));
     const bearing = (facing + SIDES[c.side]) * RAD;
     const off = { x: Math.sin(bearing) * distance, y: Math.cos(bearing) * distance };
     // a static camera or a pan watches from beside the middle of their way; a track keeps beside them;
@@ -343,19 +310,16 @@ export const buildCameras = ({ answer, scene, edit = false }) => {
 };
 
 // ── CHECKS ──────────────────────────────────────────────────────────────────────────────────────────
-// Each camera, sampled along its move: standing inside a set piece, and whether the person it watches
-// is in its frame and not hidden behind a set piece, at the start, the middle and the end of its beats.
+// Each camera, sampled along its move: whether the thing it watches is in its frame at the start, the
+// middle and the end of its beats. Frame geometry only: what stands between is for the director to see.
 const SAMPLES = [0, 0.5, 1];
 export const cameraProblems = (scene) => {
   const norm = normalizeScene(scene);
   const out = [];
   norm.elements.filter((e) => e.type === 'camera' && Array.isArray(e.beats)).forEach((cam) => {
-    const about = { step: 'camera', about: cam.name };
-    const inside = SAMPLES.map((t) => { const p = poseAt(cam, t); return blockerOf(norm, p, p); }).find(Boolean);
-    if (inside) { out.push({ why: 'camera-inside', ...about, piece: inside.name }); return; }
     const subject = norm.elements.find((e) => e.id === cam.watches);
     if (!subject) return;
-    const { from, during } = spanOf(subject, cam.beats);
+    const { from, during } = spanOf(subject, cam.beats, norm.elements);
     const path = [from, ...during.map((m) => ({ x: m.x, y: m.y }))];
     const atT = (t) => {
       if (path.length < 2) return path[0];
@@ -364,16 +328,10 @@ export const cameraProblems = (scene) => {
       for (let k = 0; k < seg.length; k += 1) { if (d <= seg[k] && seg[k] > 0) { const f = d / seg[k]; return { x: path[k].x + (path[k + 1].x - path[k].x) * f, y: path[k].y + (path[k + 1].y - path[k].y) * f }; } d -= seg[k]; }
       return path[path.length - 1];
     };
-    const looks = SAMPLES.map((t) => {
-      const p = poseAt(cam, t); const where = atT(t);
-      return { t, inFrame: seen(norm, { ...subject, x: where.x, y: where.y }, p).inFrame, wall: blockerOf(norm, p, where) };
-    });
     // when it loses them: seconds into the camera's run
     const when = (t) => String(Math.round(t * (cam.seconds || 0) * 10) / 10);
-    const missed = looks.find((l) => !l.inFrame);
-    if (missed) out.push({ why: 'out-of-frame', ...about, name: subject.name, at: when(missed.t), seconds: String(cam.seconds || 0) });
-    const wall = looks.find((l) => l.inFrame && l.wall);
-    if (wall) out.push({ why: 'hidden-behind', ...about, name: subject.name, piece: wall.wall.name });
+    const missed = SAMPLES.find((t) => { const where = atT(t); return !seen(norm, { ...subject, x: where.x, y: where.y }, poseAt(cam, t)).inFrame; });
+    if (missed !== undefined) out.push({ why: 'out-of-frame', step: 'camera', about: cam.name, name: subject.name, at: when(missed), seconds: String(cam.seconds || 0) });
   });
   return out;
 };

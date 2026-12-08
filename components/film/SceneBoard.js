@@ -422,9 +422,9 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
     );
   };
 
-  // A person from above: one round icon in their colour, wearing their plate when they have one, with
-  // a pointer the way they face. True size when zoomed in, never smaller than a readable icon. Drag
-  // the icon to move them, the pointer to turn them. A step of their path is a small numbered dot.
+  // A mover from above: one round icon in its colour, wearing its plate when it has one, with a
+  // pointer the way it faces. True size when zoomed in, never smaller than a readable icon. Drag the
+  // icon to move it, the pointer to turn it. A step of its path is a small numbered dot.
   const R = Math.max(FIGURE_MIN_R, u * FIGURE_UNITS);
   const figure = (el, at, facing, { step = 0, onBody, onArrow } = {}) => {
     const col = hex(el.color); const on = selected === el.id && !step;

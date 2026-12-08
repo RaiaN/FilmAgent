@@ -575,18 +575,21 @@ describe('the script tab', () => {
       expect(shown).toEqual(['P2']);
       expect(said).toEqual(['Design shot 020', 'Design shot 025', 'Design shot 030', 'Design shot 040']);
     });
-    test('a planned shot shows its text to edit in place: clicking it designs nothing, and the words are kept as they leave the box', async () => {
+    test('a planned shot shows its text; Edit opens it in a box, which designs nothing, and the words are kept as they leave the box', async () => {
       const { box, to, said, texts } = await open();
       await to('Shots');
+      expect(box.querySelector('[data-shot="010"] [data-text]').textContent).toBe('She opens the door.');
+      expect(box.querySelector('[data-shot="010"] textarea')).toBeNull();
+      expect(box.querySelector('[data-shot="025"] [data-text]')).toBeNull();
+      await act(async () => { box.querySelector('[data-shot="010"] [data-edit]').click(); });
       const area = box.querySelector('[data-shot="010"] textarea[data-text]');
       expect(area.value).toBe('She opens the door.');
-      expect(box.querySelector('[data-shot="025"] [data-text]')).toBeNull();
-      await act(async () => { area.click(); area.focus(); });
       const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
       await act(async () => { set.call(area, 'She kicks the door open.'); area.dispatchEvent(new Event('input', { bubbles: true })); });
       await act(async () => { area.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
       expect(said).toEqual([]);
       expect(texts).toEqual([['010', 'She kicks the door open.']]);
+      expect(box.querySelector('[data-shot="010"] textarea')).toBeNull();
     });
     test('Clear on a designed shot archives its layouts, and Clear all designs archives every one, the shots staying', async () => {
       const { box, to, cleared } = await open();

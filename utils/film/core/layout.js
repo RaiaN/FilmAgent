@@ -4,18 +4,18 @@ import { parseJson } from './director';
 import { MOVES, PRESETS, sceneProblems, sizeOf } from '../scene/format';
 import { SIDES, SIZES, buildCameras, buildMoves, buildPlace } from '../scene/build';
 
-// LAYOUT — a shot staged on FilmJam in passes, the order a crew works in: place (the set, the people
-// and the big things where they start), moves (the shot's text cut into beats, and every walk per
+// LAYOUT — a shot staged on FilmJam in passes, the order a crew works in: place (the pieces, the
+// movers and the things where they start), moves (the shot's text cut into beats, and every move per
 // beat), cameras (one for each run of beats, against the blocking). Every pass reads the shot's text
 // word for word and the layout as it stands, hand-made changes included. The board is the truth: a
 // pass keeps everything on it and adds what its layer lacks; with the director's note it may also
-// change or take off what the note names. Code builds each layer (scene/build) and checks it. One
-// corrective ask, then a layout that cannot stand is no layout, and a camera that still misses is
-// handed back with the layout, for the director to fix on the board.
+// change or take off what the note names. Code builds each layer (scene/build) and checks the form of
+// the answer, never what the things in it are. One corrective ask for a malformed answer, then no
+// layout; a camera that loses what it watches is handed back with the layout, for the director.
 
 export const PASSES = ['place', 'moves', 'cameras'];
 // what a check finds that leaves the layout standing: reported, for the director to fix by hand
-const CHECKS = ['camera-inside', 'out-of-frame', 'hidden-behind', 'too-small'];
+const CHECKS = ['out-of-frame'];
 const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const r1 = (v) => String(Math.round(v * 10) / 10);
 
@@ -49,7 +49,7 @@ const layoutText = async (scene, step) => {
 export const layoutPass = async ({ pass, text, scene = null, cast = [], place = '', seconds, title = '', note = '', config } = {}, ctx) => {
   if (!PASSES.includes(pass)) throw new Error(`Say which pass: ${PASSES.join(', ')}.`);
   if (!clean(text)) throw new Error('The shot has no text to lay out.');
-  if (pass === 'moves' && !scene?.elements?.some((e) => e.type === 'character')) throw new Error('Nobody is placed yet: run the place pass first.');
+  if (pass === 'moves' && !scene?.elements?.some((e) => e.type !== 'camera')) throw new Error('Nothing is placed yet: run the place pass first.');
   if (pass === 'cameras' && !scene?.beats?.length) throw new Error('The shot has no beats yet: run the moves pass first.');
   const step = (name, vars) => promptStep('filmjam-layout', name, vars);
   const [unstated, notJson] = await Promise.all([step('not-stated'), step('not-json')]);
@@ -80,8 +80,7 @@ export const layoutPass = async ({ pass, text, scene = null, cast = [], place = 
     return { ...made, problems: [...worded, ...sceneProblems(made.scene).map((t) => ({ text: t, check: false }))] };
   };
   let out = await ask('');
-  // a thing left off for being held in the hand needs no second ask: code has already left it off
-  if (out.problems.some((p) => p.why !== 'too-small')) out = await ask(`\n\n${await step('fix', { problems: out.problems.map((p) => `- ${p.text}`).join('\n') })}`);
+  if (out.problems.some((p) => !p.check)) out = await ask(`\n\n${await step('fix', { problems: out.problems.map((p) => `- ${p.text}`).join('\n') })}`);
   if (!out.scene || out.problems.some((p) => !p.check)) throw new Error(`The ${pass} pass could not be made: ${out.problems.map((p) => p.text).join('; ')}.`);
   return { scene: out.scene, problems: out.problems.map((p) => p.text), ...(out.dropped?.length ? { dropped: out.dropped } : {}) };
 };

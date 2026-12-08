@@ -73,7 +73,7 @@ const boxFaces = (el) => {
   return faces;
 };
 
-// A person: a 12-sided body and a head.
+// A mover: a 12-sided body and a head.
 const personFaces = (at) => {
   const faces = [];
   const r = CHARACTER.radius; const top = CHARACTER.height - CHARACTER.head * 2;

@@ -5,7 +5,7 @@ import { C, MONO, thumbOf } from '../studio/ui';
 // THE SHOTS: the film's shots in order, each with its number, its title, its text and its design: the
 // newest FilmJam layout's plan, which a click on the picture opens in FilmJam. A shot with no layout
 // yet shows "Design shot" there, which asks the agent to start one. The text is the shot's words, what
-// the layout passes read: edited in place, kept as it leaves the box. Clear archives a shot's layouts.
+// the layout passes read: Edit opens it in a box, kept as it leaves the box. Clear archives a shot's layouts.
 
 const MADE = (r) => !['running', 'failed', 'rejected'].includes(r.status);
 const newest = (rows) => rows.reduce((a, b) => (!a || (b.at || 0) >= (a.at || 0) ? b : a), null);
@@ -23,21 +23,21 @@ const Drawing = () => (
   </svg>
 );
 
-// the shot's text: what is typed stays here until it leaves the box, then it is kept
-const ShotText = ({ text, onText }) => {
-  const [draft, setDraft] = useState(null);
-  if (!onText) return <span data-text style={{ fontSize: 13, color: C.text, lineHeight: 1.5 }}>{text}</span>;
+// the shot's text, two lines of it (all of it on hover); Edit opens it in a box, kept as it leaves the box, Esc leaves it as it was
+const ShotText = ({ text, editing, onDone, onText }) => {
+  const [draft, setDraft] = useState(text);
+  if (!editing) return <span data-text title={text} style={{ fontSize: 13, color: C.text, lineHeight: 1.5, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{text}</span>;
   const keep = () => {
-    if (draft === null) return;
     const words = draft.trim();
-    setDraft(null);
+    onDone();
     if (words && words !== text.trim()) onText(words);
   };
-  return <Input.TextArea data-text aria-label="Shot text" value={draft !== null ? draft : text} onChange={setDraft} onBlur={keep} autoSize={{ minRows: 1, maxRows: 8 }} placeholder="What happens in this shot" style={{ fontSize: 13, lineHeight: 1.5, color: C.text, background: 'transparent' }} />;
+  return <Input.TextArea data-text aria-label="Shot text" autoFocus value={draft} onChange={setDraft} onBlur={keep} onKeyDown={(e) => { if (e.key === 'Escape') onDone(); }} autoSize={{ minRows: 2, maxRows: 10 }} style={{ fontSize: 13, lineHeight: 1.5, color: C.text, background: 'transparent' }} />;
 };
 
 // `shots` are the film's shots in order, each { code, title, text, planned, sheet }.
 export const ShotsView = ({ shots = [], results = [], say, show, onClear = null, onText = null }) => {
+  const [editing, setEditing] = useState('');
   if (!shots.length) return <div><Button onClick={() => say('Break down the script')}>Break down the script</Button></div>;
   return (
     <div style={{ display: 'grid', gap: 6 }}>
@@ -55,9 +55,10 @@ export const ShotsView = ({ shots = [], results = [], say, show, onClear = null,
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 }}>
                 <span data-code style={{ fontFamily: MONO, fontSize: 14, fontWeight: 700, color: C.accent, flex: '0 0 auto' }}>{sh.code}</span>
                 {sh.title && <span data-title style={{ fontSize: 14, color: C.ink, minWidth: 0, flex: 1 }}>{sh.title}</span>}
-                {plan && onClear && <span role="button" data-clear className="st-ghost" title="Archive this shot's layouts; it comes back from Archived in Browse" onClick={() => onClear([sh.code])} style={{ marginLeft: 'auto', fontSize: 12.5, color: C.muted, textDecoration: 'underline', cursor: 'pointer', flex: '0 0 auto' }}>Clear</span>}
+                {sh.planned && onText && editing !== sh.code && <span role="button" data-edit className="st-ghost" onClick={() => setEditing(sh.code)} style={{ marginLeft: 'auto', fontSize: 12.5, color: C.muted, textDecoration: 'underline', cursor: 'pointer', flex: '0 0 auto' }}>Edit</span>}
+                {plan && onClear && <span role="button" data-clear className="st-ghost" title="Archive this shot's layouts; it comes back from Archived in Browse" onClick={() => onClear([sh.code])} style={{ fontSize: 12.5, color: C.muted, textDecoration: 'underline', cursor: 'pointer', flex: '0 0 auto' }}>Clear</span>}
               </div>
-              {sh.planned && <ShotText text={sh.text || ''} onText={onText && ((words) => onText(sh.code, words))} />}
+              {sh.planned && <ShotText key={editing === sh.code ? 'edit' : 'read'} text={sh.text || ''} editing={editing === sh.code} onDone={() => setEditing('')} onText={(words) => onText(sh.code, words)} />}
             </div>
           </div>
         );

@@ -4,6 +4,7 @@ import { getModel, resolveModelId, REASONER_OPTIONS, REASONING_EFFORTS_ALL, MODE
 import { supportsReasoningEffort } from '../../utils/modelCapabilities';
 import { storeKeyFromUrl, readStoreBytes } from '../../utils/server/mediaStore';
 import { presignStoreUrl } from '../../utils/server/presignStore';
+import sharp from 'sharp';
 import '../../utils/server/longCalls';
 
 export const config = {
@@ -55,6 +56,14 @@ async function seedHandler(req, res) {
   // …dola-seedream-5-0-pro/…"). Same cure as /api/film/imagine: download each image
   // HERE and inline it as base64, so the model never fetches anything itself.
   // data:/asset: references pass straight through.
+  // The reasoner takes a picture of at most 10 MiB. It only looks at what we send, so a bigger one
+  // goes as a JPEG no wider or taller than 2048 px.
+  const READABLE_BYTES = 9 * 1024 * 1024;
+  const inline = async (buffer, contentType) => {
+    if (buffer.length <= READABLE_BYTES) return `data:${contentType};base64,${buffer.toString('base64')}`;
+    const small = await sharp(buffer).resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+    return `data:image/jpeg;base64,${small.toString('base64')}`;
+  };
   const inlineImage = async (ref) => {
     if (typeof ref !== 'string') return ref;
     // A media-STORE url (relative or absolutized) — read the store DIRECTLY in-process
@@ -62,7 +71,7 @@ async function seedHandler(req, res) {
     const storeKey = storeKeyFromUrl(ref);
     if (storeKey) {
       const { buffer, contentType } = await readStoreBytes(storeKey);
-      return `data:${contentType};base64,${buffer.toString('base64')}`;
+      return inline(buffer, contentType);
     }
     if (!/^https?:\/\//i.test(ref)) return ref;
     const ctrl = new AbortController();
@@ -73,8 +82,7 @@ async function seedHandler(req, res) {
         throw new Error(`Reference image could not be loaded (HTTP ${resp.status}). Generated images expire after ~24h — regenerate the plate, then try again.`);
       }
       const type = resp.headers.get('content-type') || 'image/jpeg';
-      const buf = Buffer.from(await resp.arrayBuffer());
-      return `data:${type};base64,${buf.toString('base64')}`;
+      return inline(Buffer.from(await resp.arrayBuffer()), type);
     } finally { clearTimeout(timer); }
   };
 

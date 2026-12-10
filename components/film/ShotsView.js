@@ -36,11 +36,16 @@ const ShotText = ({ text, editing, onDone, onText }) => {
 };
 
 // `shots` are the film's shots in order, each { code, title, text, planned, sheet }.
-export const ShotsView = ({ shots = [], results = [], say, show, onClear = null, onText = null }) => {
+export const ShotsView = ({ shots = [], results = [], say, show, onClear = null, onText = null, script = false }) => {
   const [editing, setEditing] = useState('');
-  if (!shots.length) return <div><Button onClick={() => say('Break down the script')}>Break down the script</Button></div>;
+  // The one way to make or remake the shot list. A film is broken down when its shot list has shots;
+  // numbers that only results carry are not one. `script` says the film has a script to break down.
+  const again = shots.some((sh) => sh.planned);
+  const breakdown = shots.length && !script ? null : <div><Button data-break-down onClick={() => say(again ? 'Break down the script again' : 'Break down the script')}>Break down the script</Button></div>;
+  if (!shots.length) return breakdown;
   return (
     <div style={{ display: 'grid', gap: 6 }}>
+      {breakdown}
       {shots.map((sh) => {
         const plan = planFor(sh.code, results);
         const open = plan ? () => show(plan.name) : () => say(`Design shot ${sh.code}`);

@@ -599,11 +599,19 @@ describe('the script tab', () => {
       await act(async () => { box.querySelector('[data-clear-all]').click(); });
       expect(cleared).toEqual([['010'], ['010', '020', '025', '030', '040']]);
     });
-    test('Shots offers to start over from the script, which asks the agent', async () => {
+    test('shots that only results carry are no breakdown: the breakdown is still offered above them', async () => {
+      const { box, to, said } = await open(film, [{ code: '060', title: '', planned: false, sheet: false }], []);
+      await to('Shots');
+      expect(rowsOf(box)).toEqual([['060', '']]);
+      await act(async () => { box.querySelector('[data-break-down]').click(); });
+      expect(said).toEqual(['Break down the script']);
+    });
+    test('a film that is broken down keeps the one button, which asks to break it down again', async () => {
       const { box, to, said } = await open();
       await to('Shots');
-      await act(async () => { box.querySelector('[data-start-over]').click(); });
-      expect(said).toEqual(['Start over from the script']);
+      expect(box.querySelector('[data-start-over]')).toBeNull();
+      await act(async () => { box.querySelector('[data-break-down]').click(); });
+      expect(said).toEqual(['Break down the script again']);
     });
     test('a script with no shots yet offers its breakdown, said to the agent', async () => {
       const { box, to, said } = await open(film, []);

@@ -130,7 +130,6 @@ export const FILM_TOOLS = [
   tool('label', 'Organise results: set a label, add or remove tags, or move them to a shot. Renders nothing.', { ...PROJECT, names: names('The results.'), label: str('Its label.'), shot: str('The shot they are for, e.g. "020". Empty takes them out of their shot.'), add_tags: names('Tags to add.'), remove_tags: names('Tags to remove.') }, ['project', 'names']),
   tool('cancel', 'Stop renders still running: those this server makes stop now; a video Ark has not begun stops at Ark, one it has begun finishes there and is not recorded. Only when the director asked.', { ...PROJECT, names: names('The running results, e.g. T4.') }, ['project', 'names']),
   tool('set_shot_text', "Set a shot's text in the director's words: what the layout passes read. The script stays as it is, and breaking it down again keeps these words. Renders nothing.", { ...PROJECT, shot: str('The shot, e.g. "020".'), text: str('Its text.') }, ['project', 'shot', 'text']),
-  tool('start_over', "Start the film over from its script: the shot list is cleared, and every layout and take is archived (out of sight, and can be brought back). The script and Cast & World stay. Only when the director asked and agreed. Renders nothing.", PROJECT, ['project']),
   tool('archive', 'Take results or Library files out of sight, or bring them back. Renders nothing.', { ...PROJECT, ids: names('Version ids.'), urls: names('Library files that are not results of the film.'), archived: { type: 'boolean' } }, ['project', 'archived']),
   tool('forget_media', 'A file was deleted: take it out of the unplaced pool, and say what else still uses it. With ids, take archived results out of the film for good and say which files nothing uses any more.', { ...PROJECT, url: str('The file.'), ids: names('Archived version ids.') }, ['project']),
   tool('merge_film', 'Bring a Studio tab\'s copy of the film into the saved film, creating it if it is new.', { ...PROJECT, name: str('Its name, if it is new.'), studio: { type: 'object', description: 'The film as the tab holds it.' } }, ['project', 'studio']),
@@ -1416,21 +1415,6 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       if (!hit.exact) fail(`No shot ${asked} in the shot list.`);
       const { sc, sh } = hit.record;
       return [{ ...s, scenes: s.scenes.map((x) => (x.id !== sc.id ? x : { ...x, shots: x.shots.map((y) => (y.id === sh.id ? { ...y, quote: words, edited: true } : y)) })) }, { shot: sh.code, text: words }];
-    }),
-
-    // The film from its script again: every version the shots and their scenes held moves to the
-    // pool, archived, and every layout and take anywhere is archived; the shots and scenes are gone,
-    // noted as removed so no other copy of the film brings them back.
-    start_over: ({ project }) => change(project, (s) => {
-      const running = media(s).filter((x) => x.v.status === 'running');
-      if (running.length) fail(`${running.map((x) => x.v.name).join(', ')} ${running.length === 1 ? 'is' : 'are'} still rendering: wait for ${running.length === 1 ? 'it' : 'them'}, or cancel, first.`);
-      const held = s.scenes.flatMap((sc) => [...(sc.blocking?.versions || []), ...sc.shots.flatMap((sh) => sh.takes?.versions || [])]);
-      const pool = { ...(s.unplaced || { versions: [], picked: null }) };
-      pool.versions = [...held, ...(pool.versions || [])];
-      let next = { ...s, scenes: [], shotList: null, scriptAt: now(), unplaced: pool, removed: { ...(s.removed || {}), ...Object.fromEntries(s.scenes.flatMap((sc) => [sc.id, ...sc.shots.map((sh) => sh.id)]).map((id) => [id, now()])) } };
-      const goes = media(next).filter((x) => !x.v.archived && (x.v.kind === 'plan' || typeOf(x.v) === 'video'));
-      next = goes.reduce((acc, x) => patchVersion(acc, x.ref, x.v.id, { archived: true }), next);
-      return [next, { shots_cleared: shotsOf(s).filter((x) => x.planned).length, layouts_archived: goes.filter((x) => x.v.kind === 'plan').length, takes_archived: goes.filter((x) => x.v.kind !== 'plan').length }];
     }),
 
     // A Library file the film has not taken in has no version to mark, so the film keeps its own note

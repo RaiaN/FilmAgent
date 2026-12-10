@@ -40,7 +40,6 @@ const STEP = {
   reject: (a) => `Rejects ${a.name}`,
   search_library: (a) => `Searches the Library${a.query ? ` for ${a.query}` : ''}`,
   use_from_library: () => 'Brings something in from the Library',
-  start_over: () => 'Starts the film over from its script',
   set_shot_text: (a) => `Sets the text of shot ${a.shot}`,
   layout_scene: (a) => `${{ place: 'Places', moves: 'Blocks the moves of', cameras: 'Covers' }[a.pass]} shot ${a.shot} on FilmJam`,
   look_pass: (a) => `Renders ${a.source || 'the previz'} with looks`,

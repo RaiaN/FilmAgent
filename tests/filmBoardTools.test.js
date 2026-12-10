@@ -865,18 +865,6 @@ describe('layout: a shot staged on FilmJam in passes', () => {
     expect(s.client.reason.mock.calls[0][0].prompt).toContain('Ines rolls the snowball.');
     await expect(s.tools.call('set_shot_text', { project: 'film', shot: '090', text: 'x' })).rejects.toThrow(/No shot 090/);
   });
-  test('starting over clears the shot list and archives every layout and take; the script and Cast & World stay', async () => {
-    const s = setup({ studio: { ...film(), script: 'INT. HILL - DAY' } });
-    await run(s, 'place', PLACE);
-    const out = await s.tools.call('start_over', { project: 'film' });
-    expect(out).toMatchObject({ shots_cleared: 1, layouts_archived: 1 });
-    const after = await s.tools.call('results', { project: 'film' });
-    expect(after.shots).toEqual([]);
-    expect(after.results.filter((r) => r.type === 'plan')).toEqual([]);
-    expect(after.archived.map((r) => r.name)).toContain('P1');
-    expect(after.studio.script).toBe('INT. HILL - DAY');
-    expect(after.studio.elements.map((e) => e.name)).toEqual(['Ines', 'Tom', 'Snowball']);
-  });
   test('every pass carries its shot; a layout with no camera yet has no previz', async () => {
     const s = setup({ studio: film() });
     await run(s, 'place', PLACE);

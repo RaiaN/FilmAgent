@@ -2,29 +2,25 @@
 //
 //   1. Scenes: code reads the sluglines (numbered, with place and time).
 //   2. The film's people: one call over the script lists each person ONCE, under the fullest
-//      name the script gives, with the other names it calls them. Code checks every name is
-//      the script's and nobody is listed twice (one corrective re-ask, then an error).
-//   3. Each scene's shots: the scene blocked as one take (blockScene, low effort — the director
-//      re-plans a scene with @AD there) — its views are the shots, what happens on each is the
-//      shot's line. Scenes in the same place are blocked one after another, so they share the
+//      name the script gives, with the other names it calls them, spelled as the script spells
+//      them. Code checks every name is the script's and no name is listed under two people
+//      (one corrective re-ask, then an error).
+//   3. Each scene's shots: the scene blocked as one take (blockScene) — its views are the
+//      shots, what happens on each is the shot's line. Scenes in the same place are blocked one after another, so they share the
 //      place's landmarks and each opens where the one before ended; different places run side by
 //      side. A scene that fails its checks comes back with its error and no shots; the others
 //      still land.
 //
 // Pure core — the caller injects ctx { client, config }.
-import { getModel } from '../suiteConfig';
+import { getModel, getRuntime } from '../suiteConfig';
 import { parseJson } from './director';
 import { promptStep } from '../skills';
 import { parseScript } from './scriptForm';
-import { blockScene } from './storyboard';
+import { blockScene, bullets, stepWords } from './storyboard';
 
-const PEOPLE_EFFORT = 'low';
-const SCENE_EFFORT = 'low';
 const SCENES_AT_ONCE = 4;
 const norm = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const hasWords = (hay, name) => ` ${norm(hay)} `.includes(` ${norm(name)} `);
-// A name as the film carries it: a screenplay writes a character in capitals — "DAN" is Dan.
-export const display = (name) => (name === name.toUpperCase() ? name.toLowerCase().replace(/(^|[^\p{L}\p{N}'’])(\p{L})/gu, (m, before, c) => before + c.toUpperCase()) : name);
 
 // The names a person goes by: their name and every other name the script uses for them.
 export const namesOf = (p) => [p.name, ...(p.aka || [])];
@@ -39,36 +35,34 @@ const peopleProblems = (people, script) => {
     if (i >= j) return;
     const shared = namesOf(a).find((n) => namesOf(b).some((m) => norm(m) === norm(n)));
     if (shared) out.push(`"${a.name}" and "${b.name}" both go by "${shared}" — one person is listed once`);
-    else if (norm(b.name).split(' ').every((w) => norm(a.name).split(' ').includes(w)) || norm(a.name).split(' ').every((w) => norm(b.name).split(' ').includes(w))) out.push(`"${a.name}" and "${b.name}" look like one person — list them once, the other name under "aka"`);
   }));
   return out;
 };
 
 export const peopleOfScript = async ({ script = '', config } = {}, ctx) => {
   const system = await promptStep('shot-list', 'people', {});
-  const fence = '"""';
   const ask = async (retry) => {
-    const { content } = await ctx.client.reason({ prompt: `THE SCRIPT:\n${fence}\n${script}\n${fence}\n${retry}\nReturn the JSON.`, systemPrompt: system, modelId: getModel('reasoner', config), reasoningEffort: PEOPLE_EFFORT });
+    const { content } = await ctx.client.reason({ prompt: await stepWords('shot-list', 'people-user', {}, { script, retry }), systemPrompt: system, modelId: getModel('reasoner', config), reasoningEffort: getRuntime(config).reasoningEffort });
     const raw = parseJson(content) || {};
     return (Array.isArray(raw.people) ? raw.people : [])
-      .map((p) => ({ name: display(String(p?.name || '').trim()), aka: [...new Set((Array.isArray(p?.aka) ? p.aka : []).map((x) => String(x || '').trim()).filter(Boolean))] }))
+      .map((p) => ({ name: String(p?.name || '').trim(), aka: [...new Set((Array.isArray(p?.aka) ? p.aka : []).map((x) => String(x || '').trim()).filter(Boolean))] }))
       .filter((p) => p.name);
   };
   let people = await ask('');
   let bad = peopleProblems(people, script);
   if (bad.length) {
-    people = await ask(`\nRETRY — your previous answer broke these rules; fix every one:\n${bad.map((x) => `• ${x}`).join('\n')}\n`);
+    people = await ask(`\n${await stepWords('shot-list', 'retry', {}, { problems: bullets(bad) })}\n`);
     bad = peopleProblems(people, script);
   }
   if (bad.length) throw new Error(`The people list failed the checks: ${bad.join(' · ')}`);
   return people;
 };
 
-export const shotList = async ({ script = '', note = '', config } = {}, ctx) => {
+export const shotList = async ({ script = '', note = '', seconds = null, config } = {}, ctx) => {
   const parsed = parseScript(script);
   if (parsed.form !== 'screenplay') throw new Error('No scene starts with a slugline (INT. or EXT.) — this is not a screenplay yet.');
   const people = await peopleOfScript({ script, config }, ctx);
-  const scenes = parsed.scenes.map((sc) => ({ ...sc, place: display(sc.place), time: display(sc.time), people: peopleIn(people, `${sc.slug}\n${sc.text}`).map((p) => p.name) }));
+  const scenes = parsed.scenes.map((sc) => ({ ...sc, people: peopleIn(people, `${sc.slug}\n${sc.text}`).map((p) => p.name) }));
   // Same place: one after another (landmarks, the end frame before); places side by side.
   const sheets = new Array(scenes.length);
   const byPlace = new Map();
@@ -80,7 +74,7 @@ export const shotList = async ({ script = '', note = '', config } = {}, ctx) => 
       const before = i > 0 && idx.includes(i - 1) ? sheets[i - 1]?.end || '' : '';
       try {
         // eslint-disable-next-line no-await-in-loop
-        sheets[i] = await blockScene({ scene: sc, landmarks, before, people: people.filter((p) => sc.people.includes(p.name)), note, effort: SCENE_EFFORT, config }, ctx);
+        sheets[i] = await blockScene({ scene: sc, landmarks, before, people: people.filter((p) => sc.people.includes(p.name)), note, seconds, config }, ctx);
         landmarks = sheets[i].landmarks;
       } catch (e) { sheets[i] = { error: e.message || String(e) }; }
     }

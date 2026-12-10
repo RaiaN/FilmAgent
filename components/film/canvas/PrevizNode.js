@@ -2,7 +2,7 @@ import { createContext, memo, useContext, useEffect } from 'react';
 import { Typography, Button, Tag } from '@arco-design/web-react';
 import { IconLoading, IconPlayArrow, IconRefresh, IconEdit, IconVideoCamera } from '@arco-design/web-react/icon';
 import { DraftText, BLOCK_LABEL } from './cardBlocks';
-import { ANIMATIC_MODEL, totalSecondsOf } from '../../../utils/film/core/previz';
+import { animaticModel, totalSecondsOf } from '../../../utils/film/core/previz';
 import { maxShotSeconds } from '../../../utils/film/suiteConfig';
 
 const { Text } = Typography;
@@ -30,7 +30,7 @@ const PrevizNodeInner = ({ id, data, selected }) => {
   const poster = anim?.takeId ? posters?.[anim.takeId] : null;
   useEffect(() => { if (anim?.takeId && !poster && onNeedPoster) onNeedPoster(anim.takeId); }, [anim?.takeId, poster, onNeedPoster]);
   const total = totalSecondsOf(plan);
-  const maxS = maxShotSeconds(ANIMATIC_MODEL);
+  const maxS = maxShotSeconds(animaticModel());
 
   return (
     <div style={{ width: 720, background: '#fff', borderRadius: 10, border: `2px solid ${selected ? '#3491fa' : '#d9d9e3'}`, boxShadow: selected ? '0 0 0 3px rgba(52,145,250,0.14)' : '0 1px 4px rgba(0,0,0,0.08)', overflow: 'hidden' }}>
@@ -122,7 +122,7 @@ const PrevizNodeInner = ({ id, data, selected }) => {
                       <Text style={{ ...BLOCK_LABEL, color: '#86909c' }}>HOW TO CORRECT · edits {anim.label || 'the animatic'}</Text>
                       <DraftText
                         textarea value={data.animaticNote} onCommit={(v) => patch({ animaticNote: v })}
-                        placeholder="e.g. at the end, cut to a close-up of Robber 2; Robber 1 stops at the counter instead of walking past it"
+                        placeholder="what to correct"
                         autoSize={{ minRows: 4, maxRows: 8 }} style={{ fontSize: 11 }}
                       />
                       <Button

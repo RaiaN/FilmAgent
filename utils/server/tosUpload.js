@@ -1,5 +1,9 @@
 import crypto from 'crypto';
 import { TosClient } from '@volcengine/tos-sdk';
+import { getCloudKeys, sessionTokenFor } from './cloudKeys';
+
+// How long a signed link works, in seconds: 7 days.
+export const PRESIGN_SECONDS = 604800;
 
 // NO default region — MODELARK_TOS_REGION is required wherever TOS is used
 // (configured-or-error, like every other deployment value; a silent region default
@@ -57,12 +61,7 @@ export async function uploadLocalMediaToTos({
   const resolvedEndpoint = String(tosEndpoint || '').trim() || getDefaultTosEndpoint(resolvedRegion);
 
 
-  const client = new TosClient({
-    accessKeyId: accessKey,
-    accessKeySecret: secretKey,
-    region: resolvedRegion,
-    endpoint: resolvedEndpoint,
-  });
+  const client = makeClient({ accessKey, secretKey, tosRegion: resolvedRegion, tosEndpoint: resolvedEndpoint });
   const uploadUrl = client.getPreSignedUrl({
     bucket: tosBucket,
     key: objectKey,
@@ -97,7 +96,7 @@ export async function uploadLocalMediaToTos({
     bucket: tosBucket,
     key: objectKey,
     method: 'GET',
-    expires: 604800,
+    expires: PRESIGN_SECONDS,
   });
   const fetchUrl = String(tosPublicBaseUrl || '').trim() ? objectUrl : signedUrl;
 
@@ -146,18 +145,17 @@ export async function deleteTosObject({ accessKey, secretKey, tosBucket, tosRegi
 // One client per set of credentials and endpoint, kept for the life of the server: the SDK holds its
 // connections open, so a call reuses one instead of paying a new TLS handshake (about 0.5 s) each time.
 const clients = new Map();
-const makeClient = ({ accessKey, secretKey, tosRegion, tosEndpoint }) => {
+export const makeClient = ({ accessKey, secretKey, tosRegion, tosEndpoint }) => {
   const resolvedRegion = requireTosRegion(tosRegion);
   const resolvedEndpoint = String(tosEndpoint || '').trim() || getDefaultTosEndpoint(resolvedRegion);
   const key = [accessKey, secretKey, resolvedRegion, resolvedEndpoint].join('\n');
-  if (!clients.has(key)) clients.set(key, new TosClient({ accessKeyId: accessKey, accessKeySecret: secretKey, region: resolvedRegion, endpoint: resolvedEndpoint }));
+  if (!clients.has(key)) clients.set(key, new TosClient({ accessKeyId: accessKey, accessKeySecret: secretKey, stsToken: sessionTokenFor(accessKey), region: resolvedRegion, endpoint: resolvedEndpoint }));
   return clients.get(key);
 };
 
 // The one env reader every route shares (hoisted from /api/seedance).
 export const getServerTosConfig = () => ({
-  accessKey: process.env.MODELARK_ASSET_ACCESS_KEY,
-  secretKey: process.env.MODELARK_ASSET_SECRET_KEY,
+  ...getCloudKeys(),
   tosBucket: process.env.MODELARK_TOS_BUCKET,
   tosRegion: process.env.MODELARK_TOS_REGION,
   tosEndpoint: process.env.MODELARK_TOS_ENDPOINT,
@@ -198,7 +196,7 @@ export async function putTosObject({ accessKey, secretKey, tosBucket, tosRegion,
 // Presigned GET for an EXISTING object — the way to hand a model service (Seedance
 // fetching a reference clip) something it can download from a private bucket WITHOUT
 // moving any bytes through us. 7 days = the presign maximum.
-export function presignTosObject({ accessKey, secretKey, tosBucket, tosRegion, tosEndpoint, objectKey, expires = 604800 }) {
+export function presignTosObject({ accessKey, secretKey, tosBucket, tosRegion, tosEndpoint, objectKey, expires = PRESIGN_SECONDS }) {
   const client = makeClient({ accessKey, secretKey, tosRegion, tosEndpoint });
   return client.getPreSignedUrl({ bucket: tosBucket, key: objectKey, method: 'GET', expires });
 }

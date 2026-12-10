@@ -1,4 +1,8 @@
 import crypto from 'crypto';
+import { sessionTokenFor } from './cloudKeys';
+
+// The Assets API project every asset of this app is kept in.
+export const ASSET_PROJECT_NAME = 'default';
 
 const sha256Hex = (value) => crypto.createHash('sha256').update(value).digest('hex');
 const hmac = (key, value, encoding) => crypto.createHmac('sha256', key).update(value).digest(encoding);
@@ -63,14 +67,17 @@ const signRequest = ({ action, payload, accessKey, secretKey }) => {
     Version: assetApiConfig.version,
   });
 
+  // Temporary keys carry a session token, sent and signed as X-Security-Token.
+  const sessionToken = sessionTokenFor(accessKey);
   const canonicalHeaders = [
     'content-type:application/json',
     `host:${assetApiConfig.host}`,
     `x-content-sha256:${payloadHash}`,
     `x-date:${amzDate}`,
+    ...(sessionToken ? [`x-security-token:${sessionToken}`] : []),
   ].join('\n') + '\n';
 
-  const signedHeaders = 'content-type;host;x-content-sha256;x-date';
+  const signedHeaders = `content-type;host;x-content-sha256;x-date${sessionToken ? ';x-security-token' : ''}`;
   const canonicalRequest = [
     'POST',
     '/',
@@ -108,6 +115,7 @@ const signRequest = ({ action, payload, accessKey, secretKey }) => {
       Host: assetApiConfig.host,
       'X-Date': amzDate,
       'X-Content-Sha256': payloadHash,
+      ...(sessionToken ? { 'X-Security-Token': sessionToken } : {}),
       Authorization: `HMAC-SHA256 Credential=${accessKey}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
     },
   };

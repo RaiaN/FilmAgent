@@ -1,9 +1,9 @@
 // FILMAGENT AS A PI EXTENSION: the film tools, the / commands and the workbenches, registered the way
 // Pi expects, so the session can list them and any Pi harness can load them.
 
+// What the director can type: only what cannot be said to the agent, because it is about the session
+// itself. Everything else is a sentence, or a control on what it is about.
 export const FILM_COMMANDS = [
-  { name: 'previz', description: 'Open the Scene view and lay out a scene from above' },
-  { name: 'edit', description: 'Mark a picture or a video and say what changes' },
   { name: 'reset', description: 'Start the session over. The film stays as it is' },
 ];
 const describe = (name) => FILM_COMMANDS.find((c) => c.name === name).description;
@@ -46,52 +46,61 @@ export const resultToEdit = (results, word) => {
 };
 
 // `tools` are the agent's film tools, each { name, description, parameters }. `execute(tool, params)`
-// runs one and answers with Pi's tool result content. `openScene()` switches the right side to the Scene
-// view. `openEdit(word, words)` opens the Edit workbench:
+// runs one and answers with Pi's tool result content. `openScene(plan)` switches the right side to
+// FilmJam, on that plan when one is named. `openEdit(word, words)` opens the Edit workbench:
 // for a picture it resolves with { name, mention, words, marked }, for a video with { kind: 'video',
 // name, mention, marks, map }, or with { cancelled: true }. `cancelWork`
 // lets go of whatever waits on the director, and `onReset` hears that a new session has begun.
-export const filmAgentExtension = ({ tools, execute, openEdit, onError, openScene = () => {}, cancelWork = () => {}, onReset = () => {} }) => (pi) => {
+// `say(step, slots)` reads a step of the agent's skill file: what the harness tells the agent.
+// `state()` answers with the film's state as the agent is told it: an Edit request is the director's
+// message too, so it carries the film as it is when they send it.
+// The plan a tool's answer names, when it answered with one.
+const planOf = (content) => { try { const out = JSON.parse(content?.[0]?.text || ''); return /^P\d+$/.test(out?.name || '') ? out.name : null; } catch { return null; } };
+
+export const filmAgentExtension = ({ tools, execute, openEdit, onError, say, state = async () => '', openScene = () => {}, cancelWork = () => {}, onReset = () => {} }) => (pi) => {
   tools.forEach((t) => pi.registerTool({
     name: t.name,
     label: t.name,
     description: t.description,
     parameters: t.parameters,
-    execute: async (id, params) => ({ content: await execute(t, params), details: undefined }),
+    execute: async (id, params) => {
+      const content = await execute(t, params);
+      // a layout is made for the director to adjust: FilmJam opens on it, whoever asked
+      if (t.name === 'layout_scene') { const name = planOf(content); if (name) openScene(name); }
+      return { content, details: undefined };
+    },
   }));
   pi.registerTool({
     name: 'open_edit',
     label: 'open_edit',
     description: "Open the Edit workbench on a picture or a video, so the director can mark what changes and say what it becomes. Waits for them. A picture answers with their words and any marks picture: then call edit_image. A video answers with a region map and a note per colour: then write_prompt for video_edit and edit_video. Use it when words can't show where.",
-    parameters: { type: 'object', properties: { source: { type: 'string', description: 'The picture or video, e.g. R1, T3 or @Morwen.' }, words: { type: 'string', description: 'What they have said so far, unchanged.' } }, required: ['source'] },
+    parameters: { type: 'object', properties: { source: { type: 'string', description: 'The picture or video, by its name, e.g. R1 or T3, or @ and a Cast & World name.' }, words: { type: 'string', description: 'What they have said so far, unchanged.' } }, required: ['source'] },
     execute: async (id, params) => ({ content: [{ type: 'text', text: JSON.stringify(await openEdit(params.source, params.words || '')) }], details: undefined }),
   });
   pi.registerTool({
     name: 'open_scene',
     label: 'open_scene',
-    description: "Open the Scene view for the director to lay out a scene from above: who stands where, how they move, the cameras. It opens empty unless they have a layout in progress. Use it when they ask for previz. It returns at once; when they press Render previz you get \"Render the previz of @P3\".",
+    description: "Open FilmJam for the director to lay out a shot from above: who stands where, how they move, the cameras. It opens empty unless they have a layout in progress. Use it when they ask for previz. It returns at once; when they press Render previz there, you are asked to render that layout.",
     parameters: { type: 'object', properties: {} },
-    execute: async () => { openScene(); return { content: [{ type: 'text', text: 'The Scene view is open. The director lays the scene out there; tell them to press Render previz when it is ready.' }], details: undefined }; },
+    execute: async () => { openScene(); return { content: [{ type: 'text', text: say('scene-open') }], details: undefined }; },
   });
-  pi.registerCommand('previz', {
-    description: describe('previz'),
-    handler: async () => { openScene(); },
-  });
+  // The Edit control on a picture or a video sends /edit; it is not in the typed list.
   pi.registerCommand('edit', {
-    description: describe('edit'),
+    description: 'Mark a picture or a video and say what changes',
     handler: async (args) => {
       const m = /^(\S*)\s*([\s\S]*)$/.exec(String(args || '').trim());
       try {
         const out = await openEdit(m[1], m[2]);
         if (out.cancelled) return;
         if (out.kind === 'video') {
-          await pi.sendUserMessage([
-            `Edit @${out.mention} in the areas marked on @${out.map}, a region map: each colour marks one change, black stays as it is.`,
-            ...out.marks.map((k) => `- ${k.color}: ${k.note}${k.ref ? ` (it looks like @${k.ref})` : ''}`),
-          ].join('\n'));
+          const asked = [
+            say('edit-video', { mention: out.mention, map: out.map }),
+            ...out.marks.map((k) => say(k.ref ? 'edit-video-mark-ref' : 'edit-video-mark', { color: k.color, note: k.note, ref: k.ref })),
+          ].join('\n');
+          await pi.sendUserMessage([asked, await state()].filter(Boolean).join('\n\n'));
           return;
         }
-        await pi.sendUserMessage([`Edit @${out.mention}: ${out.words}`, out.marked ? `Attached: ${out.marked} (the picture with their marks).` : ''].filter(Boolean).join('\n\n'));
+        await pi.sendUserMessage([say('edit-picture', { mention: out.mention, words: out.words }), out.marked ? say('edit-picture-marked', { marked: out.marked }) : '', await state()].filter(Boolean).join('\n\n'));
       } catch (e) { onError(e.message); }
     },
   });

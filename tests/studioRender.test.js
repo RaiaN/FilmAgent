@@ -27,7 +27,7 @@ const inWork = () => {
   s = addVersion(s, plate, { id: 'p1', at: 1, by: 'casting', kind: 'plate', status: 'review', url: 'p.png', prompt: 'a man', entry: { type: 'character', name: 'Dan', facePrompt: 'a man' } });
   s = addVersion(s, plate, { id: 'p2', at: 2, by: 'casting', kind: 'plate', status: 'failed', error: 'refused', prompt: 'a man' });
   s = pickVersion(s, plate, 'p1');
-  s = addVersion(s, take, v('t1', { status: 'review', res: '480p', draft: { taskId: 'x', modelKey: 'seedance25Premium', at: Date.now() } }));
+  s = addVersion(s, take, v('t1', { status: 'review', res: '480p', draft: { taskId: 'x', modelKey: 'seedance25', at: Date.now() } }));
   s = addVersion(s, take, v('t2', { status: 'failed', error: 'refused', prompt: 'p' }));
   s = addVersion(s, take, v('t3', { status: 'running', taskId: 'y' }));
   s = pickVersion(s, take, 't1');
@@ -122,7 +122,8 @@ describe('failed work stays out of sight', () => {
     const s = inWork();
     const sc = s.scenes[0];
     const view = await mount(<Viewer s={s} set={noop} toast={noop} view={{ ref: { at: 'take', sceneId: sc.id, shotId: sc.shots[0].id }, vid: 't1' }} setView={noop} onPick={noop} onNote={noop} onFinal={noop} onReject={noop} onRework={noop} canvas={null} waiting={[]} onNextNew={noop} />);
-    expect(view).not.toMatch(/>failed</);
+    expect(view).not.toContain('title="refused"');
+    expect((view.match(/aria-pressed/g) || []).length).toBe(3);
     expect(view).toMatch(/Final again · 1080p|Final · 1080p/);
     expect(view).toMatch(/· 4K/);
   });

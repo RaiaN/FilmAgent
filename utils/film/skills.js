@@ -14,7 +14,7 @@ const STORAGE_KEY = 'film-agent-skills';
 // docs shouldn't have to be edited to work here. A skill that declares its own models,
 // or that the user has bound in the drawer, ignores this.
 const DEFAULT_BINDING = {
-  'sd25-pe': ['seedance25', 'seedance25Premium'],
+  'sd25-pe': ['seedance25', 'seedance25Flash'],
 };
 
 // Disk skills, fetched once per session (and again when a call asks for a step the
@@ -82,13 +82,22 @@ export const skillsFor = (modelKey, task = 'generate') => (modelKey
   ? allSkills().filter((s) => (s.models || []).includes(modelKey) && taskOf(s).includes(task) && String(s.text || '').trim())
   : []);
 
+// A vendor spec can open with a section telling an agent with a shell to update the spec's own
+// files. A planner call has no shell, so that section, found by its exact heading, does not ride.
+const SELF_UPDATE = /^## Self-update before triggering[ \t]*\n[\s\S]*?(?=^## )/m;
+export const specText = (text) => String(text || '').replace(SELF_UPDATE, '').trim();
+
 // The line a verb sends. The document rides whole, fenced so the model can tell the spec
-// apart from the instruction wrapped around it.
+// apart from the instruction wrapped around it. The wrapper's words are the prompt-writing file's
+// `spec` step (`specs` for several); the fenced documents go in untouched.
+const SPECS_SLOT = '{specs}';
+const WRAPPER = 'prompt-writing';
+const wrapperStep = (count) => (count === 1 ? 'spec' : 'specs');
 export const skillLineOf = (modelKey, task = 'generate') => {
   const found = skillsFor(modelKey, task);
   if (!found.length) return '';
-  const body = found.map((s) => `<<<SPEC name: ${s.name}\n${String(s.text).trim()}\nSPEC>>>`).join('\n\n');
-  return `THE OFFICIAL PROMPT ${found.length === 1 ? 'SPEC' : 'SPECS'} for this model follow${found.length === 1 ? 's' : ''}, verbatim. ${found.length === 1 ? 'It OUTRANKS' : 'They OUTRANK'} any habit or general practice: where ${found.length === 1 ? 'it and this instruction disagree' : 'they and this instruction disagree'}, the spec wins. Follow ${found.length === 1 ? 'its' : 'their'} formulas, notation and checklists.\n\n${body}`;
+  const body = found.map((s) => `<<<SPEC name: ${s.name}\n${specText(s.text)}\nSPEC>>>`).join('\n\n');
+  return stepText(WRAPPER, wrapperStep(found.length)).split(SPECS_SLOT).join(body);
 };
 
 // THE SKILL IS MANDATORY. A verb that would otherwise fall back to house doctrine
@@ -96,7 +105,7 @@ export const skillLineOf = (modelKey, task = 'generate') => {
 // than a refused one. Hydrates first, so a call early in the session cannot fail merely
 // because the library had not loaded yet.
 export const requireSkillLine = async (modelKey, task = 'generate') => {
-  await hydrateSkills();
+  await readFor(WRAPPER, wrapperStep(1));
   const line = skillLineOf(modelKey, task);
   if (!line) throw new Error(`No ${task === 'edit' ? 'EDITING ' : ''}skill is bound to "${modelKey}" — open Skills in the toolbar, add that model's prompt spec and bind it to this slot.`);
   return line;
@@ -170,10 +179,14 @@ const stepText = (skillId, step) => {
   if (!text) throw new Error(`${skillId} has no "## step: ${step}" section.`);
   return text;
 };
-export const promptStep = async (skillId, step, vars = {}) => {
+// The files, read; and read again when this page's copy lacks the step asked for, which a file
+// may have gained since.
+const readFor = async (skillId, step) => {
   await hydrateSkills();
-  // The file may have gained the step since this page read it: read the files again first.
   if (!stepOf(skillById(skillId)?.text, step)) await hydrateSkills({ fresh: true });
+};
+export const promptStep = async (skillId, step, vars = {}) => {
+  await readFor(skillId, step);
   return filled(stepText(skillId, step), vars);
 };
 // The same text where the caller cannot wait: the files must have been read already.
@@ -182,5 +195,5 @@ export const promptStepNow = (skillId, step, vars = {}) => {
   if (!hydrated) throw new Error('The prompt files have not been read yet.');
   return filled(stepText(skillId, step), vars);
 };
-// The files handed over directly, by code that already holds them (tests).
+// The files handed over directly, by code that already holds them (the server's own disk, tests).
 export const primeSkills = (list) => { diskSkills = [...list]; hydrated = true; };

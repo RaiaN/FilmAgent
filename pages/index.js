@@ -192,7 +192,7 @@ export default function Home() {
             reference_video_refs: caps.supports_ref_videos ? prev.reference_video_refs : [],
             reference_audios: caps.supports_ref_audios ? prev.reference_audios : [],
             generate_audio: caps.supports_audio ? prev.generate_audio : false,
-            // Mini caps at 720p — drop an out-of-range resolution so we never send one the endpoint rejects.
+            // Drop an out-of-range resolution so we never send one the endpoint rejects.
             resolution: resOk ? prev.resolution : (caps.resolutions.includes('720p') ? '720p' : caps.resolutions[0]),
           };
         })() : {}),
@@ -203,7 +203,7 @@ export default function Home() {
           return {
             // Pro has no 4K (2048² area cap) — snap an out-of-range size to a valid one.
             size: (!sizes.length || sizes.includes(prev.size)) ? prev.size : (sizes.includes('2K') ? '2K' : sizes[0]),
-            // Trim references beyond the new model's cap (Lite 6 / Pro 10).
+            // Trim references beyond the new model's cap.
             image: cap && (prev.image || []).length > cap ? prev.image.slice(0, cap) : prev.image,
           };
         })() : {}),

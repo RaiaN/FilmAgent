@@ -11,6 +11,7 @@ import {
   patchVersion, pickedOf, newWork, takeOf, usedOf, versionOf, allVersions,
 } from '../../utils/film/studio/model';
 import { applyShotList, applyBlocking } from '../../utils/film/studio/layout';
+import { hydrateSkills } from '../../utils/film/skills';
 import { mergeStudio, sameFilm, withRemovals } from '../../utils/film/studio/sync';
 import { STAGES, stageOf, scopeOfStage, stageStates } from '../../utils/film/studio/guide';
 import { barForShot, barFromFrame, barToEdit, barToRework, emptyBar, needsOfScene, requestOf } from '../../utils/film/studio/bar';
@@ -125,6 +126,9 @@ const StudioPlayground = ({ projectStudio = null, onStudioChange, projectTitle =
 
   // Load with the project — once per load (a re-run of this effect must never put an older
   // snapshot back); every change goes back into it.
+  // The prompt files are read once when the tab mounts: laying a shot out reads them without waiting.
+  // A read that fails is tried again, and reported, by the first call that needs them.
+  useEffect(() => { hydrateSkills().catch(() => {}); }, []);
   const loadedNonce = useRef(null);
   // The film as last matched with the cloud, to see what was removed since and what moved.
   const synced = useRef({ film: null, revision: null });
@@ -217,7 +221,7 @@ const StudioPlayground = ({ projectStudio = null, onStudioChange, projectTitle =
 
   // ---- making things -------------------------------------------------------------------------
   // The tab's film goes in first, so the tools work on what you see. Answers with every version's name.
-  const sync = () => callTool('merge_film', { project: linked, name: String(projectTitle || 'Untitled film'), studio: get() });
+  const sync = () => callTool('merge_film', { project: linked, name: String(projectTitle || ''), studio: get() });
   const run = async (label, work) => {
     const job = { id: `${label}-${Date.now()}`, label, since: Date.now() };
     setJobs((x) => [...x, job]);
@@ -403,7 +407,7 @@ const StudioPlayground = ({ projectStudio = null, onStudioChange, projectTitle =
     set((x) => ({ ...x, style: String(style || '').trim() }));
     if (get().elements.some((e) => pickedOf(e))) Message.info({ content: 'New plates follow this from now on. Plates already made keep their look.', duration: 5000 });
   };
-  const title = String(projectTitle || '').replace(/^Project\s+/, '').replace(/^"|"$/g, '');
+  const title = String(projectTitle || '');
 
   return (
     <div ref={rootRef} className="studio" style={{ position: 'relative', display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr) auto', gridTemplateColumns: 'minmax(0, 1fr)', height: 'calc(100vh - 84px)', background: C.bg, border: '1px solid #000', borderRadius: 14, overflow: 'hidden', textAlign: 'left', color: C.ink }}>

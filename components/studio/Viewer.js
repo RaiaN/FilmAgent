@@ -139,11 +139,12 @@ export const Viewer = ({ s, set, toast, view, setView, onPick, onNote, onRework,
   const hasDetails = !textual && (v.prompt || inputsOf(s, v).length > 0);
   const warned = (v.flags || []).some((f) => f.warn);
   // A draft finishes as the same picture in MOV, on the model that drafted it, at a resolution
-  // that model offers (2.5: 1080p · Premium: 1080p or 4K), within the draft's 7 days.
+  // that model offers (2.5: 1080p or 4K), within the draft's 7 days.
   const finishable = ref_.at === 'take' && v.draft?.taskId && v.status !== 'running' && v.status !== 'failed';
   const finalsOf = finishable ? c.versions.filter((x) => x.final && x.parent === v.id && x.status !== 'failed') : [];
   const expired = finishable && Date.now() - v.draft.at >= DRAFT_MODE.ttlMs;
-  const finalRes = finishable ? draftFinalsOf(v.draft.modelKey || 'seedance25') : [];
+  const draftModel = v.draft?.modelKey || v.model;
+  const finalRes = finishable && draftModel ? draftFinalsOf(draftModel) : [];
   const send = () => {
     const t = note.trim();
     if (!t) return;
@@ -156,7 +157,7 @@ export const Viewer = ({ s, set, toast, view, setView, onPick, onNote, onRework,
       <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: 1760, display: 'flex', flexDirection: 'column', background: C.panel, border: `1px solid ${C.lineHi}`, borderRadius: 16, overflow: 'hidden' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px 8px 18px', flex: '0 0 auto' }}>
           <span style={{ fontSize: 17, fontWeight: 700, color: C.ink, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.name ? <span style={{ fontFamily: MONO, color: C.accent, marginRight: 8 }}>{v.name}</span> : null}{title}</span>
-          <span style={{ fontSize: 13, color: C.muted, flex: '0 0 auto' }}>{[v.res, v.model === 'seedance25Premium' ? 'Premium' : '', v.format === 'mov' ? 'MOV' : ''].filter(Boolean).join(' · ')}</span>
+          <span style={{ fontSize: 13, color: C.muted, flex: '0 0 auto' }}>{[v.res, v.format === 'mov' ? 'MOV' : ''].filter(Boolean).join(' · ')}</span>
           <span style={{ flex: 1 }} />
           {hasDetails && <Button type={details ? 'primary' : 'secondary'} onClick={() => setDetails((o) => !o)}>Prompt</Button>}
           {canvas && !textual && mediaOf(v) && <CanvasButton size={32} onClick={() => canvas.version(ref_, v, containerLabel(s, ref_))} />}

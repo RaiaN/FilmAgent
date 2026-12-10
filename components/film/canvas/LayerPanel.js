@@ -1,7 +1,7 @@
 import { Button, Checkbox, Input, InputNumber, Select, Typography } from '@arco-design/web-react';
 import { IconPlayArrow, IconPlus, IconClose } from '@arco-design/web-react/icon';
 import { AGENT_MAP, IMAGE_RESOLUTIONS } from '../../../utils/film/agents';
-import { IMAGE_MODEL_OPTIONS, imageModelKeyOf, imageTraits, maxShotSeconds, AUTO_SECONDS, defaultVideoModelKey } from '../../../utils/film/suiteConfig';
+import { imageModelChoices, imageModelKeyOf, imageTraits, maxShotSeconds, AUTO_SECONDS, defaultVideoModelKey } from '../../../utils/film/suiteConfig';
 import { SHOT_TEMPLATES_BY_CATEGORY } from '../../../utils/film/recipes';
 import { agentIcon } from './agentIcons';
 
@@ -101,7 +101,7 @@ const ShotTemplateSelect = ({ value, onChange, placeholder = 'let the model choo
 
 const ModelSelect = ({ value, onChange }) => (
   <Select size="small" style={{ width: '100%' }} value={imageModelKeyOf(value)} onChange={onChange}
-    options={IMAGE_MODEL_OPTIONS.map((m) => ({ label: m.label, value: m.key }))} />
+    options={imageModelChoices()} />
 );
 
 // Storyboard consistency lever — the customer's race-drift fix. Free-typeable (allowCreate).
@@ -224,7 +224,7 @@ const CastFields = ({ s, up, imageAssets, onOpenRefDrawer }) => (
       <Text style={FIELD_LABEL}>Film idea — empty = the selected Brief, or references alone</Text>
       <Input.TextArea
         value={s.prompt || ''} onChange={(v) => up({ prompt: v })}
-        placeholder="one sentence: what is this film about… e.g. 'a lighthouse keeper befriends the sea monster wrecking the ships'"
+        placeholder="one sentence: what is this film about"
         autoSize={{ minRows: 3, maxRows: 6 }}
       />
     </div>
@@ -258,7 +258,7 @@ const InspirationFields = ({ s, up, imageAssets, onOpenRefDrawer }) => (
       <Text style={FIELD_LABEL}>Prompt</Text>
       <Input.TextArea
         value={s.prompt || ''} onChange={(v) => up({ prompt: v })}
-        placeholder="mood, era, palette, references… e.g. 'cold war Arctic outpost, 16mm, desaturated teal'"
+        placeholder="mood, era, palette, references"
         autoSize={{ minRows: 3, maxRows: 6 }}
       />
     </div>
@@ -305,8 +305,8 @@ const VariationsFields = ({ agentId, s, up, imageAssets, onOpenRefDrawer }) => (
       <Input.TextArea
         value={s.direction || ''} onChange={(v) => up({ direction: v })}
         placeholder={agentId === 'locationVariations'
-          ? "with a source image: what to explore, e.g. 'different times of day', 'tighter angles', 'in winter'. Without one: describe the location itself — that becomes the plate everything is covered from."
-          : "with a source image: what to explore, e.g. 'different wardrobes', 'across ages', 'range of expressions'. Without one: describe the character itself — that becomes the plate everything is varied from."}
+          ? "with a source image: what to explore. Without one: describe the location itself — that becomes the plate everything is covered from."
+          : "with a source image: what to explore. Without one: describe the character itself — that becomes the plate everything is varied from."}
         autoSize={{ minRows: 2, maxRows: 4 }}
       />
     </div>

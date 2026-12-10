@@ -1,6 +1,6 @@
-import { resolveModelId, REASONER_OPTIONS, reasonerSlotOf } from './film/suiteConfig';
+import { resolveModelId, REASONER_OPTIONS, reasonerSlotOf, imageOptionLabel, videoOptionLabel } from './film/suiteConfig';
 
-// Seedream (image) endpoints for the Tools → Image dropdown — Lite + Pro. Endpoint ids
+// Seedream (image) endpoints for the Tools → Image dropdown. Endpoint ids
 // come from the suite-config registry (ROOT_CONFIG.models) so the tab and the film suite
 // share one source; `label` is the dropdown name. `.filter` drops any id not configured yet.
 // LIVE lookups, evaluated at ACCESS time — model ids are env-configured with NO
@@ -8,9 +8,8 @@ import { resolveModelId, REASONER_OPTIONS, reasonerSlotOf } from './film/suiteCo
 // (applyDeployModels). A module-load capture here froze `null` into every dropdown
 // ("model is required" on the Tools tabs even with a fully configured .env.local).
 const seedreamEndpointsLive = () => [
-    { value: resolveModelId('seedream'), label: 'Seedream 5.0 Lite' },
-    { value: resolveModelId('seedreamPro'), label: 'Seedream 5.0 Pro' },
-    { value: resolveModelId('seedream55'), label: 'Seedream 5.5' },
+    { value: resolveModelId('seedream55'), label: imageOptionLabel('seedream55') },
+    { value: resolveModelId('seedreamPro'), label: imageOptionLabel('seedreamPro') },
 ].filter((o) => o.value);
 const defaultSeedreamModel = () => seedreamEndpointsLive()[0]?.value || null; // first CONFIGURED endpoint — never a hardcoded id
 
@@ -18,11 +17,9 @@ const defaultSeedreamModel = () => seedreamEndpointsLive()[0]?.value || null; //
 // the suite-config registry (ROOT_CONFIG.models) so they live in one place; `label`
 // is the human name shown in the dropdown. `.filter` drops any id not configured yet.
 const seedanceEndpointsLive = () => [
-    { value: resolveModelId('seedance25'), label: 'Seedance 2.5 · 30s' },
-    { value: resolveModelId('seedance25Premium'), label: 'Seedance 2.5 Premium · 30s' },
-    { value: resolveModelId('seedance'), label: 'Seedance 2.0' },
-    { value: resolveModelId('seedanceFast'), label: 'Seedance 2.0 Fast' },
-    { value: resolveModelId('seedanceMini'), label: 'Seedance 2.0 Mini' },
+    { value: resolveModelId('seedance25'), label: videoOptionLabel('seedance25') },
+    { value: resolveModelId('seedance25Flash'), label: videoOptionLabel('seedance25Flash') },
+    { value: resolveModelId('seedance'), label: videoOptionLabel('seedance') },
 ].filter((o) => o.value);
 const defaultSeedanceModel = () => seedanceEndpointsLive()[0]?.value || null; // first CONFIGURED endpoint — never a hardcoded id
 
@@ -45,7 +42,7 @@ export const baseSchemas = {
         type: 'enum',
         get options() { return seedreamEndpointsLive(); },
         get defaultValue() { return defaultSeedreamModel(); },
-        description: 'Seedream endpoint. 5.5 renders up to 3840×2160 with up to 10 reference images; Pro takes 10 refs but caps output area at 2048² (no 4K); Lite allows 2K/4K and up to 6 refs.',
+        description: 'Seedream endpoint. 5.5 renders 4K UHD (3840×2160) and other aspect ratios up to 8.3 MP, with up to 10 reference images; Pro takes 10 refs but caps output area at 2048² (no 4K).',
       },
       {
         key: 'prompt',
@@ -58,7 +55,7 @@ export const baseSchemas = {
         key: 'image',
         label: 'Reference Images',
         type: 'image-list',
-        description: 'Optional reference images (URL or Base64) for multi-image blending. Max depends on the model — 6 for Lite, 10 for Pro and 5.5.',
+        description: 'Optional reference images (URL or Base64) for multi-image blending. Up to 10.',
       },
       {
         key: 'size',
@@ -129,7 +126,7 @@ export const baseSchemas = {
         type: 'enum',
         get options() { return seedanceEndpointsLive(); },
         get defaultValue() { return defaultSeedanceModel(); },
-        description: 'Seedance endpoint used for video generation. 2.5 does 30s takes and richer references (up to 1080p); Fast trades a little fidelity for speed; Mini is the cheapest.',
+        description: 'Seedance endpoint used for video generation. 2.5 does takes up to 30 s at up to 4K, with Draft mode; 2.5 Flash up to 30 s at up to 720p; 2.0 up to 15 s at up to 4K.',
       },
       {
         key: 'prompt',
@@ -154,7 +151,7 @@ export const baseSchemas = {
         key: 'reference_audios',
         label: 'Reference Audio',
         type: 'audio-list',
-        description: 'Reference audio for generation (Seedance 2.0). Use a public http(s) URL or upload a local file to be staged via TOS.',
+        description: 'Reference audio for generation. Use a public http(s) URL or upload a local file to be staged via TOS.',
       },
       {
         key: 'resolution',
@@ -162,7 +159,7 @@ export const baseSchemas = {
         type: 'enum',
         options: ['480p', '720p', '1080p', '4k'],
         defaultValue: '720p',
-        description: 'Resolution of the output video. Seedance 2.5 caps at 1080p; 4K is the 2.0 default endpoint only.',
+        description: 'Resolution of the output video. Seedance 2.5 and 2.0 render up to 4K; 2.5 Flash up to 720p.',
       },
       {
         key: 'ratio',

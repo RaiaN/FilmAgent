@@ -1,8 +1,10 @@
-import { CONFIG, arkKey, ARK_KEY_MISSING } from '../../utils/config';
+import { CONFIG, getEndpointUrl, ARK_KEY_MISSING } from '../../utils/config';
+import { arkKey, assertArkKeyCovers } from '../../utils/server/cloudKeys';
 import { getModel, resolveModelId, REASONER_OPTIONS, REASONING_EFFORTS_ALL, MODEL_ENV_VARS } from '../../utils/film/suiteConfig';
 import { supportsReasoningEffort } from '../../utils/modelCapabilities';
 import { storeKeyFromUrl, readStoreBytes } from '../../utils/server/mediaStore';
 import { presignStoreUrl } from '../../utils/server/presignStore';
+import sharp from 'sharp';
 import '../../utils/server/longCalls';
 
 export const config = {
@@ -19,26 +21,28 @@ async function seedHandler(req, res) {
     return res.status(405).end(`Method ${req.method} Not Allowed`);
   }
 
-  const { prompt, modelId, baseUrl, systemPrompt, images, video, reasoningEffort } = req.body;
+  const { prompt, modelId, systemPrompt, images, video, reasoningEffort } = req.body;
   const imageList = Array.isArray(images) ? images : (images ? [images] : []);
 
   if (!prompt) {
     return res.status(400).json({ error: 'Prompt is required' });
   }
 
-  const token = arkKey();
+  let token;
+
+  try { token = await arkKey(); } catch (e) { return res.status(500).json({ error: e.message }); }
   if (!token) {
     return res.status(500).json({ error: ARK_KEY_MISSING });
   }
 
-  // Use config-defined base URL, fallback to passed baseUrl if provided
-  const endpointBase = baseUrl || CONFIG.API_BASE_URL;
-  if (!endpointBase) return res.status(500).json({ error: 'MODELARK_API_BASE_URL is not configured — set it in .env.local (see .env.example).' });
+  // The key goes to the base URL the server is configured with, and nowhere else.
+  if (!CONFIG.API_BASE_URL) return res.status(500).json({ error: 'MODELARK_API_BASE_URL is not configured — set it in .env.local (see .env.example).' });
   // Honor a caller-provided model; else the env-configured reasoner — NO built-in default.
   let resolvedModelId = modelId;
   if (!resolvedModelId) {
     try { resolvedModelId = getModel('reasoner'); } catch (e) { return res.status(500).json({ error: e.message }); }
   }
+  try { assertArkKeyCovers(resolvedModelId); } catch (e) { return res.status(400).json({ error: e.message }); }
   // Only the LLM endpoints configured in .env.local (the planner slots) are callable:
   // a standard model name or a stale id is refused, naming the variables to set.
   const reasonerIds = REASONER_OPTIONS.map((o) => resolveModelId(o.key)).filter(Boolean);
@@ -52,6 +56,14 @@ async function seedHandler(req, res) {
   // …dola-seedream-5-0-pro/…"). Same cure as /api/film/imagine: download each image
   // HERE and inline it as base64, so the model never fetches anything itself.
   // data:/asset: references pass straight through.
+  // The reasoner takes a picture of at most 10 MiB. It only looks at what we send, so a bigger one
+  // goes as a JPEG no wider or taller than 2048 px.
+  const READABLE_BYTES = 9 * 1024 * 1024;
+  const inline = async (buffer, contentType) => {
+    if (buffer.length <= READABLE_BYTES) return `data:${contentType};base64,${buffer.toString('base64')}`;
+    const small = await sharp(buffer).resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+    return `data:image/jpeg;base64,${small.toString('base64')}`;
+  };
   const inlineImage = async (ref) => {
     if (typeof ref !== 'string') return ref;
     // A media-STORE url (relative or absolutized) — read the store DIRECTLY in-process
@@ -59,7 +71,7 @@ async function seedHandler(req, res) {
     const storeKey = storeKeyFromUrl(ref);
     if (storeKey) {
       const { buffer, contentType } = await readStoreBytes(storeKey);
-      return `data:${contentType};base64,${buffer.toString('base64')}`;
+      return inline(buffer, contentType);
     }
     if (!/^https?:\/\//i.test(ref)) return ref;
     const ctrl = new AbortController();
@@ -70,8 +82,7 @@ async function seedHandler(req, res) {
         throw new Error(`Reference image could not be loaded (HTTP ${resp.status}). Generated images expire after ~24h — regenerate the plate, then try again.`);
       }
       const type = resp.headers.get('content-type') || 'image/jpeg';
-      const buf = Buffer.from(await resp.arrayBuffer());
-      return `data:${type};base64,${buf.toString('base64')}`;
+      return inline(Buffer.from(await resp.arrayBuffer()), type);
     } finally { clearTimeout(timer); }
   };
 
@@ -83,7 +94,7 @@ async function seedHandler(req, res) {
     if (video && !videoUrl) {
       return res.status(400).json({ error: 'The video could not be presigned for the reasoner — check TOS credentials in .env.local, or re-check-in the clip.' });
     }
-    // WHICH API SHAPE: every configured LLM slot (Seed 2.0 Pro, Seed-SC, Seed 2.1 Turbo)
+    // WHICH API SHAPE: every configured LLM slot
     // speaks /responses; MODELARK_REASONER_PROTOCOL=chat points a deployment at chat
     // completions instead.
     // DEEP-REASONING EFFORT: sent only to a model that takes it ('minimal' = off).
@@ -120,7 +131,7 @@ async function seedHandler(req, res) {
       // Thinking is on by default for these models; effort sets how deep it goes.
       if (effort) payload.reasoning = { effort };
 
-      const responsesEndpoint = `${endpointBase}/responses`;
+      const responsesEndpoint = getEndpointUrl('responses');
       const callResponses = (body) => fetch(responsesEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -176,9 +187,7 @@ async function seedHandler(req, res) {
     }
 
     // Chat completions (MODELARK_REASONER_PROTOCOL=chat).
-    const messages = [
-      { role: 'system', content: systemPrompt || 'You are a helpful assistant.' }
-    ];
+    const messages = systemPrompt ? [{ role: 'system', content: systemPrompt }] : [];
 
     if (imageList.length > 0 || videoUrl) {
       const content = [{ type: 'text', text: prompt }];
@@ -193,8 +202,7 @@ async function seedHandler(req, res) {
       messages.push({ role: 'user', content: prompt });
     }
 
-    // Construct endpoint manually since we might have custom baseUrl
-    const chatEndpoint = `${endpointBase}/chat/completions`;
+    const chatEndpoint = getEndpointUrl('chat');
 
     const response = await fetch(chatEndpoint, {
       method: 'POST',

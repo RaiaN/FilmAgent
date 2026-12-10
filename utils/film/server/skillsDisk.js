@@ -3,7 +3,8 @@ import path from 'path';
 
 // THE SKILLS ON DISK. skills/<group>/<id>/SKILL.md: the group folder says what kind of file it is
 // (models: a model vendor's prompt spec · agent: FilmAgent's own instructions · tools: the prompts
-// of a tool FilmAgent, Studio and Canvas share · canvas: the prompts of a Canvas-only tool).
+// of the tools FilmAgent and FilmJam call, which Studio and Canvas call too · canvas: the prompts
+// of what only Studio or Canvas has).
 // Dropping a folder into a group makes it appear with no code change. The id is the folder's
 // name, so it is unique across groups.
 export const SKILL_GROUPS = ['models', 'agent', 'tools', 'canvas'];

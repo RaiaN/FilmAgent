@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { randomUUID } from 'crypto';
 import { createBrowserClient } from '../../../utils/film/core/client';
-import { setSkillsBase } from '../../../utils/film/skills';
+import { primeSkills, setSkillsBase } from '../../../utils/film/skills';
 import { readSkillsFromDisk } from '../../../utils/film/server/skillsDisk';
 import { FILM_TOOLS, createFilmTools } from '../../../utils/film/tools';
 import { setFilmScope } from '../../../utils/film/suiteConfig';
@@ -26,6 +26,8 @@ const readSkills = async () => readSkillsFromDisk().map(({ id, text, description
 const toolsFor = (req) => {
   const base = `http://${req.headers.host}`;
   setSkillsBase(base);
+  // The prompt files, straight from disk before any tool runs: some texts are read without waiting.
+  primeSkills(readSkillsFromDisk());
   const call = async (method, route, body, { allow = [] } = {}) => {
     const res = await fetch(base + route, { method, ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}) });
     const data = await res.json().catch(() => ({}));

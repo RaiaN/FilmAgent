@@ -2,6 +2,7 @@ import fs from 'fs';
 import { uploadLocalMediaToTos, presignTosObject, headTosObject } from '../../../utils/server/tosUpload';
 import { registerAsset } from '../../../utils/film/server/registerAsset';
 import { CLOUD_MEDIA_PREFIX, mediaFilePath, mediaFileExists, mirrorKeyToTos, storeKeyFromUrl, readStoreBytes } from '../../../utils/server/mediaStore';
+import { getCloudKeys } from '../../../utils/server/cloudKeys';
 
 // "Check in" an asset: download the (still-valid) signed source URL server-side
 // and re-upload the bytes into the user's own TOS bucket, returning a STABLE
@@ -33,8 +34,7 @@ export default async function preserveHandler(req, res) {
     return res.status(400).json({ error: 'A http(s), data:, or media-store source url is required' });
   }
 
-  const accessKey = process.env.MODELARK_ASSET_ACCESS_KEY;
-  const secretKey = process.env.MODELARK_ASSET_SECRET_KEY;
+  const { accessKey, secretKey } = getCloudKeys();
   const tosBucket = process.env.MODELARK_TOS_BUCKET;
   if (!accessKey || !secretKey) {
     return res.status(400).json({ error: 'Asset access keys are not configured on the server (.env.local).' });

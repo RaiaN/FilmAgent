@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Button, Empty, Input, Typography } from '@arco-design/web-react';
 import { IconClose, IconSound, IconVideoCamera } from '@arco-design/web-react/icon';
 
@@ -29,15 +29,20 @@ const DARK = { panel: '#14161a', line: '#262a31', soft: '#08090b', ink: '#eceae6
 // items: [{ id, url, label, role?, kind: 'image'|'audio'|'video', duration? }]
 // selection: Map(id → badge string: '3' | 'A1' | 'V2' | '✓') — LIVE, rebuilt by the parent.
 // `tabs` and an item's `bucket` replace the default tabs; an item with `tile` shows as a picture
-// whatever its kind (`url` is then its picture).
-const RefDrawer = ({ title, hint, items = [], selection, onToggle, onClose, single = false, dark = false, tabs: tabDefs = TAB_DEFS, width = 340, filter = '' }) => {
+// whatever its kind (`url` is then its picture). A tab marked `apart` is left out of All.
+// `actionsOf(item)` gives a tile its own controls, each { key, label, icon, run }.
+const RefDrawer = ({ title, hint, items = [], selection, onToggle, onClose, single = false, dark = false, tabs: tabDefs = TAB_DEFS, width = 340, filter = '', actionsOf = null }) => {
   const T = dark ? DARK : LIGHT;
   const [q, setQ] = useState('');
-  const [tab, setTab] = useState('all');
+  const [picked, setTab] = useState('all');
   const buckets = useMemo(() => new Set(items.map(bucketOf)), [items]);
   const tabs = tabDefs.filter((t) => t.key === 'all' || buckets.has(t.key));
   const ql = (q || filter).trim().toLowerCase();
-  const shown = items.filter((it) => (tab === 'all' || bucketOf(it) === tab)
+  // a tab whose last item left is no longer offered, so All shows
+  const tab = tabs.some((t) => t.key === picked) ? picked : 'all';
+  useEffect(() => { if (tab !== picked) setTab(tab); }, [tab, picked]);
+  const apart = new Set(tabDefs.filter((t) => t.apart).map((t) => t.key));
+  const shown = items.filter((it) => (tab === 'all' ? !apart.has(bucketOf(it)) : bucketOf(it) === tab)
     && (!ql || String(it.label || '').toLowerCase().includes(ql)));
   const images = shown.filter((it) => it.tile || (it.kind !== 'audio' && it.kind !== 'video'));
   const media = shown.filter((it) => !it.tile && (it.kind === 'audio' || it.kind === 'video'));
@@ -90,6 +95,13 @@ const RefDrawer = ({ title, hint, items = [], selection, onToggle, onClose, sing
                     )}
                     {it.role && (
                       <span style={{ position: 'absolute', right: 3, bottom: 3, width: 8, height: 8, borderRadius: 2, background: ROLE_COLOR[it.role] || '#f7ba1e' }} />
+                    )}
+                    {actionsOf && (
+                      <span style={{ position: 'absolute', right: 4, top: 4, display: 'flex', gap: 4 }}>
+                        {actionsOf(it).map((a) => (
+                          <span key={a.key} role="button" aria-label={`${a.label} ${it.label || ''}`.trim()} title={a.label} onClick={(e) => { e.stopPropagation(); a.run(it); }} style={{ width: 24, height: 24, borderRadius: 6, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,0.6)', color: '#fff', fontSize: 13 }}>{a.icon}</span>
+                        ))}
+                      </span>
                     )}
                   </div>
                   <Text style={{ display: 'block', fontSize: dark ? 12 : 10, padding: '2px 4px 3px', color: T.ink }} ellipsis>{it.label || 'image'}</Text>

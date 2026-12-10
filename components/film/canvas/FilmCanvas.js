@@ -48,11 +48,11 @@ import LibraryPanel from './LibraryPanel';
 import StoryTimeline from './StoryTimeline';
 import PipelineStrip from './PipelineStrip';
 import HistoryPanel from './HistoryPanel';
-import { AGENT_MAP, AGENTS, castAgent, createBrowserTransport, classifyAssets } from '../../../utils/film/agents';
+import { AGENT_MAP, AGENTS, castAgent, createBrowserTransport } from '../../../utils/film/agents';
 import { createProduction } from '../../../utils/film/core/production';
 import { animate as animateOp, finishDraft, generateFilmAudio } from '../../../utils/film/core/operations';
 import { startTake } from '../../../utils/film/core/shoot';
-import { previzPlan, previzSchematic, previzAnimaticPrompt, previzCutPrompt, totalSecondsOf, ANIMATIC_MODEL, ANIMATIC_RATIO, SCHEMATIC_STYLE_LOCK } from '../../../utils/film/core/previz';
+import { previzPlan, previzSchematic, previzAnimaticPrompt, previzCutPrompt, totalSecondsOf, animaticModel, previzRenderModel, ANIMATIC_RATIO, schematicStyleLock } from '../../../utils/film/core/previz';
 import { describeFrame, localToPoolTags, storyboardMoments, storyboardAuthor, storyboardKeyframe, storyboardSheet, storyboardShotBody, enhanceStill, maskFrame } from '../../../utils/film/core/storyboard';
 import { runWithConcurrency } from '../../../utils/film/core/parallel';
 import { promptStepNow, promptsReady } from '../../../utils/film/skills';
@@ -61,7 +61,7 @@ import { createBrowserClient } from '../../../utils/film/core/client';
 import { createTrace } from '../../../utils/film/core/trace';
 import { emptyTimeline, emptyBible } from '../../../utils/film/projectShape';
 import { bibleEntry, timelineEvent, orderedEvents, renumber, mirrorSessionEvents } from '../../../utils/film/timelineModel';
-import { BIBLE_ROLES, SHORT_FILM_RECIPE, shotReferences, shotTemplateCinematography, SHOT_TEMPLATE_BY_ID } from '../../../utils/film/recipes';
+import { SHORT_FILM_RECIPE, shotReferences, shotTemplateCinematography, SHOT_TEMPLATE_BY_ID } from '../../../utils/film/recipes';
 import {
   createAssetNode,
   originFromSelection,
@@ -120,8 +120,8 @@ const anchorBindingLine = (plateNum, { mask = true, cast = [] } = {}) => {
   }
   return `${lock}${bind}`;
 };
-// A prompt already carrying a lock (old wording said 'silhouette') never gets a second one.
-const hasFrameLock = (prompt) => /FIRST FRAME:|silhouette/.test(String(prompt || ''));
+// A prompt already carrying a lock, found by the lock's own opening token, never gets a second one.
+const hasFrameLock = (prompt) => String(prompt || '').includes('FIRST FRAME:');
 
 // Asset-plate tiling pitch (image node ≈ 220×280).
 const PLATE_COL_W = 260;
@@ -1236,7 +1236,7 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
           )}
         </div>
       ),
-      okText: 'Delete permanently',
+      okText: 'Delete permanently', cancelText: 'Exit',
       okButtonProps: { status: 'danger' },
       cancelText: 'Cancel',
       onOk: async () => {
@@ -1265,7 +1265,7 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
           your TOS bucket and the Assets library. It can&apos;t be undone, and anything on a board that references them will break.
         </div>
       ),
-      okText: 'Clear all',
+      okText: 'Clear all', cancelText: 'Exit',
       okButtonProps: { status: 'danger' },
       cancelText: 'Cancel',
       onOk: async () => {
@@ -1404,36 +1404,6 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
       return ns.map((n) => (n.id === id ? { ...n, data: { ...n.data, label: clean } } : n));
     });
   }, [setNodes]);
-
-  // "Build brand kit": classify the board's UNTAGGED image nodes into AD roles and
-  // tag each (role + lock) → they flow into project.bible via the reconciler.
-  const classifyBoardAssets = useCallback(async () => {
-    const targets = nodesRef.current.filter((n) => n.data?.kind === 'image' && (n.data?.localUrl || n.data?.url)
-      && !n.data?.bibleRole && !n.id.startsWith('shot-') && !n.id.startsWith('film-'));
-    if (!targets.length) { Message.warning('No untagged board images to sort — drop a few brand assets on the board first.'); return []; }
-    const images = targets.map(refUrl).filter(Boolean);
-    traceRef.current.startRun({ note: 'Build brand kit' });
-    const rec = traceRef.current.log({ kind: 'bible.classify', note: `${images.length} board image${images.length === 1 ? '' : 's'}`, status: 'running' });
-    try {
-      const { assets } = await classifyAssets({ client: traceRef.current.wrapClient(createBrowserClient()), images, idea: '', roles: BIBLE_ROLES, requiredRoles: ['character', 'location'] });
-      rec.status = 'ok';
-      rec.assignments = assets.map((c) => `${c.role || '?'}(${c.confidence != null ? c.confidence.toFixed(2) : '?'})`).join(', ');
-      let tagged = 0;
-      assets.forEach((c) => {
-        const node = targets[c.index];
-        if (!node || !c.role) return;
-        tagNode(node.id, c.role);
-        if (c.name) setNodes((ns) => ns.map((n) => (n.id === node.id ? { ...n, data: { ...n.data, label: c.name } } : n)));
-        tagged += 1;
-      });
-      Message.success(tagged ? `Sorted ${tagged} asset${tagged === 1 ? '' : 's'} into your brand kit — fix any role on its badge.` : 'Nothing could be sorted — tag roles on the nodes directly.');
-      return assets.filter((c) => c.role).map((c) => c.role);
-    } catch (err) {
-      rec.status = 'error'; rec.error = err.message;
-      Message.error(err.message);
-      return [];
-    }
-  }, [tagNode, setNodes]);
 
 
   // Delete is keyboard-driven (deleteKeyCode) — ReactFlow removes the node AND its
@@ -3183,8 +3153,8 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
   // ---- PREVIZ dispatch (declared here: these close over addLoadingTake, onPatchCut,
   // storyboardPanelRef and laySeqRef, all defined above this point) ----------------------
 
-  // THE ANIMATIC: the schematic in, a moving blockout out. A cheap 480p Seedance 2.5
-  // Draft (no audio), cut by the planned cameras; each run stacks as a take on the
+  // THE ANIMATIC: the schematic in, a moving blockout out. A cheap 480p draft on the film's
+  // video model (no audio), cut by the planned cameras; each run stacks as a take on the
   // Previz card and becomes the chosen one.
   const makePrevizAnimatic = useCallback((cardId) => {
     const card = nodesRef.current.find((n) => n.id === cardId);
@@ -3192,7 +3162,9 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
     const schem = card?.data?.schematic;
     const src = schem?.cacheUrl || schem?.url;
     if (!Array.isArray(plan?.shots) || !src) { Message.warning('Block the scene and draw the schematic first.'); return; }
-    const draftMeta = { draft: { modelKey: ANIMATIC_MODEL, createdAt: Date.now() } };
+    let model;
+    try { model = previzRenderModel(); } catch (e) { Message.error(e.message); return; }
+    const draftMeta = { draft: { modelKey: model, createdAt: Date.now() } };
     const { takeId, takeNo } = addLoadingTake(card, 'Animatic', draftMeta);
     flight(cardId, 'animatic', true);
     patchPreviz(cardId, { animaticBusy: true, animaticStep: 'rendering the animatic', animaticError: '' });
@@ -3203,12 +3175,12 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
         const shot = {
           motion: await previzAnimaticPrompt({ plan }),
           refUrls: [src], refAssetIds: [null], refRoles: [],
-          durationSec: clampShotSeconds(ANIMATIC_MODEL, totalSecondsOf(plan)),
+          durationSec: clampShotSeconds(model, totalSecondsOf(plan)),
           resolution: DRAFT_MODE.resolution, ratio: ANIMATIC_RATIO,
-          generateAudio: false, modelKey: ANIMATIC_MODEL, draft: true,
+          generateAudio: false, modelKey: model, draft: true,
         };
         // No ref-dropping retries: the schematic rides, or the render fails.
-        const { taskId } = await animateOp({ motion: shot.motion, camera: 'auto', refUrls: shot.refUrls, refAssetIds: shot.refAssetIds, refRoles: shot.refRoles, duration: shot.durationSec, resolution: shot.resolution, ratio: shot.ratio, generateAudio: false, modelKey: ANIMATIC_MODEL, draft: true }, ctx);
+        const { taskId } = await animateOp({ motion: shot.motion, camera: 'auto', refUrls: shot.refUrls, refAssetIds: shot.refAssetIds, refRoles: shot.refRoles, duration: shot.durationSec, resolution: shot.resolution, ratio: shot.ratio, generateAudio: false, modelKey: model, draft: true }, ctx);
         resumedTakesRef.current.add(takeId);
         setNodes((ns) => ns.map((n) => (n.id === takeId ? { ...n, data: { ...n.data, taskId, cutId: cardId } } : n)));
         const { videoUrl, videoCacheUrl } = await ctx.client.pollVideo({ taskId });
@@ -3247,17 +3219,18 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
     traceRef.current.startRun({ note: `Agent · Previz · correct ${anim.label} (edit)` });
     const ctx = { client: traceRef.current.wrapClient(createBrowserClient()) };
     try {
+      const model = animaticModel();
       const master = { url: masterUrl, label: anim.label, duration: meta.duration, ratio: meta.ratio };
       const { text: analysis } = await analyzeEditMaster({ videoUrl: masterUrl, seconds: meta.duration }, ctx);
       patchPreviz(cardId, { animaticStep: 'writing the edit' });
-      const out = await editShotAction({ text: note, master, analysis, references: [], roster: [], modelKey: ANIMATIC_MODEL }, ctx);
+      const out = await editShotAction({ text: note, master, analysis, references: [], roster: [], modelKey: model }, ctx);
       patchPreviz(cardId, { animaticStep: 'rendering the edit' });
       // No ref-dropping retries: the source rides as @video1, or the edit fails — it never
       // degrades into a fresh generation.
       const { taskId } = await animateOp({
         motion: out.action, camera: 'auto', videoRefUrls: [masterUrl],
-        duration: AUTO_SECONDS, resolution: clampResolution(ANIMATIC_MODEL, DRAFT_MODE.resolution), ratio: null,
-        generateAudio: false, modelKey: ANIMATIC_MODEL, draft: false,
+        duration: AUTO_SECONDS, resolution: clampResolution(model, DRAFT_MODE.resolution), ratio: null,
+        generateAudio: false, modelKey: model, draft: false,
       }, ctx);
       resumedTakesRef.current.add(takeId);
       setNodes((ns) => ns.map((n) => (n.id === takeId ? { ...n, data: { ...n.data, taskId, cutId: cardId } } : n)));
@@ -3320,7 +3293,7 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
       storyboardPanelRef.current({
         index: 0, cut, idPrefix, cols: 1,
         title: 'Previz', action: '', promptOverride: prompt,
-        framing: '', durationSec: clampShotSeconds(ANIMATIC_MODEL, Math.round(meta.duration)), refEntryIds: [], audio: '', videoModel: ANIMATIC_MODEL,
+        framing: '', durationSec: clampShotSeconds(animaticModel(), Math.round(meta.duration)), refEntryIds: [], audio: '', videoModel: animaticModel(),
       }, base);
       onPatchCut(`${idPrefix}-0`, { videoRefs: [{ nodeId: anim.takeId, url: animUrl, label: anim.label }] });
       Message.success('CUT card laid — it rides the animatic as its motion reference. Add plates for the faces and the place.');
@@ -3362,7 +3335,7 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
     traceRef.current.startRun({ note: 'Agent · Previz · edit schematic' });
     try {
       const out = await storyboardKeyframe({
-        body: text, shotTemplate: '', style: SCHEMATIC_STYLE_LOCK, expression: '', refs: ordered,
+        body: text, shotTemplate: '', style: await schematicStyleLock(), expression: '', refs: ordered,
         imageModel: imageModelKeyOf(card.data.imageModel), frameEdit, composeEdit: true, camera: null,
         frameEditAnnotated: !!edits.annotatedFrame,
       }, previzCtxOf());
@@ -5111,7 +5084,7 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
     } finally { setViewerBusy(null); }
   }, [viewerSrcNode, viewerBusy, addToExtractPanel]);
 
-  // 📝 — extract the playhead frame, then ONE explicit Seed 2.0 Pro vision call → the
+  // 📝 — extract the playhead frame, then ONE explicit planner vision call → the
   // description lands as an editable text NOTE beside the take.
   const viewerDescribe = useCallback(async (t = 0) => {
     const node = viewerSrcNode();

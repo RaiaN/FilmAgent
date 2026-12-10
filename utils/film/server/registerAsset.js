@@ -1,4 +1,4 @@
-import { callAssetApi, getAssetApiConfig, sleep } from '../../server/assetApi';
+import { ASSET_PROJECT_NAME, callAssetApi, getAssetApiConfig, sleep } from '../../server/assetApi';
 import { getDefaultAssetGroupId } from '../../assetGroupId';
 import { getStableAssetGroupId, persistAssetGroupId } from '../../server/assetGroup';
 
@@ -14,19 +14,25 @@ import { getStableAssetGroupId, persistAssetGroupId } from '../../server/assetGr
 // Shared by /api/film/upload (local uploads) and /api/film/preserve (check-in).
 
 // Poll GetAsset until the asset finishes ingesting, so a freshly-registered
-// asset:// is actually resolvable by Seedance. Bounded; returns the last status seen
+// asset:// is actually resolvable by Seedance. The first checks come quickly and the
+// gap grows to the configured interval; the wait in all is the configured attempts at
+// that interval. Returns the last status seen
 // ('Active' | 'Failed' | anything else = still ingesting or unknown).
+const FIRST_POLL_MS = 500;
+const POLL_GROWTH = 1.5;
 async function waitForAssetActive({ accessKey, secretKey, assetId, projectName }) {
   let cfg;
   try { cfg = getAssetApiConfig(); } catch { return null; }
   const attempts = Math.min(cfg.pollMaxAttempts || 10, 15);
   const interval = cfg.pollIntervalMs || 2000;
-  for (let i = 0; i < attempts; i += 1) {
+  const budget = attempts * interval;
+  let gap = Math.min(FIRST_POLL_MS, interval);
+  for (let waited = 0; waited < budget;) {
     let resp;
     try {
-      resp = await callAssetApi({
+      resp = await callAssetApi({ // eslint-disable-line no-await-in-loop
         action: 'GetAsset',
-        payload: { Id: assetId, ProjectName: projectName || 'default' },
+        payload: { Id: assetId, ProjectName: projectName || ASSET_PROJECT_NAME },
         accessKey,
         secretKey,
       });
@@ -35,13 +41,16 @@ async function waitForAssetActive({ accessKey, secretKey, assetId, projectName }
     }
     const status = resp?.Result?.Status;
     if (status === 'Active' || status === 'Failed') return status;
-    await sleep(interval); // eslint-disable-line no-await-in-loop
+    const pause = Math.min(gap, budget - waited);
+    await sleep(pause); // eslint-disable-line no-await-in-loop
+    waited += pause;
+    gap = Math.min(interval, gap * POLL_GROWTH);
   }
   return null;
 }
 
 export async function registerAsset({ accessKey, secretKey, url, name, assetType = 'Image', waitForActive = false }) {
-  const projectName = 'default';
+  const projectName = ASSET_PROJECT_NAME;
   // STABLE group: env override, else the persisted machine-wide id. Only the very
   // first registration ever generates a name (and persists the group it creates) —
   // previously this generated per CALL, minting one throwaway group per asset.

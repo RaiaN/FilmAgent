@@ -1,5 +1,6 @@
-import { CONFIG, arkKey, ARK_KEY_MISSING } from '../../../utils/config';
-import { getModel, sizeForAspect, imageSlotOfId, imageTraits } from '../../../utils/film/suiteConfig';
+import { CONFIG, getEndpointUrl, ARK_KEY_MISSING } from '../../../utils/config';
+import { arkKey } from '../../../utils/server/cloudKeys';
+import { getModel, defaultImageModelKey, sizeForAspect, imageSlotOfId, imageTraits } from '../../../utils/film/suiteConfig';
 import { imageDims } from '../../../utils/server/imageDims';
 import { checkInBytes, storeKeyFromUrl, readStoreBytes } from '../../../utils/server/mediaStore';
 import '../../../utils/server/longCalls';
@@ -36,30 +37,30 @@ export default async function imagineHandler(req, res) {
   }
 
   const {
-    baseUrl,
     prompt,
     referenceImage,        // single URL/base64, or...
     referenceImages,       // ...array of URLs/base64 (multi-ref blend / mix & match)
     size = '2K',
     keepAspectArea,        // an EDIT: render at [Image 1]'s own aspect ratio within this pixel budget (replaces size)
-    model,                 // optional override; defaults to the suite's Seedream model
+    model,                 // optional override; defaults to the film's image model
     optimizePrompt,        // Seedream thinking: true = enabled, false = explicitly DISABLED (fast path), undefined = model default. Works for t2i AND i2i per the Pro docs; never sent to a model that takes no thinking field.
   } = req.body || {};
   let seedreamModel = model;
   if (!seedreamModel) {
-    try { seedreamModel = getModel('seedream'); } catch (e) { return res.status(500).json({ error: e.message }); } // NO built-in default
+    try { seedreamModel = getModel(defaultImageModelKey()); } catch (e) { return res.status(500).json({ error: e.message }); } // NO built-in default
   }
 
   if (!prompt || !String(prompt).trim()) {
     return res.status(400).json({ error: 'prompt is required' });
   }
 
-  const token = arkKey();
+  let token;
+
+  try { token = await arkKey(); } catch (e) { return res.status(500).json({ error: e.message }); }
   if (!token) {
     return res.status(500).json({ error: ARK_KEY_MISSING });
   }
-  if (!baseUrl && !CONFIG.API_BASE_URL) return res.status(500).json({ error: 'MODELARK_API_BASE_URL is not configured — set it in .env.local (see .env.example).' });
-  const endpointBase = (baseUrl || CONFIG.API_BASE_URL).replace(/\/+$/, '');
+  if (!CONFIG.API_BASE_URL) return res.status(500).json({ error: 'MODELARK_API_BASE_URL is not configured — set it in .env.local (see .env.example).' });
 
   const rawRefs = []
     .concat(referenceImages || [])
@@ -132,7 +133,7 @@ export default async function imagineHandler(req, res) {
       body.optimize_prompt_options = { thinking: 'disabled' };
     }
 
-    const response = await fetch(`${endpointBase}/images/generations`, {
+    const response = await fetch(getEndpointUrl('image'), {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,

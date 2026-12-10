@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
 import crypto from 'crypto';
+import { STORE_DIR } from '../../../utils/server/assetGroup';
 
 // Local, beside-the-project asset cache. Generated images/videos ride EXPIRING remote URLs
 // (Seedream ~24h); this fetches their bytes ONCE into `<projectDir>/assets/<hash>.<ext>` and
@@ -11,7 +11,7 @@ import crypto from 'crypto';
 // keep using the remote URL. The project folder is resolved from its id via the recent store
 // (no raw filesystem path is ever exposed to the browser).
 
-const RECENT_FILE = path.join(os.homedir(), '.modelark-starter-kit', 'film-agent-recent.json');
+const RECENT_FILE = path.join(STORE_DIR, 'film-agent-recent.json');
 
 const projectDirForId = (id) => {
   try {

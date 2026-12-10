@@ -3,7 +3,7 @@
 // The canvas and the headless SDK both call these; only the injected `client`
 // differs. Prompts/models resolve through suiteConfig (root ← client ← per-call).
 
-import { getModel, getRuntime, clampSizeForModel, clampShotSeconds, videoModelKeyOf, videoTraits, defaultImageModelKey } from '../suiteConfig';
+import { getModel, getRuntime, getAgentDefaults, clampSizeForModel, clampShotSeconds, videoModelKeyOf, videoTraits, defaultImageModelKey, requireDraftMode } from '../suiteConfig';
 import { fitList, fitText } from './limits';
 import { promptStep, requireSkillLine } from '../skills';
 
@@ -38,18 +38,16 @@ const runImagineBatch = async ({ specs, size, model }, ctx, hooks) => {
 };
 
 // ---- agentic prompt planner ---------------------------------------------------
-// Seed 2.0 Pro plans N substantially-different, content-aware prompts (reading any
-// reference images = describe+mix). Structured JSON; retries once, then throws —
-// NO hardcoded fallback: creative exploration is fully agentic.
+// The planner writes N substantially-different, content-aware prompts (reading any
+// reference images = describe+mix). The answer is the JSON array the step asks for, each
+// item {"label", "prompt"}; anything else is not a prompt. One more ask, then an error.
 const parsePromptSet = (text) => {
   const cleaned = String(text || '').replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
   const toItems = (val) => {
-    const arr = Array.isArray(val) ? val : (val && typeof val === 'object' ? Object.values(val).find(Array.isArray) : null);
-    return (arr || []).map((o) => {
-      if (typeof o === 'string') return { label: o.slice(0, 48), prompt: o };
-      const prompt = o?.prompt || o?.description || o?.text || '';
-      return { label: String(o?.label || o?.title || o?.name || prompt).slice(0, 48), prompt: String(prompt) };
-    }).filter((x) => x.prompt);
+    const arr = Array.isArray(val) ? val : [];
+    return arr
+      .filter((o) => o && typeof o.prompt === 'string' && o.prompt.trim() && typeof o.label === 'string' && o.label.trim())
+      .map((o) => ({ label: o.label.trim().slice(0, 48), prompt: o.prompt }));
   };
   try { const i = toItems(JSON.parse(cleaned)); if (i.length) return i; } catch { /* */ }
   const m = cleaned.match(/[[{][\s\S]*[\]}]/);
@@ -67,8 +65,8 @@ export const planPrompts = async ({ task, count = 4, idea = '', direction = '', 
   // Each task has its own system text in the variations file; any other task is asked with
   // the shared instruction alone.
   const userVars = {
-    idea: idea || '(none given)',
-    direction: direction || '(your call — choose the most interesting dimensions)',
+    idea: idea || await promptStep('variations', 'no-idea'),
+    direction: direction || await promptStep('variations', 'no-direction'),
     count: n,
   };
   const userPrompt = await promptStep('variations', 'user', userVars);
@@ -97,7 +95,7 @@ export const planPrompts = async ({ task, count = 4, idea = '', direction = '', 
 // Inspiration: plan N distinct directions (reading selected refs = describe+mix),
 // then render. `refs` are always read for ideas; `useRefsInGen` also feeds them to
 // the image model as visual references.
-export const inspiration = async ({ prompt, refs = [], useRefsInGen = false, count = 6, size = '2K', imageModel = defaultImageModelKey(), config } = {}, ctx, onItem) => {
+export const inspiration = async ({ prompt, refs = [], useRefsInGen = false, count = 6, size = getRuntime().defaultImageSize, imageModel = defaultImageModelKey(), config } = {}, ctx, onItem) => {
   const n = clamp(count, 1, 12, 6);
   const items = await planPrompts({ task: 'inspiration', count: n, idea: prompt, references: refs, config }, ctx);
   const genRefs = useRefsInGen ? refs : [];
@@ -106,7 +104,7 @@ export const inspiration = async ({ prompt, refs = [], useRefsInGen = false, cou
   return runImagineBatch({ specs, size: clampSizeForModel(imageModel, size), model: getModel(imageModel, config) }, ctx, onItem);
 };
 
-export const characterVariations = async ({ imageUrl, direction = '', count = 4, size = '2K', imageModel = defaultImageModelKey(), config } = {}, ctx, hooks) => {
+export const characterVariations = async ({ imageUrl, direction = '', count = 4, size = getRuntime().defaultImageSize, imageModel = defaultImageModelKey(), config } = {}, ctx, hooks) => {
   const n = clamp(count, 1, 8, 4);
   // NO SOURCE IMAGE: build the identity anchor from the description first, then vary THAT.
   // A variation preserves an identity, so the answer is to give it one — not to let each
@@ -130,7 +128,7 @@ export const characterVariations = async ({ imageUrl, direction = '', count = 4,
   // planned item is an INSTRUCTION — the edit grammar keeps identity/geometry pinned and
   // changes only what the instruction names (drift died with the re-compose approach).
   const SLOT = '@@EDIT@@';
-  const wrapper = await promptStep('storyboard', 'frame-edit', { instruction: SLOT });
+  const wrapper = await promptStep('image-prompt', 'frame-edit', { instruction: SLOT });
   const specs = items.map((it, i) => ({
     prompt: wrapper.split(SLOT).join(fitText(it.prompt, 2000, `Planned edit "${it.label || i + 1}"`)),
     referenceImages: [source], label: it.label || `Variation ${i + 1}`, meta: { planLabel: it.label, instruction: it.prompt },
@@ -138,7 +136,7 @@ export const characterVariations = async ({ imageUrl, direction = '', count = 4,
   return runImagineBatch({ specs, size: clampSizeForModel(imageModel, size), model: getModel(imageModel, config) }, ctx, hooks);
 };
 
-export const locationVariations = async ({ imageUrl, direction = '', count = 4, size = '2K', imageModel = defaultImageModelKey(), config } = {}, ctx, hooks) => {
+export const locationVariations = async ({ imageUrl, direction = '', count = 4, size = getRuntime().defaultImageSize, imageModel = defaultImageModelKey(), config } = {}, ctx, hooks) => {
   const n = clamp(count, 1, 8, 4);
   // NO SOURCE IMAGE: build the canonical location out of the description first, then run
   // the ordinary edit path against it. Coverage here is a REFRAME of one image — that is
@@ -161,7 +159,7 @@ export const locationVariations = async ({ imageUrl, direction = '', count = 4, 
   const items = await planPrompts({ task: 'locationVariations', count: n, direction, references: [source], imageModel, config }, ctx);
   // Same edit-locked foundation: coverage = reframe instructions, states = change-only.
   const SLOT = '@@EDIT@@';
-  const wrapper = await promptStep('storyboard', 'frame-edit', { instruction: SLOT });
+  const wrapper = await promptStep('image-prompt', 'frame-edit', { instruction: SLOT });
   const specs = items.map((it, i) => ({
     prompt: wrapper.split(SLOT).join(fitText(it.prompt, 2000, `Planned edit "${it.label || i + 1}"`)),
     referenceImages: [source], label: it.label || `Coverage ${i + 1}`, meta: { planLabel: it.label, instruction: it.prompt },
@@ -169,15 +167,12 @@ export const locationVariations = async ({ imageUrl, direction = '', count = 4, 
   return runImagineBatch({ specs, size: clampSizeForModel(imageModel, size), model: getModel(imageModel, config) }, ctx, hooks);
 };
 
-// Compose the camera/lens preamble + motion into a single Seedance prompt.
-export const buildAnimatePrompt = ({ motion, camera, lens, focalLength, aperture }) => {
-  const notAuto = (v) => v && v !== 'auto';
-  const cine = [
-    notAuto(camera) && `Camera move: ${camera}`,
-    notAuto(lens) && `Lens: ${lens}`,
-    notAuto(focalLength) && `Focal length: ${focalLength}`,
-    notAuto(aperture) && `Aperture: ${aperture} (control depth of field accordingly)`,
-  ].filter(Boolean).join('. ');
+// The camera and lens the card was given, each as its clause, then the motion: one Seedance
+// prompt. A setting left empty (or 'auto') adds nothing.
+export const buildAnimatePrompt = async ({ motion, camera, lens, focalLength, aperture }) => {
+  const given = [['camera', camera, 'camera'], ['lens', lens, 'lens'], ['focal-length', focalLength, 'focalLength'], ['aperture', aperture, 'aperture']]
+    .filter(([, v]) => v && v !== 'auto');
+  const cine = (await Promise.all(given.map(([step, v, slot]) => promptStep('animate', step, { [slot]: v })))).join('. ');
   const motionText = (motion || '').trim();
   return [cine, motionText].filter(Boolean).join('. ');
 };
@@ -188,8 +183,15 @@ export const buildAnimatePrompt = ({ motion, camera, lens, focalLength, aperture
 // Two source modes: a single imageUrl/assetId (the classic keyframe → first frame),
 // or `refUrls` — SEVERAL real reference images (direct-to-video: the storyboard's
 // cast/place assets, untouched, so the video model preserves the subjects itself).
-export const animate = async ({ imageUrl, assetId, refUrls = [], refAssetIds = [], refRoles = [], firstFrameUrl = null, lastFrameUrl = null, audioRefUrls = [], videoRefUrls = [], motion, camera, lens, focalLength, aperture, duration = 10, resolution = '1080p', ratio = 'adaptive', generateAudio = true, modelKey = null, draft = false, outputFormat = null, config } = {}, ctx) => {
+export const animate = async ({ imageUrl, assetId, refUrls = [], refAssetIds = [], refRoles = [], firstFrameUrl = null, lastFrameUrl = null, audioRefUrls = [], videoRefUrls = [], motion, camera, lens, focalLength, aperture, duration, resolution, ratio, generateAudio, modelKey = null, draft = false, outputFormat = null, config } = {}, ctx) => {
   modelKey = videoModelKeyOf(modelKey); // env-driven default — first CONFIGURED video slot, never a literal
+  if (draft) requireDraftMode(modelKey);
+  // What the caller leaves out is the suite's animate default.
+  const base = getAgentDefaults('animate', config);
+  if (duration === undefined) duration = base.duration;
+  if (resolution === undefined) resolution = base.resolution;
+  if (ratio === undefined) ratio = base.ratio;
+  if (generateAudio === undefined) generateAudio = base.generateAudio;
   // Text-to-video is allowed: with no image / refs / first_frame, the PROMPT alone drives
   // it (the Story agent's continuous-shot film). Only fail when there's nothing at all.
   if (!imageUrl && !assetId && !refUrls.length && !firstFrameUrl && !String(motion || '').trim()) throw new Error('animate requires a prompt, imageUrl, assetId, refUrls or firstFrameUrl');
@@ -197,7 +199,7 @@ export const animate = async ({ imageUrl, assetId, refUrls = [], refAssetIds = [
   // stays AUTO all the way to the wire: startVideo then omits the field and the model
   // runs the events as long as they take (what a Film-born card asks for).
   duration = clampShotSeconds(modelKey, duration);
-  const prompt = buildAnimatePrompt({ motion, camera, lens, focalLength, aperture });
+  const prompt = await buildAnimatePrompt({ motion, camera, lens, focalLength, aperture });
   const content = [{ type: 'text', text: prompt }];
   // A STANDALONE opening/closing frame — an image that is NOT one of the references.
   // Continuity uses this: the previous shot's final frame becomes this shot's literal
@@ -230,7 +232,7 @@ export const animate = async ({ imageUrl, assetId, refUrls = [], refAssetIds = [
   // this order). data: urls are staged to TOS by /api/seedance.
   (audioRefUrls || []).filter(Boolean).forEach((u) => content.push({ type: 'audio_url', audio_url: { url: u }, role: 'reference_audio' }));
   (videoRefUrls || []).filter(Boolean).forEach((u) => content.push({ type: 'video_url', video_url: { url: u }, role: 'reference_video' }));
-  // Per-shot endpoint choice: the SHOT card may pick a variant (e.g. Seedance 2.0 Mini) by
+  // Per-shot endpoint choice: the SHOT card may pick a variant by
   // modelKey; blank falls back to the env-preferred default slot, never a literal.
   const videoModel = getModel(videoModelKeyOf(modelKey), config);
   const { taskId } = await ctx.client.startVideo({ content, model: videoModel, resolution, ratio, duration, generateAudio, draft, outputFormat });

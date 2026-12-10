@@ -1,5 +1,5 @@
-import { TosClient } from '@volcengine/tos-sdk';
-import { requireTosRegion, getDefaultTosEndpoint, tosObjectKeyFromUrl } from '../../../utils/server/tosUpload';
+import { PRESIGN_SECONDS, makeClient, tosObjectKeyFromUrl } from '../../../utils/server/tosUpload';
+import { getCloudKeys } from '../../../utils/server/cloudKeys';
 
 // Mint a fresh presigned GET link for an object this app already owns in TOS.
 // The "stable" URL preserve hands out is only truly stable when the bucket is
@@ -14,8 +14,7 @@ export default async function resignHandler(req, res) {
   }
 
   const { url, objectKey } = req.body || {};
-  const accessKey = process.env.MODELARK_ASSET_ACCESS_KEY;
-  const secretKey = process.env.MODELARK_ASSET_SECRET_KEY;
+  const { accessKey, secretKey } = getCloudKeys();
   const tosBucket = process.env.MODELARK_TOS_BUCKET;
   if (!accessKey || !secretKey || !tosBucket) {
     return res.status(400).json({ error: 'TOS is not configured on the server (.env.local).' });
@@ -36,14 +35,8 @@ export default async function resignHandler(req, res) {
   }
 
   try {
-    const resolvedRegion = requireTosRegion(tosRegion);
-    const client = new TosClient({
-      accessKeyId: accessKey,
-      accessKeySecret: secretKey,
-      region: resolvedRegion,
-      endpoint: String(tosEndpoint || '').trim() || getDefaultTosEndpoint(resolvedRegion),
-    });
-    const signed = client.getPreSignedUrl({ bucket: tosBucket, key, method: 'GET', expires: 604800 });
+    const client = makeClient({ accessKey, secretKey, tosRegion, tosEndpoint });
+    const signed = client.getPreSignedUrl({ bucket: tosBucket, key, method: 'GET', expires: PRESIGN_SECONDS });
     return res.status(200).json({ url: signed, objectKey: key });
   } catch (error) {
     return res.status(500).json({ error: 'Re-sign failed', details: error.message });

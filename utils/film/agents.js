@@ -4,9 +4,8 @@
 // live in core/operations.js — this file only translates canvas ⇄ core.
 
 import { createBrowserClient } from './core/client';
-import { maxShotSeconds, defaultVideoModelKey, imageModelKeyOf } from './suiteConfig';
+import { ROOT_CONFIG, maxShotSeconds, defaultVideoModelKey, imageModelKeyOf } from './suiteConfig';
 import * as ops from './core/operations';
-import * as director from './core/director';
 import { buildAnimatePrompt } from './core/operations';
 import { castFromIdea } from './core/storyboard';
 import { SIZE_TIERS as IMAGE_RESOLUTIONS, ASPECT_RATIOS as IMAGE_RATIOS } from './imageSizes';
@@ -100,12 +99,6 @@ const variationHooks = (layerId, anchor, src, { onAsset, onPendingAsset, onResol
   };
 };
 
-// Concierge intake: classify a pile of uploaded images into recipe bible roles, and
-// report which required roles are still missing ("do you have XYZ?"). An injected
-// `client` (e.g. trace-wrapped) wins over the plain browser one.
-export const classifyAssets = ({ client, images = [], idea = '', roles = [], requiredRoles = [] }) =>
-  director.classifyAssets({ images, idea, roles, requiredRoles }, client ? { client } : browserCtx());
-
 // ---- agents -------------------------------------------------------------------
 
 export const inspirationAgent = {
@@ -117,7 +110,7 @@ export const inspirationAgent = {
   consumes: [],
   needsSelection: false,
   grouped: true,
-  defaultSettings: { count: 6, size: '2K', useSelectionAsRefs: false, refs: [], imageModel: '' },
+  defaultSettings: { ...ROOT_CONFIG.defaults.inspiration, useSelectionAsRefs: false, refs: [], imageModel: '' },
   describe: 'Generates a grid of distinct style/mood references from a prompt and any board images you pick.',
   // Every agent run accepts an optional injected `ctx` (the canvas passes a
   // trace-wrapped client so rail runs land in the decision history); without one
@@ -148,7 +141,7 @@ export const characterVariationsAgent = {
   // selection required to drop it; run() still guards the headless selection path.
   needsSelection: false,
   grouped: true,
-  defaultSettings: { count: 4, size: '2K', direction: '', imageModel: '', anchorId: '' },
+  defaultSettings: { ...ROOT_CONFIG.defaults.characterVariations, imageModel: '', anchorId: '' },
   describe: 'Plans distinct variations of a character, identity preserved — pick a source image, or just describe the character and the agent builds the plate first.',
   async run({ selection, settings, ctx, onAsset, onPendingAsset, onResolveAsset, onFailAsset, onError }) {
     // No source image is a legitimate run: the op builds the identity anchor from the
@@ -176,7 +169,7 @@ export const locationVariationsAgent = {
   // Same as characterVariations: the card's picker is the source, not the selection.
   needsSelection: false,
   grouped: true,
-  defaultSettings: { count: 4, size: '2K', direction: '', imageModel: '', anchorId: '' },
+  defaultSettings: { ...ROOT_CONFIG.defaults.locationVariations, imageModel: '', anchorId: '' },
   describe: 'Plans distinct coverage of a location, architecture preserved — pick a source image, or just describe the location and the agent builds the plate first.',
   async run({ selection, settings, ctx, onAsset, onPendingAsset, onResolveAsset, onFailAsset, onError }) {
     // No source image is a legitimate run: the op builds the canonical plate from the
@@ -204,10 +197,7 @@ export const animateAgent = {
   color: AGENT_COLORS.animate,
   consumes: ['image'],
   needsSelection: true,
-  defaultSettings: {
-    motion: '', camera: 'slow push-in', lens: 'auto', focalLength: '35mm', aperture: 'f/2.8',
-    duration: 5, resolution: '720p', ratio: 'adaptive', generateAudio: true,
-  },
+  defaultSettings: { motion: '', camera: '', lens: '', focalLength: '', aperture: '', ...ROOT_CONFIG.defaults.animate },
   describe: 'Renders a keyframe into a video shot — Seedance, ~1–3 min in the background.',
   async run({ selection, settings, ctx: injectedCtx, onPendingAsset, onResolveAsset, onFailAsset, onError }) {
     const anchor = firstImageNode(selection);
@@ -215,7 +205,7 @@ export const animateAgent = {
     const ctx = injectedCtx || browserCtx();
 
     // Drop the loading node immediately, then kick off the async task.
-    const prompt = buildAnimatePrompt(settings);
+    const prompt = await buildAnimatePrompt(settings);
     const pendingId = onPendingAsset({ kind: 'video', label: 'Animating… (Seedance)', layerId: 'animate', sourceRefs: [anchor.data.url], meta: { motion: prompt, anchorId: anchor.id } });
 
     let taskId;

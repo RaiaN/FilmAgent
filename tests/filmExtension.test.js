@@ -4,6 +4,9 @@
 // FILMAGENT AS A PI EXTENSION: tools and commands reach Pi through its own registration calls, and a
 // workbench is a request that waits for its answer.
 import { FILM_COMMANDS, createWorkbenches, filmAgentExtension, resultToEdit } from '../scripts/film-agent-extension.mjs';
+import { agentSkill } from '../utils/film/agentRules.mjs';
+
+const { say } = agentSkill(require('fs').readFileSync(require('path').join(__dirname, '..', 'skills', 'agent', 'film-agent', 'SKILL.md'), 'utf8'));
 
 const fakePi = () => {
   const tools = [];
@@ -13,7 +16,7 @@ const fakePi = () => {
 const setup = (openEdit = async () => ({ cancelled: true }), execute = async () => []) => {
   const pi = fakePi();
   const onError = jest.fn();
-  filmAgentExtension({ tools: [{ name: 'look', description: 'See it', parameters: { type: 'object', properties: {} } }], execute, openEdit, onError })(pi);
+  filmAgentExtension({ tools: [{ name: 'look', description: 'See it', parameters: { type: 'object', properties: {} } }], execute, openEdit, onError, say })(pi);
   return { pi, onError };
 };
 
@@ -23,9 +26,10 @@ describe('the extension', () => {
     const { pi } = setup(undefined, execute);
     expect(pi.tools.map((t) => t.name)).toEqual(['look', 'open_edit', 'open_scene']);
     expect(await pi.tools[0].execute('id', { name: 'T1' })).toEqual({ content: [{ type: 'text', text: 'ok' }], details: undefined });
+    expect(execute).toHaveBeenCalledWith(expect.objectContaining({ name: 'look' }), { name: 'T1' });
   });
-  test('registers every listed command', () => {
-    expect(Object.keys(setup().pi.commands)).toEqual(FILM_COMMANDS.map((c) => c.name));
+  test('registers the listed command, and /edit for the Edit control', () => {
+    expect(Object.keys(setup().pi.commands)).toEqual(['edit', 'reset']);
   });
   test('/edit opens the workbench, then sends what came back, words unchanged', async () => {
     const openEdit = jest.fn(async () => ({ name: 'R1', mention: 'Morwen', words: 'make it red', marked: 'R5' }));
@@ -33,6 +37,18 @@ describe('the extension', () => {
     await pi.commands.edit.handler('@Morwen make');
     expect(openEdit).toHaveBeenCalledWith('@Morwen', 'make');
     expect(pi.sendUserMessage.mock.calls[0][0]).toBe('Edit @Morwen: make it red\n\nAttached: R5 (the picture with their marks).');
+  });
+  test('an Edit request carries the film as it is when the director sends it', async () => {
+    const send = async (openEdit) => {
+      const pi = fakePi();
+      const state = jest.fn(async () => 'THE FILM NOW');
+      filmAgentExtension({ tools: [], execute: async () => [], openEdit, onError: () => {}, say, state })(pi);
+      await pi.commands.edit.handler('@R34');
+      expect(state).toHaveBeenCalledTimes(1);
+      return pi.sendUserMessage.mock.calls[0][0];
+    };
+    expect(await send(async () => ({ name: 'R34', mention: 'R34', words: 'she is in a hurry', marked: 'R38' }))).toBe('Edit @R34: she is in a hurry\n\nAttached: R38 (the picture with their marks).\n\nTHE FILM NOW');
+    expect(await send(async () => ({ kind: 'video', name: 'T1', mention: 'T1', map: 'R9', marks: [{ color: 'red', note: 'no rain' }] }))).toMatch(/^Edit @T1 [\s\S]*no rain[\s\S]*\n\nTHE FILM NOW$/);
   });
   test('a cancelled workbench sends nothing, and a wrong target says why', async () => {
     const quiet = setup();
@@ -48,17 +64,19 @@ describe('the extension', () => {
     const mark = (name) => jest.fn(async () => { order.push(name); });
     const cancelWork = mark('cancel');
     const onReset = mark('reset');
-    filmAgentExtension({ tools: [], execute: async () => [], openEdit: async () => ({}), onError: () => {}, cancelWork, onReset })(pi);
+    filmAgentExtension({ tools: [], execute: async () => [], openEdit: async () => ({}), onError: () => {}, say, cancelWork, onReset })(pi);
     await pi.commands.reset.handler('', { abort: mark('abort'), waitForIdle: mark('idle'), newSession: mark('new') });
     expect(order).toEqual(['cancel', 'abort', 'idle', 'new', 'reset']);
   });
-  test('/previz and the agent open the Scene view, and nothing waits on it', async () => {
+  test('the listed commands are reset only', () => {
+    expect(FILM_COMMANDS.map((c) => c.name)).toEqual(['reset']);
+  });
+  test('the agent opens FilmJam, and nothing waits on it', async () => {
     const pi = fakePi();
     const openScene = jest.fn();
-    filmAgentExtension({ tools: [], execute: async () => [], openEdit: async () => ({}), onError: () => {}, openScene })(pi);
-    await pi.commands.previz.handler('');
+    filmAgentExtension({ tools: [], execute: async () => [], openEdit: async () => ({}), onError: () => {}, say, openScene })(pi);
     const out = await pi.tools.find((t) => t.name === 'open_scene').execute('id', {});
-    expect(openScene).toHaveBeenCalledTimes(2);
+    expect(openScene).toHaveBeenCalledTimes(1);
     expect(out.content[0].text).toMatch(/Render previz/);
     expect(pi.sendUserMessage).not.toHaveBeenCalled();
   });

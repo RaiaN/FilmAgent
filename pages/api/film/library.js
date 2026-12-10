@@ -1,15 +1,16 @@
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
 import crypto from 'crypto';
 import { deleteTosObject, tosObjectKeyFromUrl } from '../../../utils/server/tosUpload';
-import { callAssetApi } from '../../../utils/server/assetApi';
+import { ASSET_PROJECT_NAME, callAssetApi } from '../../../utils/server/assetApi';
+import { STORE_DIR } from '../../../utils/server/assetGroup';
 import { belongsTo, filmAssets, usesOf } from '../../../utils/film/libraryMatch';
 import { getServerTosConfig, hasServerTosConfig, putTosObject, downloadTosObject } from '../../../utils/server/tosUpload';
+import { getCloudKeys } from '../../../utils/server/cloudKeys';
 
 // THE LIBRARY: every picture and video added or made, shared across all projects, kept in the cloud.
 // The first read brings in what this machine's old index held.
-const OLD_LIBRARY_FILE = path.join(os.homedir(), '.modelark-starter-kit', 'film-agent-library.json');
+const OLD_LIBRARY_FILE = path.join(STORE_DIR, 'film-agent-library.json');
 const LIBRARY_KEY = 'library/index.json';
 
 const cfgOrThrow = () => {
@@ -46,8 +47,7 @@ const oneAtATime = (work) => {
 // Returns a { tos, asset } report and never throws — a partial failure still reports.
 // Shared by the `delete` (one item) and `clear` (whole library) actions.
 async function deleteAssetStorage({ url, assetId, objectKey: bodyKey }) {
-  const accessKey = process.env.MODELARK_ASSET_ACCESS_KEY;
-  const secretKey = process.env.MODELARK_ASSET_SECRET_KEY;
+  const { accessKey, secretKey } = getCloudKeys();
   const tosBucket = process.env.MODELARK_TOS_BUCKET;
   const report = { tos: 'skipped', asset: 'skipped' };
 
@@ -72,7 +72,7 @@ async function deleteAssetStorage({ url, assetId, objectKey: bodyKey }) {
 
   if (assetId && accessKey && secretKey) {
     try {
-      await callAssetApi({ action: 'DeleteAsset', payload: { Id: assetId, ProjectName: 'default' }, accessKey, secretKey });
+      await callAssetApi({ action: 'DeleteAsset', payload: { Id: assetId, ProjectName: ASSET_PROJECT_NAME }, accessKey, secretKey });
       report.asset = 'deleted';
     } catch (err) {
       report.asset = `failed: ${err.message}`;

@@ -22,8 +22,8 @@ const CollapseItem = Collapse.Item;
 const GROUPS = [
   ['models', 'Model Skills', 'Best practice prompt writing for Models'],
   ['agent', 'FilmAgent', "FilmAgent System Prompt"],
-  ['tools', 'Tool prompts', 'shared by FilmAgent, Studio and Canvas'],
-  ['canvas', 'Canvas only', 'tools only the Canvas has'],
+  ['tools', 'FilmAgent tools', 'what its tools and FilmJam send to a model'],
+  ['canvas', 'Studio and Canvas only', 'not read by FilmAgent'],
   ['yours', 'Custom skills', 'added here, kept in this browser'],
 ];
 const groupOf = (s) => (s.source === 'custom' ? 'yours' : (GROUPS.some(([g]) => g === s.group) ? s.group : 'models'));

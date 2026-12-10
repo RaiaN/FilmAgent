@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Input } from '@arco-design/web-react';
-import { IconApps, IconAttachment, IconCheck, IconClose, IconLoading, IconRecordStop, IconSend } from '@arco-design/web-react/icon';
+import { Button, Input, Modal } from '@arco-design/web-react';
+import { IconApps, IconArchive, IconAttachment, IconCheck, IconClose, IconDelete, IconLoading, IconRecordStop, IconSend, IconUndo } from '@arco-design/web-react/icon';
 import { C, MONO } from '../studio/ui';
 import RefDrawer from './canvas/RefDrawer';
-import { ASSET_GROUPS } from '../../utils/film/studio/assets';
+import { DRAWER_TABS, RefList, drawerItemsOf, matchMentions, wordOf } from './RefPicker';
+
+export { matchMentions };
 
 // THE SESSION: you say what you want, and every step the agent takes shows here as it happens.
 // Everything that changes the project starts from this panel.
@@ -17,21 +19,15 @@ const STEP = {
   grab_frame: (a) => `Takes a frame of ${a.name}`,
   edit_image: (a) => `Edits ${a.source}${a.marked ? ' using your marks' : ''}`,
   open_edit: (a) => `Opens ${a.source} for you to mark`,
-  open_scene: () => 'Opens the Scene view for you to lay out',
-  add_scene: (a) => `Adds the scene ${a.title}`,
+  open_scene: () => 'Opens FilmJam for you to lay out',
   add_shot: (a) => `Adds the shot ${a.title}`,
   assemble: () => 'Assembles the cut',
-  write_screenplay: () => 'Writes the screenplay',
   shot_list: () => 'Breaks the script down into shots',
-  scene_views: () => "Draws the scene's camera views",
+  scene_views: () => "Draws the shot's camera views",
   cast: (a) => (a.names?.length ? `Draws ${a.names.join(', ')}` : 'Casts and draws the plates'),
   variations: (a) => `Draws ${a.count || 4} variations of ${a.element}`,
-  storyboard: (a) => (a.panels ? `Draws a ${a.panels}-panel storyboard` : 'Draws a storyboard'),
-  previz_plan: () => 'Plans the blocking',
-  previz_schematic: (a) => `Draws ${a.plan} as a schematic`,
+  storyboard: (a) => (a.shot ? `Draws the storyboard of shot ${a.shot}` : 'Draws the storyboards'),
   previz_video: (a) => `Makes the previz video${a.plan ? ` of ${a.plan}` : ''}`,
-  previz_animatic: (a) => `Renders the animatic of ${a.schematic}`,
-  previz_shot_prompt: (a) => `Watches ${a.animatic} and writes the shot`,
   generate_video: (a) => `Renders a ${a.seconds || ''} s ${a.quality || ''} take`.replace(/ {2,}/g, ' '),
   edit_video: (a) => `Edits ${a.source}`,
   finish: (a) => `Makes the final of ${a.name}`,
@@ -43,6 +39,15 @@ const STEP = {
   reject: (a) => `Rejects ${a.name}`,
   search_library: (a) => `Searches the Library${a.query ? ` for ${a.query}` : ''}`,
   use_from_library: () => 'Brings something in from the Library',
+  start_over: () => 'Starts the film over from its script',
+  set_shot_text: (a) => `Sets the text of shot ${a.shot}`,
+  layout_scene: (a) => `${{ place: 'Places', moves: 'Blocks the moves of', cameras: 'Covers' }[a.pass]} shot ${a.shot} on FilmJam`,
+  look_pass: (a) => `Renders ${a.source || 'the previz'} with looks`,
+  save_scene: () => 'Keeps the layout',
+  enhance_prompt: () => 'Rewrites the prompt',
+  add_media: () => 'Adds it to the film',
+  ensure_project: () => 'Opens the film',
+  cancel: (a) => `Stops ${(a.names || []).join(', ')}`,
 };
 export const stepText = (e) => (STEP[e.tool] ? STEP[e.tool](e.args || {}) : e.tool);
 
@@ -132,19 +137,6 @@ export const mentionAt = (text, caret) => {
   const m = /(?:^|\s)@([\w-]*)$/.exec(String(text).slice(0, caret));
   return m ? { query: m[1], start: caret - m[1].length - 1 } : null;
 };
-// Grouped by type. Each shot and element shows its chosen or newest version; typing a short name
-// finds any version.
-const ORDER = Object.fromEntries(ASSET_GROUPS.map((g, i) => [g.key, i]));
-const GROUP_LABEL = Object.fromEntries(ASSET_GROUPS.map((g) => [g.key, g.label]));
-const MENTION_LIMIT = 60;
-export const matchMentions = (results, query) => {
-  const q = String(query || '').toLowerCase();
-  const typeHit = (r) => q && String(GROUP_LABEL[r.group] || '').toLowerCase().startsWith(q);
-  const words = (r) => [r.title, r.label, r.place, r.mention].map((x) => String(x || '').toLowerCase());
-  const named = (r) => r.name.toLowerCase().startsWith(q);
-  const hits = results.filter((r) => (!q && r.lead) || (q && (named(r) || ((typeHit(r) || words(r).some((w) => w.includes(q))) && r.lead))));
-  return hits.sort((a, b) => (ORDER[a.group] - ORDER[b.group]) || ((b.at || 0) - (a.at || 0))).slice(0, MENTION_LIMIT);
-};
 export const putMention = (text, { start }, caret, name) => {
   const added = `@${name} `;
   return { text: `${text.slice(0, start)}${added}${text.slice(caret)}`, caret: start + added.length };
@@ -170,7 +162,7 @@ const Said = ({ text, onShow, results }) => String(text || '')
 const clock = (ms) => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
 
 // What is rendering right now, whoever started it, always in sight above the composer.
-export const Running = ({ running, onShow, atOf }) => {
+export const Running = ({ running, onShow, atOf, onCancel }) => {
   const [, tick] = useState(0);
   useEffect(() => {
     if (!running.length) return undefined;
@@ -179,13 +171,14 @@ export const Running = ({ running, onShow, atOf }) => {
   }, [running.length]);
   if (!running.length) return null;
   return (
-    <div role="button" aria-label="Generations" onClick={onShow} style={{ cursor: 'pointer', display: 'grid', gap: 5, padding: '9px 12px', borderRadius: 11, background: C.workSoft, border: '1px solid rgba(76,195,255,0.25)' }}>
+    <div role="button" aria-label="Rendering" onClick={onShow} style={{ cursor: 'pointer', display: 'grid', gap: 5, padding: '9px 12px', borderRadius: 11, background: C.workSoft, border: '1px solid rgba(76,195,255,0.25)' }}>
       {running.map((r) => (
         <div key={r.name} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, color: C.text, minWidth: 0 }}>
           <IconLoading style={{ color: C.work, flex: '0 0 auto' }} />
           <b style={{ fontFamily: MONO, color: C.accent, flex: '0 0 auto' }}>{r.name}</b>
           <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.label || `${r.res || ''} render`}</span>
           <span style={{ fontFamily: MONO, fontSize: 12.5, color: C.work, flex: '0 0 auto' }}>{clock(Date.now() - (atOf(r) || Date.now()))}</span>
+          {onCancel && <IconClose role="button" aria-label={`Cancel ${r.name}`} title={`Cancel ${r.name}`} onClick={(e) => { e.stopPropagation(); onCancel(r.name); }} style={{ cursor: 'pointer', flex: '0 0 auto', color: C.text }} />}
         </div>
       ))}
     </div>
@@ -199,9 +192,7 @@ const readFile = (file) => new Promise((resolve, reject) => {
   r.readAsDataURL(file);
 });
 
-const DRAWER_TABS = [{ key: 'all', label: 'All' }, ...ASSET_GROUPS, { key: 'library', label: 'Library' }];
-
-export const Session = ({ events, busy, say, stop, head, running = [], results = [], commands: registered = [], library = [], onBrowse = () => {}, onUseLibrary = async () => null, onShowResult = () => {}, onShowRunning = () => {} }) => {
+export const Session = ({ events, busy, say, stop, head, running = [], results = [], commands: registered = [], library = [], archived = [], archivedMedia = [], onArchive = null, onDelete = null, onBrowse = () => {}, onUseLibrary = async () => null, onShowResult = () => {}, onShowRunning = () => {}, onCancelRunning = null }) => {
   const [text, setText] = useState('');
   const [files, setFiles] = useState([]);
   const [pending, setPending] = useState(null);
@@ -234,24 +225,33 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
   };
   const readCaret = () => { const el = box.current?.querySelector('textarea'); if (el) setCaret(el.selectionStart); };
   const choose = (r) => {
-    const next = putMention(text, mention, caret, r.mention || r.name);
+    const next = putMention(text, mention, caret, wordOf(r));
     setText(next.text);
     setCaret(next.caret);
     requestAnimationFrame(() => { const el = box.current?.querySelector('textarea'); if (el) { el.focus(); el.setSelectionRange(next.caret, next.caret); } });
   };
   // THE DRAWER: everything in the film and its Library, to browse. A click puts the reference in your
-  // message, and a second click takes it out; nothing is sent.
+  // message, and a second click takes it out; nothing is sent. A tile can be archived: it leaves every
+  // list but Archived, where it is brought back or deleted for good.
   const [browsing, setBrowsing] = useState(false);
   const openDrawer = () => { setClosed(true); setBrowsing(true); onBrowse(); };
-  const inFilm = results.filter((r) => r.status !== 'running' && r.status !== 'failed' && r.status !== 'rejected');
-  const filmUrls = new Set(results.map((r) => r.url));
-  const drawerItems = [
-    ...inFilm.map((r) => ({ id: r.id, url: r.poster || (r.type === 'image' ? r.url : ''), label: `${r.name} · ${r.title}`, bucket: r.group, kind: r.type, tile: true, mention: r.mention || r.name })),
-    ...library.filter((it) => !filmUrls.has(it.url)).map((it) => ({ id: it.id, url: it.thumb || (it.kind !== 'video' ? it.url : ''), label: it.name, bucket: 'library', kind: it.kind, tile: true, fromLibrary: true })),
-  ];
+  const drawerItems = drawerItemsOf(results, library, { archived, archivedMedia });
+  const attempt = (work) => (it) => Promise.resolve(work(it)).catch((e) => setProblem(e.message));
+  const confirmDelete = (it) => Modal.confirm({
+    title: `Delete “${it.label}”?`,
+    content: 'It is deleted from the film and from storage for good.',
+    okText: 'Delete',
+    cancelText: 'Cancel',
+    okButtonProps: { status: 'danger' },
+    onOk: () => attempt(onDelete)(it),
+  });
+  const drawerActions = onArchive && ((it) => (it.archived
+    ? [{ key: 'restore', label: 'Bring back', icon: <IconUndo />, run: attempt((x) => onArchive(x, false)) }, ...(onDelete ? [{ key: 'delete', label: 'Delete', icon: <IconDelete />, run: confirmDelete }] : [])]
+    : [{ key: 'archive', label: 'Archive', icon: <IconArchive />, run: attempt((x) => onArchive(x, true)) }]));
   const mentioned = new Set((text.match(/@[\p{L}\p{N}_-]+/gu) || []).map((m) => m.slice(1).toLowerCase()));
   const drawerSelection = new Map(drawerItems.filter((it) => it.mention && mentioned.has(it.mention.toLowerCase())).map((it) => [it.id, '✓']));
   const toggleInDrawer = async (it) => {
+    if (it.archived) return;
     let word = it.mention;
     if (it.fromLibrary) {
       try { word = await onUseLibrary(it); } catch (e) { setProblem(e.message); return; }
@@ -301,7 +301,7 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
     >
       <div style={{ padding: '12px 18px', borderBottom: `1px solid ${C.line}`, minHeight: 28 }}>{head}</div>
       <div style={{ overflowY: 'auto', padding: 18, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, alignContent: 'start' }}>
-        {thread.length === 0 && <div style={{ color: C.text, fontSize: 15, lineHeight: 1.6 }}>Attach references or a clip and say what you want. Type @ to refer to anything in the film: “@T3 at 0:04, keep this light”.</div>}
+        {thread.length === 0 && <div style={{ color: C.text, fontSize: 15, lineHeight: 1.6 }}>Attach references or a clip and say what you want. Type @ to refer to anything in the film.</div>}
         {thread.map((m) => <Line key={m.n} m={m} live={busy} onShow={onShowResult} results={results} />)}
         {pending && (
           <div style={{ justifySelf: 'end', maxWidth: '90%', background: C.accentSoft, border: '1px solid rgba(255,150,38,0.22)', borderRadius: '12px 12px 4px 12px', padding: '9px 12px', fontSize: 14.5, color: C.ink, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
@@ -313,7 +313,7 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
         <div ref={end} />
       </div>
       <div style={{ padding: 14, borderTop: `1px solid ${C.line}`, display: 'grid', gap: 8 }}>
-        <Running running={running} onShow={onShowRunning} atOf={(r) => r.at} />
+        <Running running={running} onShow={onShowRunning} onCancel={onCancelRunning} atOf={(r) => r.at} />
         {problem && <div style={{ color: C.bad, fontSize: 13 }}>{problem}</div>}
         {files.length > 0 && (
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -332,37 +332,19 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
             </div>
           )}
           {mention && (
-            <div role="listbox" aria-label="Results" style={{ position: 'absolute', bottom: '100%', left: 0, right: 0, marginBottom: 6, background: C.raised, border: `1px solid ${C.lineHi}`, borderRadius: 12, padding: 5, zIndex: 5, boxShadow: '0 12px 30px rgba(0,0,0,0.45)', display: 'grid', gap: 1 }}>
-              {!options.length && <div style={{ padding: '8px 10px', fontSize: 13.5, color: C.muted }}>{results.length ? 'Nothing matches.' : 'Nothing in this film yet. Attach something or ask for it.'}</div>}
-              <div style={{ maxHeight: 360, overflowY: 'auto', display: 'grid', gap: 1 }}>
-                {options.map((r, i) => (
-                  <div key={r.name}>
-                    {(i === 0 || options[i - 1].group !== r.group) && <div style={{ padding: '7px 8px 3px', fontSize: 11.5, fontWeight: 700, color: C.muted }}>{GROUP_LABEL[r.group]}</div>}
-                    <div role="option" aria-selected={i === active} className="st-row" onMouseDown={(e) => { e.preventDefault(); choose(r); }} onMouseEnter={() => setActive(i)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 8px', borderRadius: 8, cursor: 'pointer', background: i === active ? C.hover : 'transparent', minWidth: 0 }}>
-                      <span style={{ width: 56, height: 32, borderRadius: 5, overflow: 'hidden', background: '#08090b', flex: '0 0 auto', display: 'grid', placeItems: 'center', color: C.work }}>
-                        {r.status === 'running' ? <IconLoading style={{ fontSize: 12 }} /> : (r.poster || (r.type === 'image' && r.url)) ? <img src={r.poster || r.url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} /> : null}
-                      </span>
-                      <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: 'block', fontSize: 14, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</span>
-                        <span style={{ display: 'block', fontSize: 12, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.detail}</span>
-                      </span>
-                      <span style={{ fontFamily: MONO, fontSize: 12.5, color: C.muted, flex: '0 0 auto' }}>{r.name}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div role="button" className="st-row" onMouseDown={(e) => { e.preventDefault(); openDrawer(); }} style={{ padding: '7px 8px', borderTop: `1px solid ${C.line}`, marginTop: 3, fontSize: 13, color: C.text, cursor: 'pointer', borderRadius: 6 }}>Browse everything</div>
+            <div style={{ position: 'absolute', bottom: '100%', left: 0, right: 0, marginBottom: 6, background: C.raised, border: `1px solid ${C.lineHi}`, borderRadius: 12, padding: 5, zIndex: 5, boxShadow: '0 12px 30px rgba(0,0,0,0.45)' }}>
+              <RefList tone="dark" options={options} active={active} onActive={setActive} onChoose={choose} onBrowse={openDrawer} empty={results.length ? 'Nothing matches.' : 'Nothing in this film yet. Attach something or ask for it.'} />
             </div>
           )}
           <input ref={picker} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
           <Button type="text" shape="circle" icon={<IconAttachment />} aria-label="Attach" onClick={() => picker.current?.click()} style={{ flex: '0 0 auto', color: C.text }} />
           <Button type="text" shape="circle" icon={<IconApps />} aria-label="Browse" title="Browse everything in the film" onClick={openDrawer} style={{ flex: '0 0 auto', color: C.text }} />
-          <Input.TextArea className="st-bare" aria-label="Say what you want" value={text} onChange={(v, e) => { setText(v); setCaret(e?.target?.selectionStart ?? v.length); setClosed(false); setActive(0); }} onKeyDown={onKeys} onKeyUp={readCaret} onClick={readCaret} autoSize={{ minRows: 1, maxRows: 8 }} onPressEnter={(e) => { if (e.shiftKey) return; e.preventDefault(); if (commands.length) useCommand(commands[0]); else if (options.length) choose(options[Math.min(active, options.length - 1)]); else send(); }} placeholder={busy ? 'Add something while it works' : 'Say what you want, @ for anything, / for commands'} style={{ fontSize: 15, lineHeight: 1.5 }} />
+          <Input.TextArea className="st-bare" aria-label="Say what you want" value={text} onChange={(v, e) => { setText(v); setCaret(e?.target?.selectionStart ?? v.length); setClosed(false); setActive(0); }} onKeyDown={onKeys} onKeyUp={readCaret} onClick={readCaret} autoSize={{ minRows: 1, maxRows: 8 }} onPressEnter={(e) => { if (e.shiftKey) return; e.preventDefault(); if (commands.length) useCommand(commands[0]); else if (options.length) choose(options[Math.min(active, options.length - 1)]); else send(); }} placeholder={busy ? 'Add something while it works' : 'Say what you want, @ for anything'} style={{ fontSize: 15, lineHeight: 1.5 }} />
           {busy && <Button shape="circle" icon={<IconRecordStop />} aria-label="Stop" onClick={stop} style={{ flex: '0 0 auto' }} />}
           <Button type="primary" shape="circle" icon={<IconSend />} aria-label="Send" onClick={send} style={{ flex: '0 0 auto' }} />
         </div>
       </div>
-      {browsing && <RefDrawer dark width={520} title="Everything in this film" hint="Click to add it to your message. Click again to take it out." items={drawerItems} tabs={DRAWER_TABS} selection={drawerSelection} onToggle={toggleInDrawer} onClose={() => setBrowsing(false)} />}
+      {browsing && <RefDrawer dark width={520} title="Everything in this film" hint="Click to add it to your message. Click again to take it out." items={drawerItems} tabs={DRAWER_TABS} selection={drawerSelection} onToggle={toggleInDrawer} actionsOf={drawerActions || null} onClose={() => setBrowsing(false)} />}
     </div>
   );
 };

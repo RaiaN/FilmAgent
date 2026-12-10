@@ -3,8 +3,6 @@ name: sd20-pe
 description: Seedance 2.0 prompt spec — the finished prompt structure Compose returns, the official Dreamina Seedance 2.0 prompt guide (core formula, image/audio/video reference syntax, text rendering, editing and extension), and the Vibe Creating method for distilling user input.
 models:
   - seedance
-  - seedanceFast
-  - seedanceMini
 ---
 
 # Seedance 2.0 Prompt Spec

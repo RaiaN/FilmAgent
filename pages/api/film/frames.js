@@ -4,7 +4,7 @@
 // a normal image node and the media store checks it in seconds later.
 
 import fs from 'fs';
-import { storeKeyFromUrl, readStoreBytes, checkInBytes } from '../../../utils/server/mediaStore';
+import { storeKeyFromUrl, ensureStoreFile, checkInBytes } from '../../../utils/server/mediaStore';
 import os from 'os';
 import path from 'path';
 import { spawn } from 'child_process';
@@ -14,6 +14,7 @@ export const config = {
 };
 
 const MAX_FRAMES = 30;
+const FRAMES_PARALLEL = 4; // ffmpeg runs at a time
 
 const runFfmpeg = (bin, args) => new Promise((resolve, reject) => {
   const proc = spawn(bin, args);
@@ -47,33 +48,36 @@ export default async function framesHandler(req, res) {
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'film-frames-'));
   try {
-    const inFile = path.join(dir, 'take.mp4');
+    let inFile = path.join(dir, 'take.mp4');
     const storeKey = storeKeyFromUrl(url);
     if (storeKey) {
-      // Our own store url — read it in-process (never fetch http://<self>).
-      fs.writeFileSync(inFile, (await readStoreBytes(storeKey)).buffer);
+      // Our own store url — ffmpeg reads the store's file in place (never fetch http://<self>).
+      inFile = await ensureStoreFile(storeKey);
     } else {
       const r = await fetch(url);
       if (!r.ok) throw new Error(`Could not fetch the Take (HTTP ${r.status}). Generated URLs expire — re-render it.`);
       fs.writeFileSync(inFile, Buffer.from(await r.arrayBuffer()));
     }
-    // One frame per timestamp (input-seek for speed; accurate enough on a local file).
-    // Sequential on purpose — a handful of cheap grabs, no need to fan out N ffmpegs.
-    const frames = [];
-    for (let i = 0; i < ts.length; i += 1) {
-      const t = ts[i];
+    // One frame per timestamp (input-seek for speed; accurate enough on a local file), a few at a
+    // time; each goes into the store as soon as it is cut. They come back in the order asked.
+    const grab = async (t, i) => {
       const outFile = path.join(dir, `f${i}.jpg`);
       try {
-        // eslint-disable-next-line no-await-in-loop
         await runFfmpeg(ffmpegPath, ['-y', '-ss', String(t), '-i', inFile, '-frames:v', '1', ...scaleArgs, '-q:v', '3', outFile]);
         // SOURCE-SIDE durability: the frame goes straight into the store — the client
         // receives a stable store url, never megabytes of base64 (data: fallback on hiccup).
         let frameUrl;
-        try { frameUrl = (await checkInBytes(fs.readFileSync(outFile), 'image/jpeg')).url; } // eslint-disable-line no-await-in-loop
+        try { frameUrl = (await checkInBytes(fs.readFileSync(outFile), 'image/jpeg')).url; }
         catch { frameUrl = `data:image/jpeg;base64,${fs.readFileSync(outFile).toString('base64')}`; }
-        frames.push({ t, url: frameUrl });
-      } catch { /* skip a bad timestamp, keep the rest */ }
-    }
+        return { t, url: frameUrl };
+      } catch { return null; /* skip a bad timestamp, keep the rest */ }
+    };
+    const grabbed = new Array(ts.length);
+    let next = 0;
+    await Promise.all(Array.from({ length: Math.min(FRAMES_PARALLEL, ts.length) }, async () => {
+      while (next < ts.length) { const i = next; next += 1; grabbed[i] = await grab(ts[i], i); } // eslint-disable-line no-await-in-loop
+    }));
+    const frames = grabbed.filter(Boolean);
     if (!frames.length) throw new Error('No frames could be extracted at the given timestamps.');
     return res.status(200).json({ frames });
   } catch (error) {

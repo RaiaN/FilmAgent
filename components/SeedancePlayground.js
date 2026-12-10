@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { resolveModelId } from '../utils/film/suiteConfig';
+import { getModel } from '../utils/film/suiteConfig';
 import { Select, Input, InputNumber, Button, Upload, Checkbox, Dropdown, Menu, Message, Tooltip, Grid } from '@arco-design/web-react';
 import { IconCode, IconDown, IconRight, IconStar, IconRefresh, IconBook } from '@arco-design/web-react/icon';
 import styles from '../styles/Playground.module.css';
@@ -175,7 +175,7 @@ const SeedancePlayground = ({
               body: JSON.stringify({
                   prompt: currentPrompt,
                   systemPrompt: "Refine and enhance this video generation prompt. Focus on describing motion, camera angles, and temporal consistency. Keep the core intent. Return ONLY the enhanced prompt text.",
-                  modelId: resolveModelId('reasoner') // env slot — the old literal went stale and 404'd 
+                  modelId: getModel('reasoner') // the planner in use 
               })
           });
           const data = await response.json();

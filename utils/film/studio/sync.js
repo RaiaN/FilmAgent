@@ -14,6 +14,11 @@ const mergeVersion = (a, b) => {
   const out = { ...older, ...newer };
   const labelled = (a.labelAt || 0) > (b.labelAt || 0) ? a : b;
   if (labelled.labelAt) Object.assign(out, { label: labelled.label, tags: labelled.tags, labelAt: labelled.labelAt });
+  // A shot set or cleared, and a take picked or un-picked, go by when: the later one stands.
+  const coded = (a.shotAt || 0) > (b.shotAt || 0) ? a : b;
+  if (coded.shotAt) Object.assign(out, { shot: coded.shot, shotAt: coded.shotAt });
+  const chosen = (a.pickAt || 0) > (b.pickAt || 0) ? a : b;
+  if (chosen.pickAt && rank(a) === rank(b)) Object.assign(out, { status: chosen.status, pickAt: chosen.pickAt });
   out.name = a.name || b.name || out.name;
   return out;
 };
@@ -29,12 +34,14 @@ const byId = (server, local, gone, merge) => {
   return out;
 };
 
-// The later pick stands; every version's status follows it.
-const mergeContainer = (server, local, gone) => {
+// The later pick stands; every version's status follows it. In the unplaced pool (`loose`) nothing
+// is the pool's pick: a take there is picked for its shot, so each version keeps its own status.
+const mergeContainer = (server, local, gone, loose = false) => {
   if (!server) return local;
   if (!local) return server;
   const chosen = (server.pickedAt || 0) > (local.pickedAt || 0) ? server : local;
   const versions = byId(server.versions, local.versions, gone, mergeVersion).map((v) => {
+    if (loose) return v;
     if (v.id === chosen.picked) return v.status === 'picked' ? v : { ...v, status: 'picked' };
     return v.status === 'picked' ? { ...v, status: 'kept' } : v;
   });
@@ -53,6 +60,9 @@ const sorted = (x) => {
   return x;
 };
 export const sameFilm = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+
+// Notes kept by key, each with when it was made: the later note of a key wins.
+const later = (a = {}, b = {}) => Object.fromEntries([...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => [k, (a[k]?.at || 0) > (b[k]?.at || 0) ? a[k] : (b[k] || a[k])]));
 
 // `server` and `local` are both whole films. Returns the merged film.
 export const mergeStudio = (server, local) => {
@@ -76,9 +86,10 @@ export const mergeStudio = (server, local) => {
     removed,
     names,
     threads,
+    archivedMedia: later(server.archivedMedia, local.archivedMedia),
     brief: mergeContainer(server.brief, local.brief, removed),
     cut: mergeContainer(server.cut, local.cut, removed),
-    unplaced: mergeContainer(server.unplaced, local.unplaced, removed),
+    unplaced: mergeContainer(server.unplaced, local.unplaced, removed, true),
     elements: byId(server.elements, local.elements, removed, mergeElement(removed)),
     scenes: byId(server.scenes, local.scenes, removed, mergeScene(removed)),
   };

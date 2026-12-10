@@ -53,7 +53,7 @@ const Card = ({ s, ref_, v, label, now, open, archive, cancel }) => {
       </div>
       <div style={{ padding: '10px 12px 12px', display: 'grid', gap: 5, minWidth: 0 }}>
         <div style={{ fontSize: 15.5, fontWeight: 600, color: C.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.name ? <span style={{ fontFamily: MONO, color: C.accent, marginRight: 8 }}>{v.name}</span> : null}{v.label || label}</div>
-        <div style={{ fontSize: 12, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{KIND[v.kind] || v.kind}{v.res ? ` · ${v.res}` : ''}{v.model === 'seedance25Premium' ? ' · Premium' : ''}{v.format === 'mov' ? ' · MOV' : ''}{v.edit ? ' · edit' : ''}</div>
+        <div style={{ fontSize: 12, color: C.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{KIND[v.kind] || v.kind}{v.res ? ` · ${v.res}` : ''}{v.format === 'mov' ? ' · MOV' : ''}{v.edit ? ' · edit' : ''}</div>
         {v.status === 'failed' && v.error && <div style={{ fontSize: 12, color: C.bad, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{v.error}</div>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 2 }}>
           {v.prompt

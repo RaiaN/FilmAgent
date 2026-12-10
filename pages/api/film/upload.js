@@ -2,6 +2,7 @@ import { uploadLocalMediaToTos, parseDataUrl } from '../../../utils/server/tosUp
 import { registerAsset } from '../../../utils/film/server/registerAsset';
 import { checkInBytes } from '../../../utils/server/mediaStore';
 import { assetTypeOf, checkAssetBytes } from '../../../utils/film/assetSpec';
+import { getCloudKeys } from '../../../utils/server/cloudKeys';
 
 // Stage a locally-dropped/uploaded file (base64 data URL) into the user's TOS
 // bucket and return a stable public URL + an Assets-library id. Dropped assets go
@@ -32,8 +33,7 @@ export default async function uploadHandler(req, res) {
     return res.status(400).json({ error: 'A base64 data URL is required' });
   }
 
-  const accessKey = process.env.MODELARK_ASSET_ACCESS_KEY;
-  const secretKey = process.env.MODELARK_ASSET_SECRET_KEY;
+  const { accessKey, secretKey } = getCloudKeys();
   const tosBucket = process.env.MODELARK_TOS_BUCKET;
   if (!accessKey || !secretKey || !tosBucket) {
     return res.status(400).json({ error: 'TOS storage is not configured on the server (.env.local).' });

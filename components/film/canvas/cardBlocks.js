@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Typography, Input, Select, Checkbox, Tag } from '@arco-design/web-react';
 import { IconSound, IconVideoCamera } from '@arco-design/web-react/icon';
 import { BIBLE_ROLE_META } from '../../../utils/film/recipes';
-import { VIDEO_MODEL_OPTIONS, RES_BY_MODEL, resDefault, videoTraits, videoModelKeyOf } from '../../../utils/film/suiteConfig';
+import { videoModelChoices, RES_BY_MODEL, resDefault, videoTraits, videoModelKeyOf } from '../../../utils/film/suiteConfig';
 
 const { Text } = Typography;
 
@@ -192,9 +192,9 @@ export const SeedanceParams = ({ data, patch, videoModel, resolution, resOptions
       <Select
         className="nodrag" size="mini" value={videoModel}
         onChange={(v) => patch({ videoModel: v, ...((RES_BY_MODEL[v] || RES_BY_MODEL.seedance).includes(data.resolution) ? {} : { resolution: resDefault(v) }) })}
-        options={VIDEO_MODEL_OPTIONS.map((o) => ({ label: o.label, value: o.key }))}
+        options={videoModelChoices()}
         style={{ width: 148 }} triggerProps={{ autoAlignPopupWidth: false }}
-        title="Which Seedance endpoint shoots this — Mini is faster/cheaper (caps at 720p)"
+        title="Which Seedance endpoint shoots this"
       />
       <Select
         className="nodrag" size="mini" value={resolution} onChange={(v) => patch({ resolution: v })}

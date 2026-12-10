@@ -16,7 +16,7 @@ export const ASSET_GROUPS = [
 const ONE = { frame: 'Frame', cast: 'Cast', place: 'Place', prop: 'Prop', take: 'Take', cut: 'Cut', upload: 'Upload', picture: 'Picture', plan: 'Plan' };
 const ELEMENT_GROUP = { character: 'cast', location: 'place', prop: 'prop' };
 
-// A name as one word for an @: Morwen's Cottage → Morwens-Cottage.
+// A name as one word for an @: apostrophes go, anything else that is not a letter or digit becomes a hyphen.
 export const mentionSlug = (name) => String(name || '').replace(/['’]/g, '').trim().replace(/[^\p{L}\p{N}_]+/gu, '-').replace(/^-|-$/g, '');
 
 const groupOf = (s, { ref, v }) => {
@@ -61,8 +61,10 @@ export const describeAsset = (s, { ref, v, c, label }) => {
 };
 
 // What an @ means: a short name, or a name in Cast & World meaning its current plate.
+// Typographic dashes (‐ ‑ ‒ – — ― −) in a typed name read as a hyphen.
+export const DASHES = /[\u2010-\u2015\u2212]/g;
 export const resolveMention = (s, word) => {
-  const key = String(word || '').replace(/^@/, '').trim().toLowerCase();
+  const key = String(word || '').replace(DASHES, '-').replace(/^@/, '').trim().toLowerCase();
   const matches = s.elements.filter((e) => mentionSlug(e.name).toLowerCase() === key);
   if (matches.length > 1) return { error: `@${word} could mean ${matches.map((e) => e.name).join(' or ')}. Ask the director which.` };
   if (!matches.length) return {};

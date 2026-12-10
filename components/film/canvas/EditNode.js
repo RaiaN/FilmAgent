@@ -221,7 +221,7 @@ const EditNodeInner = ({ id, data, selected }) => {
             <DraftText
               textarea className="nodrag nowheel" value={data.promptOverride}
               onCommit={(v) => patch({ promptOverride: v })}
-              placeholder="what changes — and what must stay. e.g. replace the wet alley with a rain-lit canal street from Image 1; everything else unchanged"
+              placeholder="what changes — and what must stay"
               autoSize={{ minRows: 3, maxRows: 12 }} style={promptArea}
             />
           )}

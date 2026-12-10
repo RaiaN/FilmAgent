@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useMemo, useState } from 'react';
 import { Button, Typography, Select, Popconfirm, Input } from '@arco-design/web-react';
 import { IconMessage, IconPlus, IconBulb } from '@arco-design/web-react/icon';
-import { imageRefCap, IMAGE_MODEL_OPTIONS, imageModelKeyOf } from '../../../utils/film/suiteConfig';
+import { imageRefCap, imageModelChoices, imageModelKeyOf } from '../../../utils/film/suiteConfig';
 
 const { Text } = Typography;
 
@@ -148,7 +148,7 @@ const StoryboardChatNodeInner = ({ id, data, selected }) => {
               value={imageModelKeyOf(data.imageModel)}
               onChange={(v) => onPatchChat && onPatchChat(id, { imageModel: v })}
               style={{ flex: 1, minWidth: 0 }}
-              options={IMAGE_MODEL_OPTIONS.map((m) => ({ label: m.label, value: m.key }))}
+              options={imageModelChoices()}
             />
             {onRenderAll && <Button size="small" onClick={() => onRenderAll(id)} title="A still for every row without one">Render stills</Button>}
             {onRenderSheet && <Button size="small" onClick={() => onRenderSheet(id)} title="One page with a panel per key moment">Quick storyboard</Button>}

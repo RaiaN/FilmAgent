@@ -160,7 +160,7 @@ const TakeViewer = ({ src, title, busy, onClose, onExtractFrame, onFirstFrame, o
           {actionBtn('frame', <IconCamera />, 'Frame → board', 'Extract the EXACT playhead frame (server ffmpeg, free) — it lands beside the take as a normal image: mask, edit, tag or attach it.', () => onExtractFrame(t))}
           {actionBtn('first', <IconToLeft />, 'First frame', 'Extract the very first frame — the shot\'s opening composition.', onFirstFrame)}
           {actionBtn('last', <IconToRight />, 'Last frame', 'Extract the very last frame — the continuity seed for the next shot.', onLastFrame)}
-          {actionBtn('describe', <IconFile />, 'Describe → note', 'ONE Seed 2.0 Pro vision call: reads the playhead frame → subjects, blocking, setting, camera, light — lands as an editable text note beside the take.', () => onDescribe(t))}
+          {actionBtn('describe', <IconFile />, 'Describe → note', 'ONE planner vision call: reads the playhead frame → subjects, blocking, setting, camera, light — lands as an editable text note beside the take.', () => onDescribe(t))}
           {actionBtn('audio', <IconSound />, 'Audio → board', 'Extract the take\'s audio track (server ffmpeg, free) — lands as a playable clip: audition it or ★ it as a SHOT-card audio reference.', () => onExtractAudio(duration))}
         </div>
       </div>

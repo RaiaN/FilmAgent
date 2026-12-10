@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Input, Select } from '@arco-design/web-react';
+import { Button, Input } from '@arco-design/web-react';
 import { C, MONO } from '../studio/ui';
 import { usePlayable } from './usePlayable';
+import { RefField } from './RefPicker';
 
 // THE EDIT VIDEO WORKBENCH: scrub to any frame, paint a mark over what changes, say what it becomes.
 // Each mark has its own colour; together they make one region map, black where nothing changes. A
@@ -41,7 +42,7 @@ const bakeMap = (marks, width, height) => {
 
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
-export const EditVideo = ({ result, words = '', pictures = [], onCancel, onUse }) => {
+export const EditVideo = ({ result, words = '', results = [], library = [], onBrowse, onUseLibrary, onCancel, onUse }) => {
   const { url, problem: copyProblem } = usePlayable(result);
   const [marks, setMarks] = useState([{ color: COLOURS[0][0], hex: COLOURS[0][1], strokes: [], note: words, ref: '' }]);
   const [active, setActive] = useState(0);
@@ -164,13 +165,13 @@ export const EditVideo = ({ result, words = '', pictures = [], onCancel, onUse }
               <span style={{ width: 12, height: 12, borderRadius: 6, background: m.hex }} />
               {m.color}{m.strokes.length ? '' : <span style={{ color: C.muted }}> · not painted</span>}
             </span>
-            <Input aria-label={`What the ${m.color} mark becomes`} value={m.note} onChange={(v) => change(i, { note: v })} placeholder="What it becomes, e.g. a blue puffer jacket" />
+            <Input aria-label={`What the ${m.color} mark becomes`} value={m.note} onChange={(v) => change(i, { note: v })} placeholder="What it becomes" />
             <span style={{ display: 'inline-flex', gap: 10, fontSize: 12.5 }}>
               {m.strokes.length > 0 && <span role="button" className="st-ghost" onClick={(e) => { e.stopPropagation(); change(i, { strokes: m.strokes.slice(0, -1) }); }} style={{ cursor: 'pointer', textDecoration: 'underline', color: C.text }}>Undo</span>}
               {marks.length > 1 && <span role="button" className="st-ghost" onClick={(e) => { e.stopPropagation(); removeMark(i); }} style={{ cursor: 'pointer', textDecoration: 'underline', color: C.text }}>Remove</span>}
             </span>
             <span style={{ gridColumn: '2 / 3', maxWidth: 260 }}>
-              <Select aria-label={`A picture for the ${m.color} mark`} allowClear size="small" placeholder="A picture it should look like (optional)" value={m.ref || undefined} onChange={(v) => change(i, { ref: v || '' })} options={pictures.map((p) => ({ label: `${p.name}${p.label ? ` · ${p.label}` : ''}`, value: p.name }))} />
+              <RefField ariaLabel={`A picture for the ${m.color} mark`} kinds={['image']} results={results} library={library} onBrowse={onBrowse} onUseLibrary={onUseLibrary} placeholder="A picture it should look like (optional)" value={m.ref || ''} onChange={(v) => change(i, { ref: v })} />
             </span>
           </div>
         ))}

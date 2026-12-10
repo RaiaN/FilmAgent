@@ -1,8 +1,8 @@
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
 import crypto from 'crypto';
 import { getServerTosConfig, hasServerTosConfig, putTosObject, downloadTosObject } from './tosUpload';
+import { STORE_DIR } from './assetGroup';
 
 // CLOUD-FIRST content-addressed MEDIA STORE — the server-side LIBRARY behind every
 // board asset's durability. Two tiers, one identity:
@@ -15,7 +15,7 @@ import { getServerTosConfig, hasServerTosConfig, putTosObject, downloadTosObject
 // The TOS mirror is best-effort at check-in: a cloud hiccup never blocks — the key
 // lands in .unmirrored.json and the cloud-save reconciler tops it up.
 
-const MEDIA_DIR = path.join(os.homedir(), '.modelark-starter-kit', 'media');
+const MEDIA_DIR = path.join(STORE_DIR, 'media');
 const UNMIRRORED_FILE = path.join(MEDIA_DIR, '.unmirrored.json');
 export const CLOUD_MEDIA_PREFIX = 'projects/media';
 

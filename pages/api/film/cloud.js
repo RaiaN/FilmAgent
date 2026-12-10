@@ -1,5 +1,5 @@
 import { getServerTosConfig, hasServerTosConfig, putTosObject, downloadTosObject, listTosCommonPrefixes, listTosObjects, deleteTosObject, headTosObject } from '../../../utils/server/tosUpload';
-import { CLOUD_MEDIA_PREFIX, checkInBytes, mediaFilePath, mediaFileExists, mirrorKeyToTos, clearUnmirrored, deleteStoreKey } from '../../../utils/server/mediaStore';
+import { CLOUD_MEDIA_PREFIX, checkInBytes, mediaFilePath, mediaFileExists, mirrorKeyToTos, clearUnmirrored, listUnmirrored, deleteStoreKey } from '../../../utils/server/mediaStore';
 import fs from 'fs';
 import { hasStudioWork } from '../../../utils/film/studio/model';
 import { mergeStudio, nameVersions } from '../../../utils/film/studio/sync';
@@ -144,6 +144,16 @@ const ensureKeysMirrored = async (keys, cfg) => {
   return { uploaded, lost };
 };
 
+// The keys a save checks against TOS. A key is its content's hash, so one the last manifest lists
+// as checked stays there: only keys new to the film, keys that manifest could not find, and keys
+// this machine failed to mirror are checked. A manifest that does not say what it could not find
+// gives no such list, so every key is checked.
+export const keysToCheck = (keys, prevManifest, unmirrored = []) => {
+  if (!prevManifest || !Array.isArray(prevManifest.media) || !Array.isArray(prevManifest.lost)) return new Set(keys);
+  const checked = new Set(prevManifest.media.filter((k) => !prevManifest.lost.includes(k)));
+  return new Set([...keys].filter((k) => !checked.has(k) || unmirrored.includes(k)));
+};
+
 export default async function cloudHandler(req, res) {
   const cfg = getServerTosConfig();
   if (!hasServerTosConfig(cfg)) return res.status(500).json({ error: 'TOS is not configured (MODELARK_ASSET_* / MODELARK_TOS_BUCKET in .env.local)' });
@@ -179,8 +189,8 @@ export default async function cloudHandler(req, res) {
       // An EMPTY canvas must never clobber a real save: a desynced client (the exact
       // failure that produced an empty "Glass Horizon" manifest over a full board) or
       // a fresh scratch saving by accident keeps the existing manifest intact.
-      // Studio work and film-tools results count as work too — a project can live there alone.
-      const incomingWork = (project?.canvas?.nodes || []).length || hasStudioWork(project?.studio) || (project?.film?.results || []).length;
+      // Studio work, film-tools results and the FilmAgent talk count as work too — a project can live there alone.
+      const incomingWork = (project?.canvas?.nodes || []).length || hasStudioWork(project?.studio) || (project?.film?.results || []).length || (project?.session || []).length;
       if (!incomingWork) {
         const existing = await headTosObject({ ...cfg, objectKey: manifestKey(sanitizeId(project?.id)) }).catch(() => ({ exists: false }));
         if (existing.exists) return res.status(409).json({ error: 'Refusing to overwrite a cloud save with an EMPTY board — open the cloud copy instead, or use a new project id.' });
@@ -199,7 +209,7 @@ export default async function cloudHandler(req, res) {
       const rescuedInline = await rescueDataUrls(copy);
       const missingNodes = await rescueNakedNodes(copy);
       const keys = collectStoreKeys(JSON.stringify(copy));
-      const { uploaded, lost } = await ensureKeysMirrored(keys, cfg);
+      const { uploaded, lost } = await ensureKeysMirrored(keysToCheck(keys, prevManifest, listUnmirrored()), cfg);
 
       // Keep the previous manifest in the project's history before overwriting.
       if (prevBuffer) {
@@ -210,9 +220,10 @@ export default async function cloudHandler(req, res) {
       const manifest = {
         version: MANIFEST_VERSION,
         projectId: id,
-        name: project.name || project.title || 'Untitled film',
+        name: project.name || project.title || '',
         savedAt: new Date().toISOString(),
         media: [...keys],
+        lost,
         project: copy,
       };
       manifest.tabSavedAt = writer === 'tab' ? manifest.savedAt : prevTabBase;

@@ -4,6 +4,7 @@ import { IconApps, IconArchive, IconAttachment, IconCheck, IconClose, IconDelete
 import { C, MONO } from '../studio/ui';
 import RefDrawer from './canvas/RefDrawer';
 import { DRAWER_TABS, RefList, drawerItemsOf, matchMentions, wordOf } from './RefPicker';
+import { isPdf, pdfToPages } from '../../utils/film/pdfPages';
 
 export { matchMentions };
 
@@ -272,6 +273,16 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
     if (e.key === 'Escape') { e.preventDefault(); setClosed(true); }
   };
   const addFiles = (list) => setFiles((f) => [...f, ...Array.from(list || [])]);
+  // A PDF goes up as its pages, one picture each; any other file as it is.
+  const readFiles = async (list) => {
+    const out = [];
+    for (const f of list) {
+      if (isPdf(f)) out.push(...await pdfToPages(f, { onPage: (done, total) => setPending((p) => (p ? { ...p, reading: `Reading ${f.name}: page ${done} of ${total}` } : p)) }));
+      else out.push(await readFile(f));
+    }
+    setPending((p) => (p ? { ...p, reading: '' } : p));
+    return out;
+  };
   // Your words show the moment you send them; what the server still has to do happens behind them.
   const send = async () => {
     if (!text.trim() && !files.length) return;
@@ -284,7 +295,7 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
     setFiles([]);
     setProblem('');
     try {
-      await say(was.text.trim(), await Promise.all(was.files.map(readFile)));
+      await say(was.text.trim(), await readFiles(was.files));
     } catch (e) {
       setPending(null);
       setText(was.text);
@@ -306,7 +317,7 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
         {pending && (
           <div style={{ justifySelf: 'end', maxWidth: '90%', background: C.accentSoft, border: '1px solid rgba(255,150,38,0.22)', borderRadius: '12px 12px 4px 12px', padding: '9px 12px', fontSize: 14.5, color: C.ink, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
             {pending.text}
-            {pending.files.length > 0 && <div className="st-pulse" style={{ marginTop: pending.text ? 6 : 0, fontSize: 12.5, color: C.text }}>Uploading {pending.files.join(', ')}</div>}
+            {pending.files.length > 0 && <div className="st-pulse" style={{ marginTop: pending.text ? 6 : 0, fontSize: 12.5, color: C.text }}>{pending.reading || `Uploading ${pending.files.join(', ')}`}</div>}
           </div>
         )}
         {working && <div className="st-pulse" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, color: C.text }}><IconLoading style={{ color: C.work }} />Thinking</div>}
@@ -336,7 +347,7 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
               <RefList tone="dark" options={options} active={active} onActive={setActive} onChoose={choose} onBrowse={openDrawer} empty={results.length ? 'Nothing matches.' : 'Nothing in this film yet. Attach something or ask for it.'} />
             </div>
           )}
-          <input ref={picker} type="file" multiple accept="image/*,video/*" hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
+          <input ref={picker} type="file" multiple accept="image/*,video/*,application/pdf,.pdf" hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
           <Button type="text" shape="circle" icon={<IconAttachment />} aria-label="Attach" onClick={() => picker.current?.click()} style={{ flex: '0 0 auto', color: C.text }} />
           <Button type="text" shape="circle" icon={<IconApps />} aria-label="Browse" title="Browse everything in the film" onClick={openDrawer} style={{ flex: '0 0 auto', color: C.text }} />
           <Input.TextArea className="st-bare" aria-label="Say what you want" value={text} onChange={(v, e) => { setText(v); setCaret(e?.target?.selectionStart ?? v.length); setClosed(false); setActive(0); }} onKeyDown={onKeys} onKeyUp={readCaret} onClick={readCaret} autoSize={{ minRows: 1, maxRows: 8 }} onPressEnter={(e) => { if (e.shiftKey) return; e.preventDefault(); if (commands.length) useCommand(commands[0]); else if (options.length) choose(options[Math.min(active, options.length - 1)]); else send(); }} placeholder={busy ? 'Add something while it works' : 'Say what you want, @ for anything'} style={{ fontSize: 15, lineHeight: 1.5 }} />

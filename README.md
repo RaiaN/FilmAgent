@@ -68,14 +68,3 @@ NODE_USE_SYSTEM_CA=1 npm run dev
 Fill in `.env.local` before starting: the ModelArk API key and base URL, the model slots, and the TOS keys, bucket and region. [`.env.example`](.env.example) explains each one.
 
 Open http://localhost:3000. Deploying for a team: [DEPLOYMENT.md](DEPLOYMENT.md).
-
-## Canvas agents
-
-<img src="docs/media/cast-world.png" alt="Cast & World: identity plates for every character, place and prop">
-<img src="docs/media/character-variations.png" alt="Character Variations: new looks, same face">
-<img src="docs/media/storyboard.png" alt="Storyboard: one row per shot, with its opening frame">
-<img src="docs/media/shot.png" alt="Shot: prompt and references in, takes out">
-<img src="docs/media/video-edit.png" alt="Video Edit: keep the shot, change what you name">
-<img src="docs/media/final-cut.png" alt="Final Cut: pick takes, render the film">
-
-<sub>README diagrams are drawn in code: sources in <code>docs/art/readme</code>, Canvas illustrations from <code>npx electron docs/art/render.js</code>.</sub>

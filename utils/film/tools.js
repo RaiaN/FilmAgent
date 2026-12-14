@@ -126,7 +126,7 @@ export const FILM_TOOLS = [
   tool('edit_video', 'Start an edit of a video: only what the prompt names changes. It must read as an instruction and cite the source by its name, e.g. @T3; cite pictures by name too, each in refs. Length and shape follow the source. Always 1080p MOV: there is no draft edit. Returns at once; use wait.', { ...PROJECT, source: str('The video to edit, e.g. T3.'), prompt: str('The instruction.'), refs: names('Pictures the edit uses, in citation order.'), model: EDIT_MODEL, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'source', 'prompt']),
   tool('finish', 'Start the full-resolution final of a draft: the same picture, MOV. Returns at once; use wait.', { ...PROJECT, name: str('The draft.'), resolution: str('1080p or 4K.') }, ['project', 'name']),
   tool('wait', `Wait for renders to end, up to ${WAIT_LIMIT_S} seconds at a time. Name only renders a tool has returned. Call again for what is still running.`, { ...PROJECT, names: names('The renders.') }, ['project', 'names']),
-  tool('look', 'See a finished result. A video comes back with its frames, its technical facts, its volume and its own URL.', { ...PROJECT, name: str('Its name.'), at: { type: 'array', items: { type: 'number' }, description: 'Seconds to see frames at, instead of across its length.' } }, ['project', 'name']),
+  tool('look', "Check a finished result: one call sees it (a video as frames across its length) with the reference pictures it was made from and its prompt, and answers in words: what it shows, whether each reference holds, what the prompt asked that it lacks, and plain faults. It sees no motion and hears no sound. A video also comes back with its technical facts, its volume and its own URL. There is no need to look at references before a render: write_prompt sees them.", { ...PROJECT, name: str('Its name.'), at: { type: 'array', items: { type: 'number' }, description: 'Seconds to see frames at, instead of across its length.' }, question: str('What to check in particular, if anything.') }, ['project', 'name']),
   tool('label', 'Organise results: set a label, add or remove tags, or move them to a shot. Renders nothing.', { ...PROJECT, names: names('The results.'), label: str('Its label.'), shot: str('The shot they are for, e.g. "020". Empty takes them out of their shot.'), add_tags: names('Tags to add.'), remove_tags: names('Tags to remove.') }, ['project', 'names']),
   tool('cancel', 'Stop renders still running: those this server makes stop now; a video Ark has not begun stops at Ark, one it has begun finishes there and is not recorded. Only when the director asked.', { ...PROJECT, names: names('The running results, e.g. T4.') }, ['project', 'names']),
   tool('set_shot_text', "Set a shot's text in the director's words: what the layout passes read. The script stays as it is, and breaking it down again keeps these words. Renders nothing.", { ...PROJECT, shot: str('The shot, e.g. "020".'), text: str('Its text.') }, ['project', 'shot', 'text']),
@@ -1361,7 +1361,9 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       }
     },
 
-    look: async ({ project, name, at }) => {
+    // One planner call sees the render with the references it was made from and its prompt; the
+    // agent gets words back, so no picture rides in its context.
+    look: async ({ project, name, at, question }) => {
       const { studio: s } = await load(project);
       const x = find(s, name);
       const { v } = x;
@@ -1369,14 +1371,37 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       if (v.status === 'failed') return brief(s, x);
       const url = mediaOf(v);
       const facts = await probe(url);
-      if (typeOf(v) === 'image') return { ...brief(s, x), facts, image_url: url };
-      const seconds = facts.seconds || v.seconds || 0;
-      const timestamps = (at?.length ? at : LOOK_POINTS.map((f) => f * seconds)).map((t) => Math.max(0, Math.min(seconds, Number(t))).toFixed(2));
-      const { frames } = await api.post('/api/film/frames', { url, timestamps: timestamps.map(Number), maxWidth: 1280 });
+      const refs = (v.refs || []).map((n) => media(s).find((y) => y.v.name === n)).filter((y) => y && typeOf(y.v) === 'image' && mediaOf(y.v));
+      let shown = [url];
+      let frameTimes = null;
+      if (typeOf(v) !== 'image') {
+        const seconds = facts.seconds || v.seconds || 0;
+        const timestamps = (at?.length ? at : LOOK_POINTS.map((f) => f * seconds)).map((t) => Math.max(0, Math.min(seconds, Number(t))).toFixed(2));
+        const { frames } = await api.post('/api/film/frames', { url, timestamps: timestamps.map(Number), maxWidth: 1280 });
+        shown = frames.map((f) => f.url);
+        frameTimes = frames.map((f) => f.t);
+      }
+      const roster = [
+        ...(frameTimes ? frameTimes.map((t, i) => `image ${i + 1}: ${v.name} at ${t} s`) : [`image 1: ${v.name}`]),
+        ...refs.map((y, i) => `image ${shown.length + i + 1}: ${y.v.name}, ${describeAsset(s, y).title}`),
+      ];
+      const { content } = await ctx.client.reason({
+        systemPrompt: await promptStep('look', 'check'),
+        prompt: await promptStep('look', 'check-user', {
+          result: v.name,
+          roster: roster.join('\n'),
+          prompt: namedPrompt(s, v) || await promptStep('look', 'no-prompt'),
+          question: String(question || '').trim() ? await promptStep('look', 'question', { question }) : await promptStep('look', 'no-question'),
+        }),
+        images: [...shown, ...refs.map((y) => mediaOf(y.v))],
+        modelId: getModel('reasoner'),
+        reasoningEffort: getRuntime().reasoningEffort,
+      });
+      const seen = String(content || '').trim() || fail(`The check of ${v.name} came back empty.`);
       // An edit follows its source: a length that moved is a fact the model should not have to notice.
       const source = v.parent ? media(s).find((y) => y.v.id === v.parent)?.v : null;
       const moved = v.edit && source?.seconds && Math.abs(source.seconds - facts.seconds) >= 0.1;
-      return { ...brief(s, x), facts, video_url: url, frames, ...(moved ? { length_differs_from_source: `${v.name} is ${facts.seconds} s, ${source.name} is ${source.seconds} s.` } : {}) };
+      return { ...brief(s, x), facts, ...(typeOf(v) === 'image' ? {} : { video_url: url, frames_at: frameTimes }), checked_with: refs.map((y) => y.v.name), seen, ...(moved ? { length_differs_from_source: `${v.name} is ${facts.seconds} s, ${source.name} is ${source.seconds} s.` } : {}) };
     },
 
     label: ({ project, names: list = [], label, shot, add_tags = [], remove_tags = [] }) => {

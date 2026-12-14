@@ -92,11 +92,6 @@ const filmState = async () => {
 // A command is about the session, so it goes as typed. Everything else is the director's words,
 // then what came attached, then the film's state.
 const toldWith = async (text, list) => [text, list?.length ? say('attached', { list: list.join(', ') }) : '', String(text).startsWith('/') ? '' : await filmState()].filter(Boolean).join('\n\n');
-const pictureOf = async (url) => {
-  const res = await fetch(url.startsWith('/') ? BASE + url : url);
-  if (!res.ok) throw new Error(`Could not fetch a picture (HTTP ${res.status}).`);
-  return { type: 'image', data: Buffer.from(await res.arrayBuffer()).toString('base64'), mimeType: res.headers.get('content-type') || 'image/jpeg' };
-};
 
 // What the director attached comes in before the agent starts, under its short name.
 const started = Date.now();
@@ -114,13 +109,8 @@ for (const file of attachments) {
 
 let rules = createRunRules(say);
 const trace = [];
-const toToolResult = async (name, out) => {
-  if (name !== 'look' || (!out.frames && !out.image_url)) return [{ type: 'text', text: JSON.stringify(out) }];
-  const { frames, image_url: image, video_url: video, ...rest } = out;
-  const pictures = await Promise.all((frames ? frames.map((f) => f.url) : [image]).map(pictureOf));
-  const seen = frames ? { seen_as: `${frames.length} frames across its length, at ${frames.map((f) => f.t).join(', ')} s` } : {};
-  return [{ type: 'text', text: JSON.stringify({ ...rest, ...seen }) }, ...pictures];
-};
+// Every tool answers in words; a picture is seen by the tool that needs it (write_prompt, look).
+const toToolResult = (out) => [{ type: 'text', text: JSON.stringify(out) }];
 
 const { tools } = await (await fetch(`${BASE}/api/film/tools`)).json();
 const agentTools = tools.filter((t) => !HARNESS_ONLY.includes(t.name)).map((t) => {
@@ -139,7 +129,7 @@ const runTool = async (t, params) => {
     rules.after(t.name, out);
     if (t.name === 'write_prompt') written.add(String(out.prompt || '').trim());
     trace.push({ tool: t.name, params, out });
-    return await toToolResult(t.name, out);
+    return toToolResult(out);
   } catch (e) {
     rules.error(t.name, e.message, params);
     trace.push({ tool: t.name, params, error: e.message });

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { getServerTosConfig, hasServerTosConfig, putTosObject, downloadTosObject, headTosObject } from './tosUpload';
+import { getServerTosConfig, hasServerTosConfig, putTosObject, downloadTosObject, listTosObjects } from './tosUpload';
 import { STORE_DIR } from './assetGroup';
 
 // CLOUD-FIRST content-addressed MEDIA STORE. Two tiers, one identity:
@@ -40,8 +40,8 @@ const WORKING_BYTES = 2 * 1024 ** 3;
 const IN_USE_MS = 10 * 60 * 1000;
 const inCloud = globalThis.modelarkInCloud || (globalThis.modelarkInCloud = new Set());
 const trimming = globalThis.modelarkTrim || (globalThis.modelarkTrim = { running: null, last: 0 });
-// Oldest-used first, down to 80% of the cap: a file goes only when TOS answers that it holds it,
-// never while it is waiting to go up or was used in the last ten minutes.
+// Oldest-used first, down to 80% of the cap: a file goes only when TOS lists it, never while it is
+// waiting to go up or was used in the last ten minutes. One listing of the bucket answers for all.
 export const trimWorkingArea = async () => {
   const cfg = getServerTosConfig();
   if (!hasServerTosConfig(cfg) || !fs.existsSync(MEDIA_DIR)) return { removed: 0, kept: 0 };
@@ -50,20 +50,16 @@ export const trimWorkingArea = async () => {
     try { const st = fs.statSync(path.join(MEDIA_DIR, k)); return { k, size: st.size, used: Math.max(st.atimeMs, st.mtimeMs) }; } catch { return null; }
   }).filter(Boolean).sort((a, b) => a.used - b.used);
   let total = files.reduce((n, f) => n + f.size, 0);
+  if (total <= WORKING_BYTES) return { removed: 0, kept: 0 };
+  (await listTosObjects({ ...cfg, prefix: `${CLOUD_MEDIA_PREFIX}/`, maxKeys: Infinity })).forEach((o) => inCloud.add(o.key.split('/').pop()));
   let removed = 0;
   let kept = 0;
   for (const f of files) {
     if (total <= WORKING_BYTES * 0.8) break;
-    if (waiting.has(f.k) || Date.now() - f.used < IN_USE_MS) { kept += 1; continue; } // eslint-disable-line no-continue
-    if (!inCloud.has(f.k)) {
-      // eslint-disable-next-line no-await-in-loop
-      const head = await headTosObject({ ...cfg, objectKey: `${CLOUD_MEDIA_PREFIX}/${f.k}` }).catch(() => ({ exists: false }));
-      if (!head.exists) { kept += 1; continue; } // eslint-disable-line no-continue
-      inCloud.add(f.k);
-    }
+    if (waiting.has(f.k) || !inCloud.has(f.k) || Date.now() - f.used < IN_USE_MS) { kept += 1; continue; } // eslint-disable-line no-continue
     try { fs.unlinkSync(path.join(MEDIA_DIR, f.k)); total -= f.size; removed += 1; } catch { kept += 1; }
   }
-  if (removed || kept) console.info(`[media] working area: ${removed} file(s) removed, ${kept} kept, ${(total / 1024 ** 3).toFixed(1)} GB left`);
+  console.info(`[media] working area: ${removed} file(s) removed, ${kept} kept, ${(total / 1024 ** 3).toFixed(1)} GB left`);
   return { removed, kept };
 };
 // At most one trim at a time, and not more than once a minute.

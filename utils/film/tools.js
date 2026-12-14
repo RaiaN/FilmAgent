@@ -1177,6 +1177,11 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const { studio: s } = await load(project);
       const list = pictures(s, refs);
       const roster = list.map((v, i) => `image ${i + 1}: ${describeAsset(s, find(s, v.name)).title}`);
+      // A video a brief cites is either the one an edit changes or a reference of a new video, and each has
+      // its own field. A brief that cites one outside those fields is told both ways to say which.
+      const givenVideos = new Set(videos(s, kind === 'video_edit' ? [source].filter(Boolean) : kind === 'video' ? video_refs : []).map((v) => v.id));
+      const stray = [...plainDashes(brief).matchAll(CITATION)].map(([, word]) => { try { return find(s, word).v; } catch { return null; } }).find((v) => v && typeOf(v) === 'video' && !givenVideos.has(v.id));
+      if (stray && kind !== 'video_edit') fail(`The brief cites @${stray.name}, a video. To change ${stray.name}, write the prompt with for: video_edit and source: ${stray.name}. To use it as a reference of a new video, write it with for: video and ${stray.name} in video_refs.`);
       if (kind === 'image') {
         const key = imageModelFor(model);
         const numbered = citeNumbers(brief, resolver(s), { images: list });

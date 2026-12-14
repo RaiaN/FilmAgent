@@ -19,7 +19,7 @@ const VID = { type: 'video', width: 1920, height: 1080, seconds: 8, has_audio: t
 const SPEC = 'the whole spec\n'.repeat(20000);
 
 // The cloud store, the Library and the routes, in memory.
-const studio = ({ startVideo, generateImage, status, conflicts = 0, library = [] } = {}) => {
+const studio = ({ startVideo, generateImage, status, reason, conflicts = 0, library = [] } = {}) => {
   const failing = { saves: 0, refused: '' };
   const cloud = new Map();
   let clash = conflicts;
@@ -59,7 +59,7 @@ const studio = ({ startVideo, generateImage, status, conflicts = 0, library = []
   const tools = createFilmTools({
     withFilm: (picks, fn) => filmPicks.run(picks, fn),
     api,
-    client: { startVideo: startVideo || (async () => ({ taskId: 'task-1' })), generateImage: generateImage || (async () => ({ url: 'x', cacheUrl: 'edited.png' })) },
+    client: { startVideo: startVideo || (async () => ({ taskId: 'task-1' })), generateImage: generateImage || (async () => ({ url: 'x', cacheUrl: 'edited.png' })), reason: reason || (async () => ({ content: 'A woman at a door.' })) },
     probe: async (url) => (/\.mp4|\.mov|video/.test(url) ? VID : IMG),
     skills: async () => [{ id: 'sd25-pe', description: 'spec', text: SPEC }],
     sleep: async () => {},
@@ -570,20 +570,36 @@ describe('a frame of a take', () => {
 });
 
 describe('look and label', () => {
-  test('a video comes back with frames across its length and its facts', async () => {
-    const s = studio({ status: () => ({ status: 'succeeded', video_url: 'https://x/video.mp4' }) });
+  test('a video is checked in one call with its frames, its references and its prompt, and answers in words', async () => {
+    const reason = jest.fn(async () => ({ content: 'She matches R1. The door is missing.' }));
+    const s = studio({ reason, status: () => ({ status: 'succeeded', video_url: 'https://x/video.mp4' }) });
     const project = await withPicture(s);
-    await s.tools.call('generate_video', { project, prompt: 'A', seconds: 8, quality: 'final' });
+    await s.tools.call('generate_video', { project, prompt: 'She opens the door @R1', refs: ['R1'], seconds: 8, quality: 'final' });
     await s.tools.call('wait', { project, names: ['T1'] });
-    const seen = await s.tools.call('look', { project, name: 'T1' });
-    expect(seen.frames).toHaveLength(6);
-    const times = seen.frames.map((f) => f.t);
+    const seen = await s.tools.call('look', { project, name: 'T1', question: 'the door' });
+    expect(reason).toHaveBeenCalledTimes(1);
+    const asked = reason.mock.calls[0][0];
+    expect(asked.images).toHaveLength(7);
+    expect(asked.images.slice(0, 6)).toEqual(seen.frames_at.map((t) => `f${t}`));
+    expect(asked.prompt).toContain('She opens the door');
+    expect(asked.prompt).toContain('the door');
+    expect(asked.prompt).toMatch(/image 7: R1/);
+    expect(seen.seen).toBe('She matches R1. The door is missing.');
+    expect(seen.checked_with).toEqual(['R1']);
+    expect(seen).not.toHaveProperty('frames');
+    expect(seen).not.toHaveProperty('image_url');
+    const times = seen.frames_at;
     expect(times).toEqual([...new Set(times)].sort((a, b) => a - b));
     expect(times[0]).toBeLessThan(1);
     expect(times[5]).toBeGreaterThan(7);
     expect(times[5]).toBeLessThanOrEqual(8);
     expect(seen.facts.has_audio).toBe(true);
-    expect((await s.tools.call('look', { project, name: 'T1', at: [4] })).frames).toEqual([{ t: 4, url: 'f4' }]);
+    expect((await s.tools.call('look', { project, name: 'T1', at: [4] })).frames_at).toEqual([4]);
+  });
+  test('a check that comes back empty fails', async () => {
+    const s = studio({ reason: async () => ({ content: ' ' }) });
+    const project = await withPicture(s);
+    await expect(s.tools.call('look', { project, name: 'R1' })).rejects.toThrow('came back empty');
   });
   test('labels and tags organise and render nothing', async () => {
     const startVideo = jest.fn();

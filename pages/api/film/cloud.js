@@ -122,23 +122,25 @@ const rescueNakedNodes = async (project) => {
   return missing;
 };
 
-// Make sure every referenced key is actually IN TOS (the mirror normally did this at
-// generation; this is the reconciler that ensures completeness before the manifest
-// claims it). Local-only keys upload now; keys with no bytes anywhere are reported.
+// A save does not wait for media bytes. A key this machine holds goes to TOS behind the save
+// (one upload per key; it stays on the unmirrored ledger until it lands, and the next save
+// starts it again if it failed). A key with no local file is looked up in TOS, and reported
+// as lost when it is in neither place.
 const ensureKeysMirrored = async (keys, cfg) => {
   const uploaded = [];
   const lost = [];
   const list = [...keys];
+  const away = list.filter((key) => !mediaFileExists(key));
+  list.filter((key) => mediaFileExists(key)).forEach((key) => {
+    uploaded.push(key);
+    mirrorKeyToTos(key).then((m) => { if (m.mirrored) clearUnmirrored(key); }).catch((e) => console.warn(`[film/cloud] ${key} is not in the cloud yet: ${e.message}`));
+  });
   const CONC = 6;
-  for (let i = 0; i < list.length; i += CONC) {
+  for (let i = 0; i < away.length; i += CONC) {
     // eslint-disable-next-line no-await-in-loop
-    await Promise.all(list.slice(i, i + CONC).map(async (key) => {
+    await Promise.all(away.slice(i, i + CONC).map(async (key) => {
       const head = await headTosObject({ ...cfg, objectKey: `${CLOUD_MEDIA_PREFIX}/${key}` }).catch(() => ({ exists: false }));
-      if (head.exists) { clearUnmirrored(key); return; }
-      if (!mediaFileExists(key)) { lost.push(key); return; }
-      await mirrorKeyToTos(key, fs.readFileSync(mediaFilePath(key)));
-      clearUnmirrored(key);
-      uploaded.push(key);
+      if (head.exists) clearUnmirrored(key); else lost.push(key);
     }));
   }
   return { uploaded, lost };

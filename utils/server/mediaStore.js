@@ -12,8 +12,9 @@ import { STORE_DIR } from './assetGroup';
 // Server code imports THESE functions (check-in at generation, direct reads for
 // inlining/ffmpeg — never an HTTP hop to ourselves). The browser's window into the
 // same store is the thin HTTP shell at /api/film/media (GET streams, POST checks in).
-// The TOS mirror is best-effort at check-in: a cloud hiccup never blocks — the key
-// lands in .unmirrored.json and the cloud-save reconciler tops it up.
+// Check-in answers once the bytes are on disk: the TOS copy is made behind it, and the
+// key stays in .unmirrored.json until that copy lands. Whoever needs the cloud copy
+// (a presign, a cloud save) calls mirrorKeyToTos itself and waits for it there.
 
 const MEDIA_DIR = path.join(STORE_DIR, 'media');
 const UNMIRRORED_FILE = path.join(MEDIA_DIR, '.unmirrored.json');
@@ -35,17 +36,24 @@ export const markUnmirrored = (key) => writeUnmirrored([...readUnmirrored(), key
 export const clearUnmirrored = (key) => writeUnmirrored(readUnmirrored().filter((k) => k !== key));
 export const listUnmirrored = () => readUnmirrored();
 
-// Mirror one store file to TOS (content-addressed key; no-op when already up).
-export const mirrorKeyToTos = async (key, buf) => {
-  const cfg = getServerTosConfig();
-  if (!hasServerTosConfig(cfg)) return { mirrored: false, reason: 'TOS not configured' };
-  const bytes = buf || fs.readFileSync(path.join(MEDIA_DIR, key));
-  const ext = key.split('.').pop().toLowerCase();
-  await putTosObject({ ...cfg, objectKey: `${CLOUD_MEDIA_PREFIX}/${key}`, buffer: bytes, contentType: TYPE_BY_EXT[ext] || 'application/octet-stream' });
-  return { mirrored: true };
+// Mirror one store file to TOS (content-addressed key; no-op when already up). One upload
+// per key at a time: a second caller waits on the one already going.
+const mirroring = globalThis.modelarkMirroring || (globalThis.modelarkMirroring = new Map());
+export const mirrorKeyToTos = (key, buf) => {
+  if (mirroring.has(key)) return mirroring.get(key);
+  const run = (async () => {
+    const cfg = getServerTosConfig();
+    if (!hasServerTosConfig(cfg)) return { mirrored: false, reason: 'TOS not configured' };
+    const bytes = buf || fs.readFileSync(path.join(MEDIA_DIR, key));
+    const ext = key.split('.').pop().toLowerCase();
+    await putTosObject({ ...cfg, objectKey: `${CLOUD_MEDIA_PREFIX}/${key}`, buffer: bytes, contentType: TYPE_BY_EXT[ext] || 'application/octet-stream' });
+    return { mirrored: true };
+  })().finally(() => mirroring.delete(key));
+  mirroring.set(key, run);
+  return run;
 };
 
-// Check BYTES into the two-tier store (local file + TOS mirror) → the stable store url.
+// Check BYTES into the store → the stable store url. The bytes are on disk when this answers.
 export const checkInBytes = async (buf, contentType = '') => {
   const ctype = String(contentType || '').split(';')[0].trim().toLowerCase();
   const ext = EXT_BY_TYPE[ctype] || 'bin';
@@ -54,8 +62,8 @@ export const checkInBytes = async (buf, contentType = '') => {
   fs.mkdirSync(MEDIA_DIR, { recursive: true });
   const file = path.join(MEDIA_DIR, key);
   if (!fs.existsSync(file)) fs.writeFileSync(file, buf);
-  try { const m = await mirrorKeyToTos(key, buf); if (m.mirrored) clearUnmirrored(key); else markUnmirrored(key); }
-  catch { markUnmirrored(key); }
+  markUnmirrored(key);
+  mirrorKeyToTos(key, buf).then((m) => { if (m.mirrored) clearUnmirrored(key); }).catch((e) => console.warn(`[media] ${key} is not in the cloud yet: ${e.message}`));
   return { key, url: `/api/film/media?key=${encodeURIComponent(key)}` };
 };
 

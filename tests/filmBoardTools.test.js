@@ -168,18 +168,18 @@ describe('enhance', () => {
     expect(out.prompt).toBe('Rewritten: @R1 walks at dusk');
     expect(s.client.startVideo).not.toHaveBeenCalled();
   });
-  test('a rewrite that drops a citation gets one more ask, then the prompt stays', async () => {
+  test('a rewrite that drops a citation gets one fix, then nothing is written', async () => {
     const s = setup();
     await withPicture(s);
     s.client.reason.mockImplementation(async () => ({ content: JSON.stringify({ action: 'Someone walks', audio: '' }) }));
-    await expect(s.tools.call('enhance_prompt', { project: 'film', prompt: '@R1 walks', refs: ['R1'] })).rejects.toThrow(/dropped @R1/);
+    await expect(s.tools.call('enhance_prompt', { project: 'film', prompt: '@R1 walks', refs: ['R1'] })).rejects.toThrow(/still fails after one fix.*@R1/);
     expect(s.client.reason).toHaveBeenCalledTimes(2);
   });
   test('a written prompt keeps the words the brief quotes', async () => {
     const s = setup();
     await withPicture(s);
     s.client.reason.mockImplementation(async () => ({ content: JSON.stringify({ action: '[Image 1] says hello', audio: '' }) }));
-    await expect(s.tools.call('write_prompt', { project: 'film', for: 'video', brief: '@R1 says "the sea is gone"', refs: ['R1'] })).rejects.toThrow(/dropped "the sea is gone"/);
+    await expect(s.tools.call('write_prompt', { project: 'film', for: 'video', brief: '@R1 says "the sea is gone"', refs: ['R1'] })).rejects.toThrow(/still fails after one fix.*"the sea is gone"/);
     s.client.reason.mockImplementation(async () => ({ content: JSON.stringify({ action: '[Image 1] says {The sea is gone.}', audio: '' }) }));
     expect((await s.tools.call('write_prompt', { project: 'film', for: 'video', brief: '@R1 says "the sea is gone"', refs: ['R1'] })).prompt).toBe('@R1 says {The sea is gone.}');
   });

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Input, Select } from '@arco-design/web-react';
 import { IconClose, IconLoading, IconExclamationCircle, IconPlus } from '@arco-design/web-react/icon';
-import { C, MONO } from '../studio/ui';
+import { C, MONO, thumbOf } from '../studio/ui';
 import { usePlayable } from './usePlayable';
 
 // GENERATIONS, the tab: shows what the project holds. It can play, compare, sort, filter, tag and label;
@@ -43,7 +43,7 @@ const useTicking = (on) => {
 // The player holds something to watch; a tall empty frame would only push the results out of sight.
 const Screen = ({ r, big }) => {
   // a layout from FilmJam has its plan picture; a plan from words is text
-  if (r?.type === 'plan' && r.url) return <img src={r.url} alt={r.text || r.name} style={{ width: '100%', borderRadius: 12, display: 'block' }} />;
+  if (r?.type === 'plan' && r.url) return <img src={thumbOf(r.url, 1600)} alt={r.text || r.name} decoding="async" style={{ width: '100%', borderRadius: 12, display: 'block' }} />;
   if (r?.type === 'plan') return <div style={{ width: '100%', borderRadius: 12, background: '#08090b', padding: '18px 20px', boxSizing: 'border-box', whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.6, color: C.text, fontFamily: MONO }}>{r.text || (r.status === 'running' ? 'Planning…' : r.error || 'No plan.')}</div>;
   return <PictureScreen r={r} big={big} />;
 };
@@ -54,7 +54,7 @@ const PictureScreen = ({ r, big }) => {
   if (problem) return <div style={{ ...box, height: 'auto', minHeight: 120, color: C.bad, padding: 24, textAlign: 'center' }}>{problem}</div>;
   if (!url) return <div style={{ ...box, height: 'auto', minHeight: 120 }}><span className="st-pulse">Preparing the preview</span></div>;
   if (r.type === 'video') return <div style={box}><video key={url} src={url} controls playsInline style={fill} preload={big ? 'auto' : 'metadata'} /></div>;
-  return <div style={box}><img src={url} alt={r.name} style={fill} /></div>;
+  return <div style={box}><img src={thumbOf(url, 1600)} alt={r.name} decoding="async" style={fill} /></div>;
 };
 
 // What a result looks like at a glance: its picture; while it renders, what it comes from, under a timer.
@@ -66,13 +66,13 @@ const Thumb = ({ r, on, select, parent }) => {
       <div style={{ aspectRatio: '16 / 9', background: '#08090b', position: 'relative', display: 'grid', placeItems: 'center' }}>
         {r.status === 'running' && (
           <>
-            {was && <img src={was} alt="" style={{ ...THUMB_FILL, opacity: 0.3 }} />}
+            {was && <img src={thumbOf(was, 320)} alt="" loading="lazy" decoding="async" style={{ ...THUMB_FILL, opacity: 0.3 }} />}
             <span className="st-pulse" style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: C.work, fontFamily: MONO }}><IconLoading />{clock(Date.now() - (r.at || Date.now()))}</span>
           </>
         )}
         {r.status === 'failed' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: C.bad }}><IconExclamationCircle />Failed</span>}
         {r.status !== 'running' && r.status !== 'failed' && r.type === 'plan' && !r.url && <span style={{ position: 'absolute', inset: '30px 10px 8px', fontSize: 10.5, lineHeight: 1.45, color: C.text, fontFamily: MONO, overflow: 'hidden', whiteSpace: 'pre-wrap' }}>{r.text}</span>}
-        {r.status !== 'running' && r.status !== 'failed' && (r.type !== 'plan' || r.url) && (under ? <img src={under} alt="" style={{ ...THUMB_FILL, opacity: r.status === 'rejected' ? 0.45 : 1 }} /> : <ThumbVideo r={r} />)}
+        {r.status !== 'running' && r.status !== 'failed' && (r.type !== 'plan' || r.url) && (under ? <img src={thumbOf(under, 320)} alt="" loading="lazy" decoding="async" style={{ ...THUMB_FILL, opacity: r.status === 'rejected' ? 0.45 : 1 }} /> : <ThumbVideo r={r} />)}
         {DECIDED[r.status] && <span style={{ position: 'absolute', right: 6, top: 6, fontSize: 11, fontWeight: 700, color: DECIDED[r.status][1], background: 'rgba(0,0,0,0.65)', borderRadius: 5, padding: '1px 6px' }}>{DECIDED[r.status][0]}</span>}
         <span style={{ position: 'absolute', left: 6, top: 6, fontFamily: MONO, fontSize: 13, fontWeight: 700, color: '#fff', background: 'rgba(0,0,0,0.65)', borderRadius: 5, padding: '1px 6px' }}>{r.name}</span>
       </div>

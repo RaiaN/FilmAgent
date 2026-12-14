@@ -2,8 +2,8 @@ import { CONFIG, getEndpointUrl, ARK_KEY_MISSING } from '../../utils/config';
 import { arkKey, assertArkKeyCovers } from '../../utils/server/cloudKeys';
 import { getModel, resolveModelId, REASONER_OPTIONS, REASONING_EFFORTS_ALL, MODEL_ENV_VARS } from '../../utils/film/suiteConfig';
 import { supportsReasoningEffort } from '../../utils/modelCapabilities';
-import { storeKeyFromUrl, readStoreBytes, checkInBytes } from '../../utils/server/mediaStore';
-import { presignStoreKey, presignStoreUrl } from '../../utils/server/presignStore';
+import { storeKeyFromUrl } from '../../utils/server/mediaStore';
+import { pictureLink, presignStoreUrl } from '../../utils/server/presignStore';
 import sharp from 'sharp';
 import '../../utils/server/longCalls';
 
@@ -51,35 +51,19 @@ async function seedHandler(req, res) {
     return res.status(400).json({ error: `"${resolvedModelId}" is not a configured LLM endpoint. Use one of the endpoints set in .env.local (${vars}).` });
   }
 
-  // The reasoner takes a picture of at most 10 MiB and only looks at what it is sent. A picture in
-  // the media store rides as a signed link to its cloud copy, like a video; one bigger than that
-  // rides as its reading copy, a JPEG no wider or taller than 2048 px, made once and kept in the
-  // store. A picture from anywhere else (an expiring link of another service) is downloaded here
-  // and inlined, so the model never fetches it itself.
+  // A picture in the media store rides as a signed link to its cloud copy, like a video: no wider or
+  // taller than 1536 px, which is all the reasoner reads. A picture from anywhere else (an expiring
+  // link of another service) is downloaded here and inlined, so the model never fetches it itself;
+  // the reasoner takes at most 10 MiB, so a bigger one goes as a smaller JPEG.
   const READABLE_BYTES = 9 * 1024 * 1024;
-  const reading = async (buffer) => sharp(buffer).resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
   const inline = async (buffer, contentType) => {
     if (buffer.length <= READABLE_BYTES) return `data:${contentType};base64,${buffer.toString('base64')}`;
-    return `data:image/jpeg;base64,${(await reading(buffer)).toString('base64')}`;
-  };
-  const readingKeys = globalThis.modelarkReadingKeys || (globalThis.modelarkReadingKeys = new Map());
-  const linkOf = async (storeKey) => {
-    let key = readingKeys.get(storeKey);
-    if (!key) {
-      const { buffer } = await readStoreBytes(storeKey);
-      key = buffer.length <= READABLE_BYTES ? storeKey : (await checkInBytes(await reading(buffer), 'image/jpeg')).key;
-      readingKeys.set(storeKey, key);
-    }
-    const url = await presignStoreKey(key, { expires: 3600 });
-    if (!url) throw new Error('A picture could not be presigned for the reasoner — check TOS credentials in .env.local.');
-    return url;
+    const small = await sharp(buffer).resize(2048, 2048, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+    return `data:image/jpeg;base64,${small.toString('base64')}`;
   };
   const inlineImage = async (ref) => {
     if (typeof ref !== 'string') return ref;
-    // A media-STORE url (relative or absolutized) — read the store DIRECTLY in-process
-    // (disk, else the TOS mirror). Never fetch http://<self>: that breaks behind proxies.
-    const storeKey = storeKeyFromUrl(ref);
-    if (storeKey) return linkOf(storeKey);
+    if (storeKeyFromUrl(ref)) return pictureLink(ref, { maxEdge: 1536 });
     if (!/^https?:\/\//i.test(ref)) return ref;
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 30000);

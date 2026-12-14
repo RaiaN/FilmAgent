@@ -136,7 +136,8 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
         if (!res.ok) throw new Error(out.error);
         if (!live) return;
         setBusy(out.busy);
-        setCommands(out.commands || []);
+        // A new list each poll would draw the whole tab again for nothing.
+        setCommands((was) => (JSON.stringify(was) === JSON.stringify(out.commands || []) ? was : out.commands || []));
         if (out.events.length) {
           // The agent opened FilmJam; one asked before this tab caught up stays put.
           const opened = seen.current.after > 0 ? out.events.filter((e) => e.type === 'open_view' && e.view === 'scene') : [];
@@ -150,7 +151,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     // Whoever changed the film, the agent or Studio, shows here.
     const followFilm = async () => {
       try {
-        const moved = await (await fetch(`/api/film/cloud?action=studio&id=${encodeURIComponent(id)}${seen.current.revision ? `&since=${encodeURIComponent(seen.current.revision)}` : ''}`)).json();
+        const moved = await (await fetch(`/api/film/cloud?action=studio&only=revision&id=${encodeURIComponent(id)}${seen.current.revision ? `&since=${encodeURIComponent(seen.current.revision)}` : ''}`)).json();
         if (live && !moved.same && moved.revision) {
           seen.current.revision = moved.revision;
           await refresh();

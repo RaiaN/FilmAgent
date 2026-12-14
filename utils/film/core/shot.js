@@ -7,7 +7,7 @@ import { getModel, getRuntime, defaultVideoModelKey, videoTraits } from '../suit
 import { parseJson } from './director';
 import { fitText } from './limits';
 import { requireSkillLine, promptStep } from '../skills';
-import { withDialogueGate } from './storyboard';
+import { normText, spanDialogueLines, stepWords, withDialogueGate } from './storyboard';
 
 // The card's LOCKED camera preset as a hard contract for the prompt verbs: prose
 // film-grammar alone is weak, so the camera must live IN the action text — staged,
@@ -84,7 +84,7 @@ export const directShotAction = async ({ text = '', note = '', references = [], 
 // to be translated, not carried); it replaces the line that says the text's wording is kept.
 // people: the film's people ({ name, aka }), for telling a character cue in the text.
 // dialogue = false: the text holds no spoken lines (computed facts), so none are looked for.
-export const composeShotAction = async ({ text = '', references = [], roster = [], kfIndices = [], modelKey = defaultVideoModelKey(), job = '', style = '', audio = '', authority = '', derive: deriveEvents = true, people = [], dialogue = true, config } = {}, ctx) => {
+export const composeShotAction = async ({ text = '', references = [], roster = [], kfIndices = [], modelKey = defaultVideoModelKey(), job = '', style = '', audio = '', authority = '', derive: deriveEvents = true, people = [], dialogue = true, keep = () => [], config } = {}, ctx) => {
   const material = String(text || '').trim();
   if (!material && !references.length) throw new Error('Compose needs a prompt, keyframes or references to work from.');
   // ---- STEP 1 · DERIVE (keyframes only — deliberately blind to text and refs, so the
@@ -124,27 +124,45 @@ export const composeShotAction = async ({ text = '', references = [], roster = [
       toCamera: (Array.isArray(raw.toCamera) ? raw.toCamera : []).map((c) => String(c || '').trim()).filter(Boolean),
     };
   };
-  // The director's own text is the dialogue source — keyframes cannot speak, so a line
-  // in the text must survive into the action even when the pictures rule the events.
-  // THE NUMBERING GATE. Nothing renumbers the prompt after this, so a citation outside
-  // 1..refCount would attach the WRONG picture at the wire. Run → check → ONE corrective
-  // re-ask naming the offenders → still wrong is an error. A template that asks is not a guarantee.
+  // THE CHECKS, after one call: an answer with a prompt in it; every spoken line of the text, word for
+  // word; citations only inside 1..refCount (nothing renumbers the prompt after this, so one outside
+  // would attach the wrong picture); nobody sent toward the lens unasked; and what the caller's `keep`
+  // names. What fails goes back in ONE small call that edits that prompt, with the list of problems
+  // and without the spec or the pictures; still failing is an error. A template that asks is not a guarantee.
   const cited = (t) => [...String(t || '').matchAll(/(?:@\s*Image\s*|\[\s*Image\s+)(\d+)/gi)].map((m) => Number(m[1]));
   const strays = (t) => [...new Set(cited(t).filter((n) => n < 1 || n > references.length))];
-  const Q = '@@SENTENCES@@';
-  let out = dialogue ? await withDialogueGate(material, 'action', run, people) : await run('');
-  // THE ANSWER GATE: an answer with no prompt in it → one re-ask → still none is an error that
-  // shows what came back.
+  const wanted = dialogue ? spanDialogueLines(material, people) : [];
+  const problemsOf = async (o) => {
+    const missing = wanted.filter((l) => !normText(o.action).includes(normText(l)));
+    const bad = strays(o.action);
+    const lost = keep(o);
+    return [
+      ...(missing.length ? [await stepWords('shot-prompt', 'fix-dialogue', {}, { lines: missing.map((l) => `"${l}"`).join(' · ') })] : []),
+      ...(bad.length ? [await S('fix-stray', { images: imagesOf(bad), refCount: String(references.length) })] : []),
+      ...(o.toCamera.length ? [await stepWords('shot-prompt', 'fix-to-camera', {}, { sentences: `"${o.toCamera.join('", "')}"` })] : []),
+      ...(lost.length ? [await stepWords('shot-prompt', 'fix-keep', {}, { lost: lost.join(', ') })] : []),
+    ];
+  };
+  let out = await run('');
   if (!out.action) out = await run(`\n${await S('retry-no-answer')}`);
   if (!out.action) throw new Error(`Compose came back empty twice. The planner answered: ${out.reply.slice(0, 600) || '(nothing)'}`);
-  const bad = strays(out.action);
-  if (bad.length) out = { ...out, ...(await run(`\n${await S(bad.length === 1 ? 'retry-stray-one' : 'retry-stray-many', { images: imagesOf(bad), refCount: String(references.length) })}`)) };
-  const strayRefs = strays(out.action);
-  if (strayRefs.length) throw new Error(`Compose cited image ${strayRefs.join(', image ')}, but only ${references.length} ${references.length === 1 ? 'is' : 'are'} attached — nothing was shot. Ask again.`);
-  // THE LENS GATE: the planner reports a sentence that sends someone toward the lens unasked → one
-  // re-ask naming it → still reported is an error.
-  if (out.toCamera.length) out = { ...out, ...(await run(`\n${(await S('retry-to-camera', { sentences: Q })).split(Q).join(`"${out.toCamera.join('", "')}"`)}`)) };
-  if (out.toCamera.length) throw new Error(`Compose kept sending someone toward the camera ("${out.toCamera.join('", "')}") — nothing was shot. If they should face the camera, say so in the shot's text.`);
+  let problems = await problemsOf(out);
+  if (problems.length) {
+    console.info(`[compose] one fix for: ${problems.map((p) => p.split(/[:.]/)[0]).join(' | ')}`);
+    const P = '@@PROMPT@@';
+    const { content } = await ctx.client.reason({
+      prompt: (await S('fix-user', { prompt: P, audio: out.audio || await S('no-audio'), refCount: String(references.length), problems: problems.map((p) => `- ${p}`).join('\n') })).split(P).join(out.action),
+      systemPrompt: await S('fix'),
+      modelId: getModel('reasoner', config),
+      reasoningEffort: getRuntime(config).reasoningEffort,
+    });
+    const raw = parseJson(content) || {};
+    const fixed = String(raw.action || '').trim();
+    if (!fixed) throw new Error(`Fixing the written prompt came back empty. The planner answered: ${String(content || '').slice(0, 600) || '(nothing)'}`);
+    out = { ...out, action: fixed, audio: String(raw.audio ?? out.audio).trim(), toCamera: (Array.isArray(raw.toCamera) ? raw.toCamera : []).map((c) => String(c || '').trim()).filter(Boolean) };
+    problems = await problemsOf(out);
+    if (problems.length) throw new Error(`The written prompt still fails after one fix — nothing was shot: ${problems.join(' ')}`);
+  }
   const { toCamera, ...kept } = out;
   return { ...kept, derived };
 };

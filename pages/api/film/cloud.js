@@ -3,6 +3,7 @@ import { CLOUD_MEDIA_PREFIX, checkInBytes, mediaFilePath, mediaFileExists, mirro
 import fs from 'fs';
 import { hasStudioWork } from '../../../utils/film/studio/model';
 import { mergeStudio, nameVersions } from '../../../utils/film/studio/sync';
+import { forgetManifest, keepManifest, readManifest } from '../../../utils/server/filmManifests';
 
 // CLOUD PROJECT STORE — save/list/load whole film projects against the user's own TOS
 // bucket. The bytes are (normally) ALREADY up: the media route mirrors every check-in
@@ -176,9 +177,9 @@ export default async function cloudHandler(req, res) {
       let prevSavedAt = null;
       let prevManifest = null;
       try {
-        const prev = await downloadTosObject({ ...cfg, objectKey: mKey });
+        const prev = await readManifest(cfg, id);
         prevBuffer = prev.buffer;
-        prevManifest = JSON.parse(prev.buffer.toString('utf8'));
+        prevManifest = prev.manifest;
         prevSavedAt = prevManifest.savedAt || null;
       } catch { /* first save — nothing there */ }
       const prevTabBase = prevManifest ? tabBaseOf(prevManifest) : null;
@@ -213,11 +214,10 @@ export default async function cloudHandler(req, res) {
       const keys = collectStoreKeys(JSON.stringify(copy));
       const { uploaded, lost } = await ensureKeysMirrored(keysToCheck(keys, prevManifest, listUnmirrored()), cfg);
 
-      // Keep the previous manifest in the project's history before overwriting.
-      if (prevBuffer) {
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-        await putTosObject({ ...cfg, objectKey: `${PROJECTS_PREFIX}/${id}/history/project-${stamp}.json`, buffer: prevBuffer, contentType: 'application/json', overwrite: true });
-      }
+      // The previous manifest goes to the project's history, written alongside the new one.
+      const history = prevBuffer
+        ? putTosObject({ ...cfg, objectKey: `${PROJECTS_PREFIX}/${id}/history/project-${new Date().toISOString().replace(/[:.]/g, '-')}.json`, buffer: prevBuffer, contentType: 'application/json', overwrite: true })
+        : null;
 
       const manifest = {
         version: MANIFEST_VERSION,
@@ -230,7 +230,8 @@ export default async function cloudHandler(req, res) {
       };
       manifest.tabSavedAt = writer === 'tab' ? manifest.savedAt : prevTabBase;
       const buf = Buffer.from(JSON.stringify(manifest));
-      await putTosObject({ ...cfg, objectKey: mKey, buffer: buf, contentType: 'application/json', overwrite: true });
+      await Promise.all([putTosObject({ ...cfg, objectKey: mKey, buffer: buf, contentType: 'application/json', overwrite: true }), history]);
+      keepManifest(id, buf);
       revisions.set(id, manifest.savedAt);
 
       return res.status(200).json({
@@ -262,8 +263,7 @@ export default async function cloudHandler(req, res) {
           .filter((id) => id && id !== 'media');
         const items = (await Promise.all(ids.map(async (id) => {
           try {
-            const { buffer } = await downloadTosObject({ ...cfg, objectKey: manifestKey(id) });
-            const j = JSON.parse(buffer.toString('utf8'));
+            const { manifest: j } = await readManifest(cfg, id);
             return { projectId: j.projectId, name: j.name, savedAt: j.savedAt, mediaCount: (j.media || []).length };
           } catch { return null; } // folder without a readable manifest — skip
         }))).filter(Boolean);
@@ -274,10 +274,9 @@ export default async function cloudHandler(req, res) {
       if (action === 'load') {
         const id = sanitizeId(req.query.id);
         if (!id) return res.status(400).json({ error: 'id is required' });
-        const { buffer } = await downloadTosObject({ ...cfg, objectKey: manifestKey(id) }).catch((e) => {
+        const { manifest } = await readManifest(cfg, id).catch((e) => {
           throw Object.assign(new Error(e?.statusCode === 404 ? 'No cloud save found for this project' : `manifest fetch failed: ${e.message}`), { statusCode: e?.statusCode === 404 ? 404 : 502 });
         });
-        const manifest = JSON.parse(buffer.toString('utf8'));
         revisions.set(id, manifest.savedAt);
         return res.status(200).json({ project: manifest.project, media: manifest.media || [], savedAt: tabBaseOf(manifest) ?? manifest.savedAt, revision: manifest.savedAt, name: manifest.name });
       }
@@ -289,9 +288,10 @@ export default async function cloudHandler(req, res) {
         if (!id) return res.status(400).json({ error: 'id is required' });
         if (req.query.since && revisions.get(id) === req.query.since) return res.status(200).json({ same: true, revision: req.query.since });
         try {
-          const { buffer } = await downloadTosObject({ ...cfg, objectKey: manifestKey(id) });
-          const manifest = JSON.parse(buffer.toString('utf8'));
+          const { manifest } = await readManifest(cfg, id);
           revisions.set(id, manifest.savedAt);
+          // A tab that reads the film through the tools asks only whether it moved.
+          if (req.query.only === 'revision') return res.status(200).json({ revision: manifest.savedAt });
           return res.status(200).json({ revision: manifest.savedAt, studio: manifest.project?.studio || null });
         } catch (e) {
           if (e?.statusCode === 404) return res.status(200).json({ revision: null, studio: null });
@@ -309,6 +309,8 @@ export default async function cloudHandler(req, res) {
       // every sha), so a blind prefix delete would corrupt the others.
       const id = sanitizeId(req.query.id);
       if (!id) return res.status(400).json({ error: 'id is required' });
+      forgetManifest(id);
+      revisions.delete(id);
       let targetMedia = [];
       try {
         const { buffer } = await downloadTosObject({ ...cfg, objectKey: manifestKey(id) });

@@ -1,20 +1,19 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { getServerTosConfig, hasServerTosConfig, putTosObject, downloadTosObject } from './tosUpload';
+import { getServerTosConfig, hasServerTosConfig, putTosObject, downloadTosObject, headTosObject } from './tosUpload';
 import { STORE_DIR } from './assetGroup';
 
-// CLOUD-FIRST content-addressed MEDIA STORE — the server-side LIBRARY behind every
-// board asset's durability. Two tiers, one identity:
-//   • TOS `projects/media/<sha256>.<ext>` — the SOURCE OF TRUTH (bucket-wide dedupe;
-//     survives machines, reinstalls, everything);
-//   • local `~/.modelark-starter-kit/media/<sha256>.<ext>` — a READ-THROUGH CACHE.
-// Server code imports THESE functions (check-in at generation, direct reads for
-// inlining/ffmpeg — never an HTTP hop to ourselves). The browser's window into the
-// same store is the thin HTTP shell at /api/film/media (GET streams, POST checks in).
-// Check-in answers once the bytes are on disk: the TOS copy is made behind it, and the
-// key stays in .unmirrored.json until that copy lands. Whoever needs the cloud copy
-// (a presign, a cloud save) calls mirrorKeyToTos itself and waits for it there.
+// CLOUD-FIRST content-addressed MEDIA STORE. Two tiers, one identity:
+//   • TOS `projects/media/<sha256>.<ext>` — the SOURCE OF TRUTH;
+//   • local `~/.modelark-starter-kit/media/<sha256>.<ext>` — a WORKING AREA of at most
+//     WORKING_BYTES: what a step on this machine needs as a file (a new result on its way up, a
+//     video to seek or cut, a frame to grab). The oldest files go first, and only once TOS holds them.
+// Server code imports THESE functions (check-in at generation, direct reads for ffmpeg — never an
+// HTTP hop to ourselves). The browser's window into the same store is /api/film/media.
+// Check-in answers once the bytes are in the working area: the TOS copy is made behind it, and the
+// key stays in .unmirrored.json until that copy lands. Whoever needs the cloud copy (a presign, a
+// cloud save) calls mirrorKeyToTos itself and waits for it there.
 
 const MEDIA_DIR = path.join(STORE_DIR, 'media');
 const UNMIRRORED_FILE = path.join(MEDIA_DIR, '.unmirrored.json');
@@ -36,6 +35,46 @@ export const markUnmirrored = (key) => writeUnmirrored([...readUnmirrored(), key
 export const clearUnmirrored = (key) => writeUnmirrored(readUnmirrored().filter((k) => k !== key));
 export const listUnmirrored = () => readUnmirrored();
 
+// ---- the working area's size ----------------------------------------------------------------
+const WORKING_BYTES = 2 * 1024 ** 3;
+const IN_USE_MS = 10 * 60 * 1000;
+const inCloud = globalThis.modelarkInCloud || (globalThis.modelarkInCloud = new Set());
+const trimming = globalThis.modelarkTrim || (globalThis.modelarkTrim = { running: null, last: 0 });
+// Oldest-used first, down to 80% of the cap: a file goes only when TOS answers that it holds it,
+// never while it is waiting to go up or was used in the last ten minutes.
+export const trimWorkingArea = async () => {
+  const cfg = getServerTosConfig();
+  if (!hasServerTosConfig(cfg) || !fs.existsSync(MEDIA_DIR)) return { removed: 0, kept: 0 };
+  const waiting = new Set(readUnmirrored());
+  const files = fs.readdirSync(MEDIA_DIR).filter((k) => KEY_RE.test(k)).map((k) => {
+    try { const st = fs.statSync(path.join(MEDIA_DIR, k)); return { k, size: st.size, used: Math.max(st.atimeMs, st.mtimeMs) }; } catch { return null; }
+  }).filter(Boolean).sort((a, b) => a.used - b.used);
+  let total = files.reduce((n, f) => n + f.size, 0);
+  let removed = 0;
+  let kept = 0;
+  for (const f of files) {
+    if (total <= WORKING_BYTES * 0.8) break;
+    if (waiting.has(f.k) || Date.now() - f.used < IN_USE_MS) { kept += 1; continue; } // eslint-disable-line no-continue
+    if (!inCloud.has(f.k)) {
+      // eslint-disable-next-line no-await-in-loop
+      const head = await headTosObject({ ...cfg, objectKey: `${CLOUD_MEDIA_PREFIX}/${f.k}` }).catch(() => ({ exists: false }));
+      if (!head.exists) { kept += 1; continue; } // eslint-disable-line no-continue
+      inCloud.add(f.k);
+    }
+    try { fs.unlinkSync(path.join(MEDIA_DIR, f.k)); total -= f.size; removed += 1; } catch { kept += 1; }
+  }
+  if (removed || kept) console.info(`[media] working area: ${removed} file(s) removed, ${kept} kept, ${(total / 1024 ** 3).toFixed(1)} GB left`);
+  return { removed, kept };
+};
+// At most one trim at a time, and not more than once a minute.
+const trimSoon = () => {
+  if (trimming.running || Date.now() - trimming.last < 60000) return;
+  trimming.last = Date.now();
+  trimming.running = trimWorkingArea().catch((e) => console.warn(`[media] trimming the working area failed: ${e.message}`)).finally(() => { trimming.running = null; });
+};
+// A file a step reads counts as used now.
+const touch = (file) => { try { const st = fs.statSync(file); fs.utimesSync(file, new Date(), st.mtime); } catch { /* the trim only reads it */ } };
+
 // Mirror one store file to TOS (content-addressed key; no-op when already up). One upload
 // per key at a time: a second caller waits on the one already going.
 const mirroring = globalThis.modelarkMirroring || (globalThis.modelarkMirroring = new Map());
@@ -47,6 +86,7 @@ export const mirrorKeyToTos = (key, buf) => {
     const bytes = buf || fs.readFileSync(path.join(MEDIA_DIR, key));
     const ext = key.split('.').pop().toLowerCase();
     await putTosObject({ ...cfg, objectKey: `${CLOUD_MEDIA_PREFIX}/${key}`, buffer: bytes, contentType: TYPE_BY_EXT[ext] || 'application/octet-stream' });
+    inCloud.add(key);
     return { mirrored: true };
   })().finally(() => mirroring.delete(key));
   mirroring.set(key, run);
@@ -62,23 +102,33 @@ export const checkInBytes = async (buf, contentType = '') => {
   fs.mkdirSync(MEDIA_DIR, { recursive: true });
   const file = path.join(MEDIA_DIR, key);
   if (!fs.existsSync(file)) fs.writeFileSync(file, buf);
+  else touch(file);
   markUnmirrored(key);
-  mirrorKeyToTos(key, buf).then((m) => { if (m.mirrored) clearUnmirrored(key); }).catch((e) => console.warn(`[media] ${key} is not in the cloud yet: ${e.message}`));
+  mirrorKeyToTos(key, buf).then((m) => { if (m.mirrored) clearUnmirrored(key); trimSoon(); }).catch((e) => console.warn(`[media] ${key} is not in the cloud yet: ${e.message}`));
   return { key, url: `/api/film/media?key=${encodeURIComponent(key)}` };
 };
 
 // Check a SOURCE URL in (http(s) while it's alive, or a data: url whose base64 IS the
 // bytes) — the fetch-then-check-in every producing route uses.
-export const checkInUrl = async (url, { timeoutMs = 120000 } = {}) => {
+// A download is dropped only when it stalls (`stallMs` without a byte), never for being long: a big
+// master on a slow link still lands instead of starting over on every poll.
+export const checkInUrl = async (url, { stallMs = 30000 } = {}) => {
   const src = String(url || '');
   if (!/^(https?:\/\/|data:)/.test(src)) throw new Error('an http(s) or data: url is required');
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(new Error('source fetch timed out')), timeoutMs);
+  let timer = null;
+  const quiet = () => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(new Error(`source fetch stalled for ${stallMs / 1000} s`)), stallMs); };
   let buf; let ctype;
   try {
+    quiet();
     const resp = await fetch(src, { signal: ctrl.signal });
     if (!resp.ok) throw new Error(`source fetch failed (${resp.status})`);
-    buf = Buffer.from(await resp.arrayBuffer());
+    const parts = [];
+    if (resp.body) {
+      // eslint-disable-next-line no-restricted-syntax
+      for await (const part of resp.body) { parts.push(Buffer.from(part)); quiet(); }
+    }
+    buf = Buffer.concat(parts);
     ctype = (resp.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   } finally { clearTimeout(timer); }
   if (!buf || !buf.length) throw new Error('source returned no bytes');
@@ -110,26 +160,33 @@ export const storeKeyFromUrl = (url) => {
   return m ? m[1] : null;
 };
 
-// DIRECT in-process read-through (disk, else the TOS mirror + backfill). Server code
-// calls THIS — never `fetch(http://<self>)`, which breaks behind https load balancers.
-export const readStoreBytes = async (key) => {
+// DIRECT in-process read-through: the working area, else TOS. With `keep` the bytes from TOS stay in
+// the working area for the next step; without, they are only handed over. Server code calls THIS —
+// never `fetch(http://<self>)`, which breaks behind https load balancers.
+export const readStoreBytes = async (key, { keep = true } = {}) => {
   if (!KEY_RE.test(String(key || ''))) throw new Error('bad store key');
   const file = path.resolve(MEDIA_DIR, key);
   if (!file.startsWith(MEDIA_DIR + path.sep)) throw new Error('bad store key');
-  if (!fs.existsSync(file)) {
-    const cfg = getServerTosConfig();
-    if (!hasServerTosConfig(cfg)) throw new Error('media not in the store (and no TOS mirror configured)');
-    const { buffer } = await downloadTosObject({ ...cfg, objectKey: `${CLOUD_MEDIA_PREFIX}/${key}` });
+  const ext = key.split('.').pop().toLowerCase();
+  const contentType = TYPE_BY_EXT[ext] || 'application/octet-stream';
+  if (fs.existsSync(file)) { touch(file); return { buffer: fs.readFileSync(file), contentType }; }
+  const cfg = getServerTosConfig();
+  if (!hasServerTosConfig(cfg)) throw new Error('media not in the store (and no TOS mirror configured)');
+  const { buffer } = await downloadTosObject({ ...cfg, objectKey: `${CLOUD_MEDIA_PREFIX}/${key}` });
+  inCloud.add(key);
+  if (keep) {
     fs.mkdirSync(MEDIA_DIR, { recursive: true });
     fs.writeFileSync(file, buffer);
+    trimSoon();
   }
-  const ext = key.split('.').pop().toLowerCase();
-  return { buffer: fs.readFileSync(file), contentType: TYPE_BY_EXT[ext] || 'application/octet-stream' };
+  return { buffer, contentType };
 };
 
 // Ensure the file exists locally (read-through) and return its PATH — for ffmpeg-style
 // consumers that want a file, not a buffer.
 export const ensureStoreFile = async (key) => {
+  const file = mediaFilePath(key);
+  if (KEY_RE.test(String(key || '')) && fs.existsSync(file)) { touch(file); return file; }
   await readStoreBytes(key);
-  return mediaFilePath(key);
+  return file;
 };

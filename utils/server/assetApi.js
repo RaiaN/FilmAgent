@@ -123,11 +123,13 @@ const signRequest = ({ action, payload, accessKey, secretKey }) => {
 
 export const callAssetApi = async ({ action, payload, accessKey, secretKey }) => {
   const signed = signRequest({ action, payload, accessKey, secretKey });
+  // A small control call: one that takes 30 s has stalled.
   const response = await fetch(signed.url, {
     method: 'POST',
     headers: signed.headers,
     body: signed.body,
-  });
+    signal: AbortSignal.timeout(30000),
+  }).catch((e) => { throw new Error(e?.name === 'TimeoutError' ? `The Assets API did not answer ${action} within 30 s.` : e.message); });
   const data = await response.json();
   const serviceError = data?.ResponseMetadata?.Error;
   if (!response.ok || serviceError) {

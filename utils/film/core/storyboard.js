@@ -181,7 +181,7 @@ export const spanDialogueLines = (span = '', people = []) => {
   }
   return [...new Set(out.filter(Boolean))];
 };
-const normText = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+export const normText = (s) => String(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 // ---- the dialogue gate, shared ---------------------------------------------------
 // Every verb that writes a shot's prompt from text promises that each spoken line of the text

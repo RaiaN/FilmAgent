@@ -25,7 +25,11 @@ Each `## step:` section is the text of one call. `{name}` placeholders are fille
 | keyframes-none · keyframes-plain-one · keyframes-plain-many · keyframes-spine-one · keyframes-spine-many | {kfLine}: no keyframes, keyframes on a model without keyframe control, keyframes on a model with it | {images} {first} {last} |
 | authority-text · authority-derived | {authorityLine}: the director's text rules, or the events read from the keyframes do | — · {derived} |
 | no-images · no-text | what stands in {refRoster} and {text} when there is none | — |
-| retry-stray-one · retry-stray-many · retry-to-camera · retry-no-answer · dialogue-retry | the one corrective ask after a failed check | {images} {refCount} · {sentences} · — · {lines} |
+| retry-no-answer · dialogue-retry | the one re-ask after an answer with no prompt · after lost dialogue (Direct and the strip) | — · {lines} |
+| fix | the one call that edits a written prompt that failed its checks (system) | |
+| fix-user | the prompt and its problems | {prompt} {audio} {refCount} {problems} |
+| no-audio | stands for a prompt with no audio line | |
+| fix-dialogue · fix-stray · fix-to-camera · fix-keep | one problem each | {lines} · {images} {refCount} · {sentences} · {lost} |
 
 ## step: compose
 
@@ -185,21 +189,48 @@ Rewrite them into the final action: replace each visual handle with its subject'
 
 (none — write from the images)
 
-## step: retry-stray-one
-
-RETRY — your last prompt cited {images}, which does not exist. ONLY images 1–{refCount} are attached. Rewrite it citing nothing outside that range.
-
-## step: retry-stray-many
-
-RETRY — your last prompt cited {images}, which do not exist. ONLY images 1–{refCount} are attached. Rewrite it citing nothing outside that range.
-
 ## step: retry-no-answer
 
 RETRY — your last answer held no prompt. Answer again with the JSON alone, the prompt under "action".
 
-## step: retry-to-camera
+## step: fix
 
-RETRY — your prompt sends someone toward the lens: {sentences}. Give their eyes and movement a target in the scene instead.
+You correct a video prompt that failed checks. You get the prompt and a list of problems. Change only what each problem names and keep every other word as it is. Return ONLY JSON — no prose, no code fences: {"action":"<the corrected prompt>","audio":"<its audio line, unchanged unless a problem names it>","toCamera":[]}
+
+"toCamera": read the corrected prompt back. List, word for word, every sentence of it in which a person looks at, turns to, faces, plays to or moves toward the camera or the lens when the prompt did not ask for that before your correction. A sentence saying that nobody does so is not one. Empty when there is none.
+
+## step: fix-user
+
+The prompt:
+{prompt}
+
+Its audio line:
+{audio}
+
+{refCount} reference images exist, image 1 … image {refCount}.
+
+Problems to fix:
+{problems}
+
+## step: no-audio
+
+(none)
+
+## step: fix-dialogue
+
+These spoken lines are missing: put each one in word for word, in curly braces, with its speaker named, where it belongs: {lines}
+
+## step: fix-stray
+
+It cites {images}, which does not exist. Only images 1–{refCount} exist: cite nothing outside that range.
+
+## step: fix-to-camera
+
+These sentences send someone toward the lens: {sentences}. Give their eyes and movement a target in the scene instead.
+
+## step: fix-keep
+
+These must appear exactly as written: {lost}.
 
 ## step: dialogue-retry
 

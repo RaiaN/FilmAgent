@@ -9,13 +9,11 @@ import { ffmpegPath, run } from '../../../utils/server/videoInfo';
 
 const copies = globalThis.filmPreviewCopyJobs || new Map();
 globalThis.filmPreviewCopyJobs = copies;
-// Ark's storage can be very slow from here: a large master may take minutes to come down.
-const DOWNLOAD_MS = 15 * 60 * 1000;
 const ENCODE = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20'];
 
 const makeCopy = async (asked) => {
   // A render not yet in the media store comes in first.
-  const key = storeKeyFromUrl(asked) || storeKeyFromUrl((await checkInUrl(asked, { timeoutMs: DOWNLOAD_MS })).url);
+  const key = storeKeyFromUrl(asked) || storeKeyFromUrl((await checkInUrl(asked)).url);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'film-preview-'));
   try {
     const input = path.join(dir, 'in.mov');

@@ -46,15 +46,17 @@ const thinking = process.env.FILM_AGENT_THINKING || die('FILM_AGENT_THINKING is 
 // A tool runs as a job on the server and is asked after until it ends: a storyboard or a cast takes
 // minutes, longer than one HTTP answer may take before the connection is dropped. A dropped check
 // is only a check: the job goes on, so the next check asks again, up to JOB_CHECK_MISSES in a row.
+// Checks come quickly at first, for the tools that end at once, then every 2 s.
+const JOB_POLLS_MS = [100, 200, 400, 800, 1500];
 const JOB_POLL_MS = 2000;
 const JOB_CHECK_MISSES = 5;
 const call = async (tool, args) => {
   const res = await fetch(`${BASE}/api/film/tools`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool, args, background: true }) });
   const started = await res.json();
   if (!res.ok) throw new Error(started.error || `${tool} answered ${res.status}`);
-  for (let misses = 0; ;) {
+  for (let misses = 0, checks = 0; ; checks += 1) {
     // eslint-disable-next-line no-await-in-loop
-    await new Promise((r) => { setTimeout(r, JOB_POLL_MS); });
+    await new Promise((r) => { setTimeout(r, JOB_POLLS_MS[checks] ?? JOB_POLL_MS); });
     let job;
     try {
       // eslint-disable-next-line no-await-in-loop

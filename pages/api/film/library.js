@@ -7,6 +7,7 @@ import { STORE_DIR } from '../../../utils/server/assetGroup';
 import { belongsTo, filmAssets, usesOf } from '../../../utils/film/libraryMatch';
 import { getServerTosConfig, hasServerTosConfig, putTosObject, downloadTosObject } from '../../../utils/server/tosUpload';
 import { getCloudKeys } from '../../../utils/server/cloudKeys';
+import { readManifest } from '../../../utils/server/filmManifests';
 
 // THE LIBRARY: every picture and video added or made, shared across all projects, kept in the cloud.
 // The first read brings in what this machine's old index held.
@@ -18,14 +19,20 @@ const cfgOrThrow = () => {
   if (!hasServerTosConfig(cfg)) throw new Error('TOS is not configured (MODELARK_ASSET_* / MODELARK_TOS_BUCKET in .env.local)');
   return cfg;
 };
+// The index as this server last read or wrote it: every change goes through here.
+const held = globalThis.filmLibraryIndex || { list: null };
+globalThis.filmLibraryIndex = held;
 const writeIndex = async (list) => {
   await putTosObject({ ...cfgOrThrow(), objectKey: LIBRARY_KEY, buffer: Buffer.from(JSON.stringify(list)), contentType: 'application/json', overwrite: true });
+  held.list = list;
 };
 const readIndex = async () => {
+  if (held.list) return [...held.list];
   try {
     const { buffer } = await downloadTosObject({ ...cfgOrThrow(), objectKey: LIBRARY_KEY });
     const list = JSON.parse(buffer.toString('utf8'));
-    return Array.isArray(list) ? list.filter((it) => it && it.url) : [];
+    held.list = Array.isArray(list) ? list.filter((it) => it && it.url) : [];
+    return [...held.list];
   } catch (e) {
     if (e?.statusCode !== 404) throw e;
   }
@@ -86,8 +93,7 @@ const scopedTo = async (projectId, items, { withFilm = false } = {}) => {
   if (!projectId) return items;
   let manifest = null;
   try {
-    const { buffer } = await downloadTosObject({ ...cfgOrThrow(), objectKey: `projects/${projectId}/project.json` });
-    manifest = JSON.parse(buffer.toString('utf8'));
+    ({ manifest } = await readManifest(cfgOrThrow(), projectId));
   } catch (e) {
     if (e?.statusCode !== 404) throw e;
   }

@@ -338,10 +338,14 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   // A written prompt keeps every reference the brief cites and every word it quotes: one corrective
   // ask, then nothing is written. `run` takes what to add to the brief and returns the prompt in
   // numbers (@Image1, @Video1).
-  const writtenPrompt = async (numbered, brief, run, named = (t) => t) => {
+  // What a prompt in numbers lost of the brief: its citations and the words it quotes.
+  const lostOf = (numbered, brief) => {
     const cites = [...new Set([...numbered.matchAll(/@(Image|Video)(\d+)/g)].map((m) => m[0]))];
     const quotes = quotedIn(brief);
-    const lostIn = (t) => [...cites.filter((c) => !new RegExp(`${c}\\b`, 'i').test(t)), ...quotes.filter((q) => !flat(t).includes(flat(q))).map((q) => `"${q}"`)];
+    return (t) => [...cites.filter((c) => !new RegExp(`${c}\\b`, 'i').test(t)), ...quotes.filter((q) => !flat(t).includes(flat(q))).map((q) => `"${q}"`)];
+  };
+  const writtenPrompt = async (numbered, brief, run, named = (t) => t) => {
+    const lostIn = lostOf(numbered, brief);
     let out = await run('');
     let lost = lostIn(out);
     if (lost.length) { out = await run(`\n\n${await stepWith('prompt-writing', 'keep', 'lost', lost.join(', '))}`); lost = lostIn(out); }
@@ -356,11 +360,12 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   const peopleOf = (s) => s.shotList?.people || [];
   const writeVideo = async (s, brief, list, clips, roster, model) => {
     const numbered = citeNumbers(brief, resolver(s), { images: list, videos: clips });
-    const prompt = await writtenPrompt(numbered, brief, async (extra) => {
-      const out = await composeShotAction({ text: numbered + extra, references: list.map(mediaOf), roster, modelKey: model, derive: false, people: peopleOf(s) }, ctx);
-      return toNumber([out.action, out.audio].filter(Boolean).join('\n'));
-    }, (t) => withNames(t, list, clips));
-    return withNames(prompt, list, clips);
+    // Compose checks the citations and quoted words of the brief with its own checks, in one pass.
+    const lostIn = lostOf(numbered, brief);
+    const asNumbers = (o) => toNumber([o.action, o.audio].filter(Boolean).join('\n'));
+    const out = await composeShotAction({ text: numbered, references: list.map(mediaOf), roster, modelKey: model, derive: false, people: peopleOf(s), keep: (o) => lostIn(asNumbers(o)) }, ctx)
+      .catch((e) => { throw new Error(withNames(e.message, list, clips)); });
+    return withNames(asNumbers(out), list, clips);
   };
   const inLibrary = (v, name, projectId) => api.post('/api/film/library?action=add', { url: mediaOf(v), assetId: v.assetId || null, name: v.label || name, kind: typeOf(v), project: projectId });
   // A poster is only the still a card shows before its video plays. A video with none is whole, so a
@@ -1479,7 +1484,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const found = await peek(project);
       if (!found) return { name: '', results: [], shots: [], archived: [], archived_media: [], studio: emptyStudio() };
       const { project: p, studio: s } = found;
-      const row = (x) => ({ ...brief(s, x), ...describeAsset(s, x), shot: x.v.shot || '', at: x.v.at, id: x.v.id, url: mediaOf(x.v) || '', format: x.v.format || (/\.mov(\?|$)/i.test(mediaOf(x.v) || '') ? 'mov' : ''), prompt: x.v.prompt || '', tags: x.v.tags || [], poster: x.v.posterUrl || '', ...(x.v.text ? { text: x.v.text } : {}), ...(x.v.scene ? { scene: x.v.scene } : {}) });
+      const row = (x) => ({ ...brief(s, x), ...describeAsset(s, x), shot: x.v.shot || '', at: x.v.at, id: x.v.id, url: mediaOf(x.v) || '', format: x.v.format || (/\.mov(\?|$)/i.test(mediaOf(x.v) || '') ? 'mov' : ''), prompt: x.v.prompt || '', tags: x.v.tags || [], poster: x.v.posterUrl || '', ...(x.v.playUrl ? { playUrl: x.v.playUrl } : {}), ...(x.v.text ? { text: x.v.text } : {}), ...(x.v.scene ? { scene: x.v.scene } : {}) });
       return {
         name: p.title || p.name,
         results: media(s).filter((x) => !x.v.archived).map(row),

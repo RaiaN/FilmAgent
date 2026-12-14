@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Input, InputNumber, Message, Select } from '@arco-design/web-react';
-import { MONO } from '../studio/ui';
+import { MONO, thumbOf } from '../studio/ui';
 import { FILMJAM_CSS, L } from './filmjamTheme';
 import { RefField, resultOf, wordOf } from './RefPicker';
 import { CAMERA_DEFAULTS, MAX_SECONDS, MIN_SECONDS, PALETTE, PALETTE_RGB, PLATED, PRESETS, RATIOS, normalizeScene, sceneProblems } from '../../utils/film/scene/format';
@@ -569,7 +569,7 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
           {earlier && <div style={{ fontSize: 12.5, color: L.text, background: '#fff7e6', borderRadius: 6, padding: '6px 8px' }}>{from && `${from} is open. `}<span role="button" className="st-ghost" onClick={backToEarlier} style={link}>Back to the board you had</span></div>}
           {!sel && (
             <>
-              {cast.length > 0 && <><b style={head}>Cast</b><div style={tiles(4)}>{cast.map((r) => tile({ label: r.title, type: 'character', more: { name: r.title, plate: wordOf(r) } }, <img src={r.url} alt="" draggable={false} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, display: 'block' }} />, r.name))}</div></>}
+              {cast.length > 0 && <><b style={head}>Cast</b><div style={tiles(4)}>{cast.map((r) => tile({ label: r.title, type: 'character', more: { name: r.title, plate: wordOf(r) } }, <img src={thumbOf(r.url, 160)} alt="" loading="lazy" decoding="async" draggable={false} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 8, display: 'block' }} />, r.name))}</div></>}
               <b style={head}>Add</b>
               <div style={tiles(4)}>{ADD.map((it) => tile(it, it.preset ? footprint(it.preset) : ICONS[it.type]))}</div>
               <b style={head}>Templates</b>
@@ -591,7 +591,7 @@ export const SceneBoard = ({ project, plans = [], results = [], library = [], on
                 <Field label="Looks like">
                   <span style={{ display: 'grid', gap: 6 }}>
                     <RefField tone="light" ariaLabel="Looks like" kinds={['image']} results={results} library={library} onBrowse={onBrowse} onUseLibrary={onUseLibrary} placeholder="The picture this shape becomes" value={sel.plate || ''} onChange={(v) => change(sel.id, { plate: v || undefined })} />
-                    {plateOf(sel.plate) && <img src={plateOf(sel.plate).url} alt={sel.plate} style={{ width: '100%', maxHeight: 140, objectFit: 'contain', borderRadius: 6, background: '#efefec' }} />}
+                    {plateOf(sel.plate) && <img src={thumbOf(plateOf(sel.plate).url, 480)} alt={sel.plate} decoding="async" style={{ width: '100%', maxHeight: 140, objectFit: 'contain', borderRadius: 6, background: '#efefec' }} />}
                   </span>
                 </Field>
               )}

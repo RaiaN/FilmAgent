@@ -249,21 +249,25 @@ describe('picking a scene\'s blocking', () => {
   });
 });
 
-describe('a sentence Camera\'s planner reports as sending someone toward the lens gets one re-ask', () => {
+describe('a sentence Camera\'s planner reports as sending someone toward the lens gets one fix', () => {
   const SHOT = { references: ['u1'], roster: ['[Image 1] start frame'], kfIndices: [1], modelKey: 'seedance25', derive: false };
   const reply = (action, toCamera = []) => ({ action, audio: '', toCamera });
-  test('a sentence the planner reports is re-asked once, quoted', async () => {
+  test('a sentence the planner reports goes back once, quoted, in a small call that edits the prompt', async () => {
     const ctx = reasoner(reply('Use @Image1 as the first frame. The man walks toward the camera.', ['The man walks toward the camera.']), reply('Use @Image1 as the first frame. The man walks toward the back-room door.'));
     const out = await composeShotAction({ text: 'The man walks down the hall.', ...SHOT }, ctx);
     expect(out.action).toMatch(/back-room door/);
     expect(out).not.toHaveProperty('toCamera');
     expect(ctx.client.reason).toHaveBeenCalledTimes(2);
-    expect(ctx.client.reason.mock.calls[1][0].prompt).toMatch(/RETRY — your prompt sends someone toward the lens: "The man walks toward the camera\."/);
+    const fix = ctx.client.reason.mock.calls[1][0];
+    expect(fix.prompt).toMatch(/These sentences send someone toward the lens: "The man walks toward the camera\."/);
+    expect(fix.prompt).toContain('Use @Image1 as the first frame. The man walks toward the camera.');
+    expect(fix.images).toBeUndefined();
+    expect(fix.systemPrompt).not.toContain('spec');
   });
-  test('still reported after the re-ask: nothing is shot, and the refusal quotes the sentence', async () => {
+  test('still reported after the fix: nothing is shot, and the refusal quotes the sentence', async () => {
     const ctx = reasoner(reply('He turns to the camera.', ['He turns to the camera.']), reply('He waits. Then he slowly turns to the camera and nods.', ['Then he slowly turns to the camera and nods.']));
     await expect(composeShotAction({ text: 'He waits.', ...SHOT }, ctx))
-      .rejects.toThrow(/kept sending someone toward the camera \("Then he slowly turns to the camera and nods\."\) — nothing was shot\. If they should face the camera, say so/);
+      .rejects.toThrow(/still fails after one fix — nothing was shot: These sentences send someone toward the lens: "Then he slowly turns to the camera and nods\."/);
   });
   test.each([
     ['She looks into the lens and smiles.', 'Use @Image1 as the first frame. She looks into the lens and smiles.'],

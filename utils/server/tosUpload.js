@@ -144,12 +144,15 @@ export async function deleteTosObject({ accessKey, secretKey, tosBucket, tosRegi
 
 // One client per set of credentials and endpoint, kept for the life of the server: the SDK holds its
 // connections open, so a call reuses one instead of paying a new TLS handshake (about 0.5 s) each time.
+// A request that goes 20 s without a byte is dropped and tried once more, so a stalled call costs
+// under a minute instead of the SDK's 120 s × 4 tries.
+const STALL_MS = 20000;
 const clients = new Map();
 export const makeClient = ({ accessKey, secretKey, tosRegion, tosEndpoint }) => {
   const resolvedRegion = requireTosRegion(tosRegion);
   const resolvedEndpoint = String(tosEndpoint || '').trim() || getDefaultTosEndpoint(resolvedRegion);
   const key = [accessKey, secretKey, resolvedRegion, resolvedEndpoint].join('\n');
-  if (!clients.has(key)) clients.set(key, new TosClient({ accessKeyId: accessKey, accessKeySecret: secretKey, stsToken: sessionTokenFor(accessKey), region: resolvedRegion, endpoint: resolvedEndpoint }));
+  if (!clients.has(key)) clients.set(key, new TosClient({ accessKeyId: accessKey, accessKeySecret: secretKey, stsToken: sessionTokenFor(accessKey), region: resolvedRegion, endpoint: resolvedEndpoint, requestTimeout: STALL_MS, connectionTimeout: 10000, maxRetryCount: 1 }));
   return clients.get(key);
 };
 

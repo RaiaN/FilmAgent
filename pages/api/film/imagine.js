@@ -3,6 +3,7 @@ import { arkKey } from '../../../utils/server/cloudKeys';
 import { getModel, defaultImageModelKey, sizeForAspect, imageSlotOfId, imageTraits } from '../../../utils/film/suiteConfig';
 import { imageDims } from '../../../utils/server/imageDims';
 import { checkInBytes, storeKeyFromUrl, readStoreBytes } from '../../../utils/server/mediaStore';
+import { pictureLink } from '../../../utils/server/presignStore';
 import '../../../utils/server/longCalls';
 
 // Single-image generation for the canvas. Clients fire N of these in parallel
@@ -67,19 +68,11 @@ export default async function imagineHandler(req, res) {
     .concat(referenceImage ? [referenceImage] : [])
     .filter(Boolean);
 
-  // Seedream's output URLs are short-lived signed TOS URLs. Re-feeding one as a
-  // reference makes Seedream's backend re-download it, which 403s once the URL
-  // ages out or is fetched from a different context. So we download each http(s)
-  // reference here and inline it as base64 — no second fetch for Seedream to fail.
+  // A picture in the media store goes to Seedream as a signed link to its cloud copy. Another
+  // service's link expires and may 403 when Seedream fetches it, so it is downloaded here and inlined.
   const inlineReference = async (ref) => {
     if (typeof ref !== 'string') return null;
-    // A media-STORE url (relative or absolutized) — read the store DIRECTLY in-process
-    // (disk, else the TOS mirror). Never fetch http://<self>: that breaks behind proxies.
-    const storeKey = storeKeyFromUrl(ref);
-    if (storeKey) {
-      const { buffer, contentType } = await readStoreBytes(storeKey);
-      return `data:${contentType};base64,${buffer.toString('base64')}`;
-    }
+    if (storeKeyFromUrl(ref)) return pictureLink(ref);
     if (!/^https?:\/\//i.test(ref)) return ref; // already a data: URL or asset id
     const resp = await fetchWithTimeout(ref, {}, 30000); // a reference download shouldn't take >30s
     if (!resp.ok) {
@@ -97,11 +90,12 @@ export default async function imagineHandler(req, res) {
 
     let outSize = size;
     if (keepAspectArea) {
-      const first = String(refs[0] || '');
-      const m = /^data:[^;,]+;base64,(.*)$/.exec(first);
-      if (!m) return res.status(400).json({ error: 'keepAspectArea needs the source frame as the first reference image' });
+      const first = String(rawRefs[0] || '');
+      const m = /^data:[^;,]+;base64,(.*)$/.exec(String(refs[0] || ''));
+      const key = storeKeyFromUrl(first);
+      if (!m && !key) return res.status(400).json({ error: 'keepAspectArea needs the source frame as the first reference image' });
       let dims;
-      try { dims = imageDims(Buffer.from(m[1], 'base64')); } catch (e) { return res.status(400).json({ error: `Could not read the source frame's size: ${e.message}` }); }
+      try { dims = imageDims(m ? Buffer.from(m[1], 'base64') : (await readStoreBytes(key)).buffer); } catch (e) { return res.status(400).json({ error: `Could not read the source frame's size: ${e.message}` }); }
       try { outSize = sizeForAspect(dims.width, dims.height, keepAspectArea); } catch (e) { return res.status(400).json({ error: e.message }); }
     }
 

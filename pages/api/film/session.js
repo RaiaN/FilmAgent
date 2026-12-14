@@ -1,4 +1,5 @@
 import { spawn } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import { arkKey, assertArkKeyCovers } from '../../../utils/server/cloudKeys';
 import { AGENT_EFFORT, AGENT_PLANNER, REASONER_OPTIONS, getModel } from '../../../utils/film/suiteConfig';
@@ -22,6 +23,10 @@ const toolsOf = (req) => async (tool, args) => {
   if (!res.ok) throw new Error(out.error || `${tool} answered ${res.status}`);
   return out;
 };
+
+// The files an agent process reads its method and rules from once, when it starts.
+const HARNESS = ['skills/agent/film-agent/SKILL.md', 'scripts/film-agent.mjs', 'scripts/film-agent-extension.mjs', 'utils/film/agentRules.mjs'];
+const changedSince = (t) => HARNESS.some((f) => { try { return fs.statSync(path.join(process.cwd(), f)).mtimeMs > t; } catch { return false; } });
 
 const add = (s, event) => { s.events.push({ n: s.events.length, at: Date.now(), ...event }); };
 
@@ -79,6 +84,7 @@ const start = (s, tools, host) => {
 const launch = (s, tools, planner) => {
   const child = spawn(process.execPath, [path.join(process.cwd(), 'scripts', 'film-agent.mjs'), '--serve', '--project', s.project], { cwd: process.cwd(), env: { ...process.env, FILM_AGENT_KEY: planner.key, FILM_AGENT_MODEL: planner.model, FILM_AGENT_THINKING: planner.thinking }, stdio: ['pipe', 'pipe', 'pipe'] });
   s.child = child;
+  s.startedAt = Date.now();
   // What came before a reset is gone: only the session since then is kept.
   const save = () => tools('save_transcript', { project: s.project, transcript: s.events.slice(s.events.map((e) => e.type).lastIndexOf('reset') + 1) }).catch((e) => add(s, { type: 'error', text: `The session was not saved: ${e.message}` }));
   child.stdout.on('data', (chunk) => {
@@ -97,6 +103,7 @@ const launch = (s, tools, planner) => {
   let errors = '';
   child.stderr.on('data', (d) => { errors = (errors + d).slice(-1000); });
   child.on('close', (code) => {
+    if (child.retired) return;
     s.child = null;
     if (code) s.stopped = true;
     if (s.busy || code) {
@@ -151,6 +158,7 @@ export default async function handler(req, res) {
     }
     if (action !== 'say') return res.status(400).json({ error: `No action ${action}.` });
     if (!String(text || '').trim() && !attachments.length) return res.status(400).json({ error: 'Say something.' });
+    const wasBusy = s.busy;
     s.busy = true;
     const added = [];
     try {
@@ -166,6 +174,14 @@ export default async function handler(req, res) {
     } catch (e) { s.busy = false; throw e; }
     add(s, { type: 'you', text: String(text || '').trim(), attached: added });
     s.stopped = false;
+    // An idle agent whose method or rules changed since it started is replaced, so the message meets the current ones.
+    if (s.child && !wasBusy && changedSince(s.startedAt)) {
+      const old = s.child;
+      old.retired = true;
+      s.child = null;
+      old.stdin.end();
+      old.kill();
+    }
     if (!s.child) await start(s, tools, req.headers.host);
     if (!s.child) { s.busy = false; throw new Error('The agent did not start.'); }
     s.busy = true;

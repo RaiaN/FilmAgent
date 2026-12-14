@@ -240,6 +240,8 @@ if (serve) {
   const run = async (text) => {
     running = true;
     rules = createRunRules(say);
+    // A written prompt is for the message it was written for: a new message writes its own.
+    written.clear();
     modelError = '';
     try {
       await runtime.session.prompt(text);

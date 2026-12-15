@@ -38,7 +38,7 @@ A video: the answer, or a message reading "Edit @<video> in the areas marked on 
 
 ## Renders
 
-A render that has started finishes and lands in the film whether or not you are waiting for it. If `wait` reports connection trouble, wait again; if you can't, say the render is still going and will appear by itself.
+A render that has started finishes and lands in the film whether or not you are waiting for it. If `wait` reports connection trouble, wait again; if you can't, say the render is still going and will appear by itself. A `wait` that answers `director_spoke` ended because the director said something while it rendered: their words come next. Do what they ask first, then `wait` again for every render still going, the ones you were waiting for included.
 
 ## The script
 

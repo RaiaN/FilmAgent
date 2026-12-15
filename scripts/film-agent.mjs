@@ -47,16 +47,20 @@ const thinking = process.env.FILM_AGENT_THINKING || die('FILM_AGENT_THINKING is 
 // minutes, longer than one HTTP answer may take before the connection is dropped. A dropped check
 // is only a check: the job goes on, so the next check asks again, up to JOB_CHECK_MISSES in a row.
 // Checks come quickly at first, for the tools that end at once, then every 2 s.
+// `cut` is asked before each check: when it says yes the asking ends and CUT is the answer. The job
+// itself goes on to its end on the server.
+const CUT = Symbol('cut');
 const JOB_POLLS_MS = [100, 200, 400, 800, 1500];
 const JOB_POLL_MS = 2000;
 const JOB_CHECK_MISSES = 5;
-const call = async (tool, args) => {
+const call = async (tool, args, cut = () => false) => {
   const res = await fetch(`${BASE}/api/film/tools`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool, args, background: true }) });
   const started = await res.json();
   if (!res.ok) throw new Error(started.error || `${tool} answered ${res.status}`);
   for (let misses = 0, checks = 0; ; checks += 1) {
     // eslint-disable-next-line no-await-in-loop
     await new Promise((r) => { setTimeout(r, JOB_POLLS_MS[checks] ?? JOB_POLL_MS); });
+    if (cut()) return CUT;
     let job;
     try {
       // eslint-disable-next-line no-await-in-loop
@@ -127,7 +131,11 @@ const runTool = async (t, params) => {
     ? say('written-first', { tool: t.name }) : '');
   if (refused) { trace.push({ tool: t.name, refused }); throw new Error(refused); }
   try {
-    const out = await call(t.name, t.usesProject ? { ...params, project } : params);
+    // A wait ends the moment the director says something: their words are read next, not after
+    // the render. The answer says so, and the agent waits again once it has done what they asked.
+    const spoke = t.name === 'wait' ? () => runtime.session.getSteeringMessages().length > 0 : undefined;
+    const answer = await call(t.name, t.usesProject ? { ...params, project } : params, spoke);
+    const out = answer === CUT ? { director_spoke: true, wait_again: true } : answer;
     rules.after(t.name, out);
     if (t.name === 'write_prompt') written.add(String(out.prompt || '').trim());
     trace.push({ tool: t.name, params, out });
@@ -237,7 +245,7 @@ await bind();
 if (serve) {
   // What can be typed: the listed commands, as Pi has them registered.
   emit({ type: 'commands', commands: runtime.session.extensionRunner.getRegisteredCommands().filter((c) => FILM_COMMANDS.some((x) => x.name === c.name)).map((c) => ({ name: c.name, description: c.description || '' })) });
-  // ONE SESSION: what is said while it works reaches the agent after its current step.
+  // ONE SESSION: what is said while it works reaches the agent after its current step; a wait ends for it.
   let running = false;
   const run = async (text) => {
     running = true;

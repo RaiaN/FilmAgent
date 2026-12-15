@@ -32,13 +32,13 @@ export default async function mediaHandler(req, res) {
       if (!KEY_RE.test(key)) return res.status(400).json({ error: 'bad key' });
       const ext = key.split('.').pop().toLowerCase();
       const width = Number(req.query.w);
-      // A picture comes from the working area when it is there, else from TOS for this answer only.
-      // A video or a sound stays in the working area once fetched: a player seeks it in ranges.
+      // A picture or a video fetched from TOS stays in the working area (its size is capped), so the next
+      // view of it is local. A player seeks a video in ranges, so a video is read from its file.
       const picture = THUMBABLE.test(ext);
       let bytes = null;
       let file = null;
       try {
-        if (picture) ({ buffer: bytes } = await readStoreBytes(key, { keep: false }));
+        if (picture) ({ buffer: bytes } = await readStoreBytes(key));
         else file = await ensureStoreFile(key);
       } catch (e) {
         const status = e?.statusCode === 404 || /not in the store/.test(e.message) ? 404 : 502;

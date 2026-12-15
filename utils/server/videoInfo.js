@@ -56,7 +56,7 @@ export const parseInfo = (stderr) => {
   return { spec, audio };
 };
 
-// What a picture or video in the store (or at a URL) actually is, and how loud it is.
+// What a picture, video or sound in the store (or at a URL) actually is, and how loud it is.
 export const probeMedia = async (url) => {
   const key = storeKeyFromUrl(url);
   let buffer;
@@ -74,8 +74,15 @@ export const probeMedia = async (url) => {
     const file = path.join(dir, 'media');
     fs.writeFileSync(file, buffer);
     const { stderr } = await run(await ffmpegPath(), ['-hide_banner', '-i', file, '-af', 'volumedetect', '-f', 'null', '-']);
-    const { spec, audio } = parseInfo(stderr);
     const db = (name) => { const m = new RegExp(`${name}: (-?[\\d.]+) dB`).exec(stderr); return m ? Number(m[1]) : null; };
+    // A sound has no picture to read: its length, codec and loudness are what it is.
+    if (type === 'audio') {
+      const dur = /Duration: (\d+):(\d+):([\d.]+)/.exec(stderr);
+      const aline = (stderr.match(/Stream #\S+.*Audio: .*/) || [''])[0];
+      if (!aline) throw new Error('No sound in the file.');
+      return { type, format: String(contentType).split('/')[1].split(';')[0], seconds: r2(dur ? Number(dur[1]) * 3600 + Number(dur[2]) * 60 + Number(dur[3]) : 0), codec: (/Audio: (\w+)/.exec(aline) || [])[1], bytes: buffer.length, mean_volume_db: db('mean_volume'), max_volume_db: db('max_volume') };
+    }
+    const { spec, audio } = parseInfo(stderr);
     if (type === 'image') return { type, width: spec.width, height: spec.height, bytes: buffer.length };
     return {
       type, width: spec.width, height: spec.height, seconds: r2(spec.durationSec), fps: spec.fps, codec: spec.codec, bits: spec.bits, pixel_format: spec.pixFmt, bytes: buffer.length,

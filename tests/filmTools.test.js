@@ -16,6 +16,7 @@ applyDeployModels(Object.fromEntries(Object.keys(MODEL_ENV_VARS).map((k) => [k, 
 
 const IMG = { type: 'image', width: 1024, height: 1024 };
 const VID = { type: 'video', width: 1920, height: 1080, seconds: 8, has_audio: true };
+const AUD = (seconds) => ({ type: 'audio', format: 'mpeg', seconds, codec: 'mp3' });
 const SPEC = 'the whole spec\n'.repeat(20000);
 
 // The cloud store, the Library and the routes, in memory.
@@ -49,6 +50,7 @@ const studio = ({ startVideo, generateImage, status, reason, conflicts = 0, libr
         return { ok: true };
       }
       if (route.startsWith('/api/film/library')) { lib.unshift({ id: `L${lib.length + 1}`, ...body }); return { items: lib }; }
+      if (route === '/api/film/upload' && /^data:audio/.test(body.dataUrl)) return { url: 'staged', cacheUrl: `u${calls.length}-${/;s=(\d+)/.exec(body.dataUrl)?.[1] || 8}s.${/^data:audio\/ogg/.test(body.dataUrl) ? 'ogg' : 'mp3'}`, assetId: `asset-${calls.length}` };
       if (route === '/api/film/upload') return { url: 'staged', cacheUrl: `u${calls.length}.png`, assetId: `asset-${calls.length}` };
       if (route === '/api/film/preserve') return { assetId: `asset-${calls.length}` };
       if (route === '/api/film/imagine') return { url: 'x', cacheUrl: 'gen.png' };
@@ -60,7 +62,7 @@ const studio = ({ startVideo, generateImage, status, reason, conflicts = 0, libr
     withFilm: (picks, fn) => filmPicks.run(picks, fn),
     api,
     client: { startVideo: startVideo || (async () => ({ taskId: 'task-1' })), generateImage: generateImage || (async () => ({ url: 'x', cacheUrl: 'edited.png' })), reason: reason || (async () => ({ content: 'A woman at a door.' })) },
-    probe: async (url) => (/\.mp4|\.mov|video/.test(url) ? VID : IMG),
+    probe: async (url) => (/\.ogg$/.test(url) ? { ...AUD(8), format: 'ogg' } : /\.mp3$/.test(url) ? AUD(Number(/-(\d+)s\.mp3$/.exec(url)[1])) : /\.mp4|\.mov|video/.test(url) ? VID : IMG),
     skills: async () => [{ id: 'sd25-pe', description: 'spec', text: SPEC }],
     sleep: async () => {},
   });
@@ -620,5 +622,47 @@ describe('look and label', () => {
     await s.tools.call('archive', { project, ids: [results[0].id], archived: true });
     expect((await s.tools.call('results', { project })).results).toHaveLength(0);
     expect((await s.tools.call('results', { project: 'film-new' })).results).toEqual([]);
+  });
+});
+
+describe('a sound', () => {
+  const sound = (s, seconds, label = 'her voice') => s.tools.call('add_media', { project: PROJECT, data_url: `data:audio/mpeg;s=${seconds};base64,AA`, label });
+  test('comes in as A1, and only as an mp3 or wav', async () => {
+    const s = studio();
+    const project = await withPicture(s);
+    expect(await sound(s, 8)).toMatchObject({ name: 'A1', type: 'audio', seconds: 8 });
+    await expect(s.tools.call('add_media', { project, data_url: 'data:audio/ogg;base64,AA' })).rejects.toThrow('A sound is an mp3 or wav file, not ogg.');
+    expect(s.lib[0]).toMatchObject({ kind: 'audio' });
+    await expect(s.tools.call('generate_video', { project, prompt: '@A1 walks', refs: ['A1'], seconds: 8, quality: 'draft' })).rejects.toThrow('A1 is a sound, not a picture.');
+    await expect(s.tools.call('place', { project, name: 'A1', shot: '010' })).rejects.toThrow('A1 is a sound: a shot takes videos.');
+  });
+  test('rides a take as a reference sound, cited by name and numbered for the model', async () => {
+    const sent = [];
+    const s = studio({ startVideo: async (ask) => { sent.push(ask); return { taskId: 'task-1' }; } });
+    const project = await withPicture(s);
+    await sound(s, 8);
+    await sound(s, 6, 'rain');
+    const take = await s.tools.call('generate_video', { project, prompt: '@R1 speaks in the voice of @A1 while @A2 falls outside.', refs: ['R1'], audio_refs: ['A1', 'A2'], seconds: 8, quality: 'draft' });
+    expect(take.status).toBe('running');
+    const { content } = sent[0];
+    expect(content[0].text).toContain('@Image1 speaks in the voice of @Audio1 while @Audio2 falls outside.');
+    expect(content.filter((c) => c.type === 'audio_url').map((c) => [c.role, /^asset:\/\//.test(c.audio_url.url)])).toEqual([['reference_audio', true], ['reference_audio', true]]);
+    const read = await s.tools.call('read_result', { project, name: take.name });
+    expect(read.audio_refs).toEqual(['A1', 'A2']);
+    expect(read.prompt).toContain('@A1');
+    await expect(s.tools.call('generate_video', { project, prompt: '@A2 plays', audio_refs: ['A1'], seconds: 8, quality: 'draft' })).rejects.toThrow('not a reference of this render');
+    await expect(s.tools.call('generate_video', { project, prompt: '@Audio1 plays', audio_refs: ['A1'], seconds: 8, quality: 'draft' })).rejects.toThrow('Cite references by name');
+  });
+  test('is held to what the model takes: 2 to 30 s each, 30 s together, 10 clips', async () => {
+    const s = studio();
+    const project = await withPicture(s);
+    await sound(s, 1);
+    await sound(s, 20);
+    await sound(s, 12);
+    const ask = (audio_refs, model = 'seedance25') => s.tools.call('generate_video', { project, prompt: 'A walk', audio_refs, seconds: 8, quality: 'final', model });
+    await expect(ask(['A1'])).rejects.toThrow('A1 is 1 s. A reference sound runs 2 to 30 s.');
+    await expect(ask(['A2', 'A3'])).rejects.toThrow('The sounds run 32 s together (A2 20 s, A3 12 s). seedance25 takes 30 s of reference sound in all.');
+    await expect(ask(Array(11).fill('A2'))).rejects.toThrow('seedance25 takes 10 sounds at most, not 11.');
+    await expect(ask(['A2'], 'seedance')).rejects.toThrow('takes no reference sound here');
   });
 });

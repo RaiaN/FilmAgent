@@ -9,11 +9,12 @@ export const ASSET_GROUPS = [
   { key: 'prop', label: 'Props' },
   { key: 'take', label: 'Takes' },
   { key: 'cut', label: 'Cuts' },
+  { key: 'sound', label: 'Sounds' },
   { key: 'upload', label: 'Uploads' },
   { key: 'plan', label: 'Plans' },
   { key: 'picture', label: 'Pictures' },
 ];
-const ONE = { frame: 'Frame', cast: 'Cast', place: 'Place', prop: 'Prop', take: 'Take', cut: 'Cut', upload: 'Upload', picture: 'Picture', plan: 'Plan' };
+const ONE = { frame: 'Frame', cast: 'Cast', place: 'Place', prop: 'Prop', take: 'Take', cut: 'Cut', upload: 'Upload', picture: 'Picture', plan: 'Plan', sound: 'Sound' };
 const ELEMENT_GROUP = { character: 'cast', location: 'place', prop: 'prop' };
 
 // A name as one word for an @: apostrophes go, anything else that is not a letter or digit becomes a hyphen.
@@ -25,6 +26,7 @@ const groupOf = (s, { ref, v }) => {
   if (ref.at === 'cut') return 'cut';
   if (ref.at === 'take') return 'take';
   if (v.kind === 'plan') return 'plan';
+  if (v.kind === 'audio') return 'sound';
   if (v.by === 'you') return 'upload';
   return v.kind === 'plate' ? 'picture' : 'take';
 };
@@ -76,5 +78,5 @@ export const resolveMention = (s, word) => {
 
 // Everything in the film that can be cited: for the @ menu and the drawer.
 export const filmAssets = (s) => containersOf(s).flatMap(({ ref, c, label }) => (c?.versions || []).map((v) => ({ ref, v, c, label })))
-  .filter((x) => x.v.name && ['plate', 'take', 'cut'].includes(x.v.kind) && !x.v.archived)
-  .map((x) => ({ ...describeAsset(s, x), id: x.v.id, name: x.v.name, status: x.v.status, at: x.v.at, type: x.v.kind === 'plate' ? 'image' : 'video', url: x.v.cacheUrl || x.v.url || '', poster: x.v.posterUrl || '' }));
+  .filter((x) => x.v.name && ['plate', 'take', 'cut', 'audio'].includes(x.v.kind) && !x.v.archived)
+  .map((x) => ({ ...describeAsset(s, x), id: x.v.id, name: x.v.name, status: x.v.status, at: x.v.at, type: x.v.kind === 'plate' ? 'image' : x.v.kind === 'audio' ? 'audio' : 'video', url: x.v.cacheUrl || x.v.url || '', poster: x.v.posterUrl || '' }));

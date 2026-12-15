@@ -321,6 +321,7 @@ const VIDEO_MODEL_TRAITS = {
     refPrefix: '@',                   // 2.5 cites references as "@Image1"
     overallBlock: true,               // closes with the Overall-requirements section
     refCap: 30,
+    audioRefs: { clips: 10, seconds: 30, assets: 50 }, // reference sounds per request, their combined length, and every reference of any type
     draftFinals: ['1080p', '4K'],     // Draft mode: final resolutions a 480p draft renders to (live-probed: 720p rejected)
     movAt: ['1080p', '4K'],           // MOV master (HEVC 10-bit 4:4:4) via output_format: 'mov'
   },
@@ -335,6 +336,7 @@ const VIDEO_MODEL_TRAITS = {
     refPrefix: '@',
     overallBlock: true,
     refCap: 30,
+    audioRefs: { clips: 10, seconds: 30, assets: 50 },
   },
 };
 

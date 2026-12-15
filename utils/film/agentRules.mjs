@@ -48,7 +48,7 @@ export const filmStateLines = (film = {}, caps = STATE_CAPS) => {
   capped(listed.map(lineOf), caps.shots).forEach((l) => lines.push(l));
   capped(shots.filter((sh) => sh.gone_from_cast_and_world).map((sh) => `gone_from_cast_and_world, shot ${sh.shot}: ${short(sh.gone_from_cast_and_world)}`), caps.gone).forEach((l) => lines.push(l));
   lines.push(`results: ${results.length}`);
-  ['image', 'video'].forEach((type) => { const list = finished(type); if (list.length) lines.push(`- ${type}: ${capped(list.map((r) => r.name), caps.results).join(', ')}`); });
+  ['image', 'video', 'audio'].forEach((type) => { const list = finished(type); if (list.length) lines.push(`- ${type}: ${capped(list.map((r) => r.name), caps.results).join(', ')}`); });
   const layouts = finished('plan');
   if (layouts.length) lines.push(`- plan: ${capped(layouts.map((r) => `${r.name} (${r.shot || short(r.label)})`), caps.layouts).join(', ')}`);
   UNFINISHED.forEach((status) => { const list = results.filter((r) => r.status === status); if (list.length) lines.push(`- ${status}: ${capped(list.map((r) => `${r.name} (${r.type})`), caps.unfinished).join(', ')}`); });

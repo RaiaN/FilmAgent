@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Input } from '@arco-design/web-react';
-import { IconClose, IconLoading } from '@arco-design/web-react/icon';
+import { IconClose, IconLoading, IconSound } from '@arco-design/web-react/icon';
 import { C, MONO, thumbOf as sized } from '../studio/ui';
 import RefDrawer from './canvas/RefDrawer';
 import { ASSET_GROUPS } from '../../utils/film/studio/assets';
@@ -39,7 +39,7 @@ const thumbOf = (r) => sized(r.poster || (r.type === 'image' ? r.url : ''), 240)
 export const drawerItemsOf = (results, library = [], { archived = [], archivedMedia = [] } = {}) => {
   const inFilm = new Set([...results, ...archived].map((r) => r.url));
   const away = new Set(archivedMedia);
-  const fromLibrary = (it) => ({ id: it.id, url: it.thumb || (it.kind !== 'video' ? it.url : ''), label: it.name, bucket: away.has(it.url) ? 'archived' : 'library', kind: it.kind, tile: true, fromLibrary: true, file: it.url, assetId: it.assetId, archived: away.has(it.url) });
+  const fromLibrary = (it) => ({ id: it.id, url: it.thumb || (it.kind === 'image' ? it.url : ''), label: it.name, bucket: away.has(it.url) ? 'archived' : 'library', kind: it.kind, tile: true, fromLibrary: true, file: it.url, assetId: it.assetId, archived: away.has(it.url) });
   return [
     ...results.filter(usable).map((r) => ({ id: r.id, url: thumbOf(r), label: `${r.name} · ${r.title}`, bucket: r.group, kind: r.type, tile: true, mention: wordOf(r) })),
     ...library.filter((it) => !inFilm.has(it.url)).map(fromLibrary),
@@ -65,7 +65,7 @@ export const RefList = ({ options, active = -1, onActive = () => {}, onChoose, o
             {(i === 0 || options[i - 1].group !== r.group) && <div style={{ padding: '7px 8px 3px', fontSize: 11.5, fontWeight: 700, color: T.muted }}>{GROUP_LABEL[r.group]}</div>}
             <div role="option" aria-selected={i === active} className="st-row" onMouseDown={(e) => { e.preventDefault(); onChoose(r); }} onMouseEnter={() => onActive(i)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '5px 8px', borderRadius: 8, cursor: 'pointer', background: i === active ? T.hover : 'transparent', minWidth: 0 }}>
               <span style={{ width: 56, height: 32, borderRadius: 5, overflow: 'hidden', background: T.well, flex: '0 0 auto', display: 'grid', placeItems: 'center', color: T.spin }}>
-                {r.status === 'running' ? <IconLoading style={{ fontSize: 12 }} /> : thumbOf(r) ? <img src={thumbOf(r)} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} /> : null}
+                {r.status === 'running' ? <IconLoading style={{ fontSize: 12 }} /> : thumbOf(r) ? <img src={thumbOf(r)} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} /> : r.type === 'audio' ? <IconSound style={{ fontSize: 15, color: T.text }} /> : null}
               </span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', fontSize: 14, color: T.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.title}</span>

@@ -1,6 +1,6 @@
 // FILM TOOLS — what an agent's hands and eyes can do to a film, whichever harness runs the agent.
 // Each tool is a plain async function over the project's one state, the same film Studio shows:
-// pictures and videos are versions with short names (R1, T1), kept in Cast & World, on shots, or
+// pictures, videos and sounds are versions with short names (R1, T1, A1), kept in Cast & World, on shots, or
 // unplaced until they are given a place, and everything added or made also goes in the Library.
 // Every prompt that renders is written by write_prompt under the model's own prompt spec, so the
 // agent never carries a spec itself. What must hold whatever the agent decides is checked here: nothing is dropped or swapped, a prompt cites only what it was given, an edit cites
@@ -25,6 +25,7 @@ import { parseScript } from './core/scriptForm';
 import { writeScreenplay } from './core/story';
 import { promptStep, requireSkillLine } from './skills';
 import { DASHES, describeAsset, mentionSlug, resolveMention } from './studio/assets';
+import { ASSET_SPEC } from './assetSpec';
 import { isNetworkError } from './agentRules.mjs';
 import { isLocalMediaUrl } from './mediaUrl';
 
@@ -98,11 +99,11 @@ const tool = (name, description, properties, required = []) => ({ type: 'functio
 
 export const FILM_TOOLS = [
   tool('ensure_project', 'Make sure the film exists.', { ...PROJECT, name: str('Its name, if it is new and the director named it.') }, ['project']),
-  tool('add_media', "Bring the director's image or video into the film and the Library. It gets a name: R1 for a picture, T1 for a video.", { ...PROJECT, data_url: str('The file as a base64 data URL.'), url: str('Or a http(s) or media-store URL.'), label: str('What it is, in a few words.') }, ['project']),
+  tool('add_media', "Bring the director's image, video or sound (mp3 or wav) into the film and the Library. It gets a name: R1 for a picture, T1 for a video, A1 for a sound.", { ...PROJECT, data_url: str('The file as a base64 data URL.'), url: str('Or a http(s) or media-store URL.'), label: str('What it is, in a few words.') }, ['project']),
   tool('list_project', "The film in full: the script's text, Cast & World, its shots in order (each by its number, with its title, length, text and the take its cut uses), and every picture and video with its name, status, shot, place, parent and tags. Optionally only one tag.", { ...PROJECT, tag: str('Only results with this tag.') }, ['project']),
   tool('read_result', 'One result in full, with the prompt and references it was made from.', { ...PROJECT, name: str('Its name, e.g. T3.') }, ['project', 'name']),
   tool('read_skill', 'Read a craft skill: how to prompt a model or how to edit. With no id, lists the skills.', { id: str('A skill id, e.g. sd25-pe or sd-editing.') }),
-  tool('search_library', "Search this film's Library: every picture and video it has used, including from Canvas. Returns items you can bring in with use_from_library.", { ...PROJECT, query: str('Words in the name. Empty lists the newest.'), kind: { type: 'string', enum: ['image', 'video'] } }, ['project']),
+  tool('search_library', "Search this film's Library: every picture, video and sound it has used, including from Canvas. Returns items you can bring in with use_from_library.", { ...PROJECT, query: str('Words in the name. Empty lists the newest.'), kind: { type: 'string', enum: ['image', 'video', 'audio'] } }, ['project']),
   tool('use_from_library', 'Bring a Library item into this film. It gets a name here.', { ...PROJECT, id: str('The Library item id.') }, ['project', 'id']),
   tool('add_shot', 'Add a shot to the shot list: after the last one, or after the shot named in after. It answers with its shot number. Renders nothing. Shoot it with generate_video and that shot.', { ...PROJECT, title: str('Its title.'), seconds: { type: 'number', description: 'Its length in seconds, if known.' }, text: str("What the shot is, in the director's words."), shot: str('Its shot number, only when the director gave one, e.g. "025".'), after: str('The shot it comes after, e.g. "020". It gets a number between that one and the next.') }, ['project', 'title']),
   tool('place', 'Give a result its place in the film: a picture to someone or something in Cast & World (it becomes their plate), a video to a shot. A new name in element adds them to Cast & World.', { ...PROJECT, name: str('The result, e.g. R1.'), element: str('Who or what the picture is, by name.'), kind: { type: 'string', enum: ELEMENT_KINDS }, description: str('A short description, for a new element.'), shot: str('For a video: the shot it is for, e.g. "020".') }, ['project', 'name']),
@@ -122,7 +123,7 @@ export const FILM_TOOLS = [
   tool('save_scene', 'Keep a layout from FilmJam in the film as a new plan. Renders nothing.', { ...PROJECT, scene: { type: 'object', description: 'The layout.' }, from: str('The plan it was changed from, if any.'), shot: str('The shot it is for, e.g. "020". Left out, it stays in the shot of the plan it was changed from; a new layout opens the next shot.') }, ['project', 'scene']),
   tool('grab_frame', 'Take one frame of a video as a picture in the film, from the master, to use as a reference. Renders nothing.', { ...PROJECT, name: str('The video, e.g. T3.'), at: { type: 'number', description: 'Seconds into it.' }, last: { type: 'boolean', description: 'Its last frame instead.' } }, ['project', 'name']),
   tool('edit_image', "Edit a picture from the director's words, optionally with their drawn marks. The new version sits beside the picture it edits. Returns when it is done.", { ...PROJECT, source: str('The picture to edit, e.g. R1.'), marked: str('The copy with their red marks on it, if they drew any.'), instruction: str("The director's words, unchanged."), label: str('What it is.') , image_model: IMAGE_MODEL }, ['project', 'source', 'instruction']),
-  tool('generate_video', 'Start a new take from a prompt and references. In the prompt, cite each reference by its name, e.g. @R1 or @T3, or by @ and the Cast & World name it is the plate of: every name cited must be in refs or video_refs, and code numbers them for the model. Returns at once; use wait.', { ...PROJECT, prompt: str('The prompt.'), refs: names('Reference pictures, in citation order.'), video_refs: names('Reference videos, in citation order.'), seconds: { type: 'number', description: 'Length in seconds.' }, ratio: str('e.g. 16:9, 9:16, adaptive.'), model: VIDEO_MODEL, quality: { type: 'string', enum: ['draft', 'final'], description: 'draft is 480p and can be finished later, on a model that drafts. final is the finished take now.' }, resolution: str('For a final: one the model renders finals at. Left out, 1080p on a model with MOV finals, else the model\'s own.'), audio: { type: 'boolean', description: 'Generate sound. Defaults to on.' }, label: str('What it is.'), shot: str('The shot it is for, e.g. "020". Left out, a rework stays in its parent\'s shot and a new take opens the next shot.'), parent: str('The result this one reworks, if any.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'prompt', 'seconds', 'quality']),
+  tool('generate_video', 'Start a new take from a prompt and references. In the prompt, cite each reference by its name, e.g. @R1, @T3 or @A1, or by @ and the Cast & World name it is the plate of: every name cited must be in refs, video_refs or audio_refs, and code numbers them for the model. Returns at once; use wait.', { ...PROJECT, prompt: str('The prompt.'), refs: names('Reference pictures, in citation order.'), video_refs: names('Reference videos, in citation order.'), audio_refs: names('Reference sounds, in citation order: a voice, music, ambience or an effect the take uses.'), seconds: { type: 'number', description: 'Length in seconds.' }, ratio: str('e.g. 16:9, 9:16, adaptive.'), model: VIDEO_MODEL, quality: { type: 'string', enum: ['draft', 'final'], description: 'draft is 480p and can be finished later, on a model that drafts. final is the finished take now.' }, resolution: str('For a final: one the model renders finals at. Left out, 1080p on a model with MOV finals, else the model\'s own.'), audio: { type: 'boolean', description: 'Generate sound. Defaults to on.' }, label: str('What it is.'), shot: str('The shot it is for, e.g. "020". Left out, a rework stays in its parent\'s shot and a new take opens the next shot.'), parent: str('The result this one reworks, if any.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'prompt', 'seconds', 'quality']),
   tool('edit_video', 'Start an edit of a video: only what the prompt names changes. It must read as an instruction and cite the source by its name, e.g. @T3; cite pictures by name too, each in refs. Length and shape follow the source. Always 1080p MOV: there is no draft edit. Returns at once; use wait.', { ...PROJECT, source: str('The video to edit, e.g. T3.'), prompt: str('The instruction.'), refs: names('Pictures the edit uses, in citation order.'), model: EDIT_MODEL, label: str('What it is.'), director_asked_retry: { type: 'boolean', description: 'Only when the director asked to render inputs that already failed.' } }, ['project', 'source', 'prompt']),
   tool('finish', 'Start the full-resolution final of a draft: the same picture, MOV. Returns at once; use wait.', { ...PROJECT, name: str('The draft.'), resolution: str('1080p or 4K.') }, ['project', 'name']),
   tool('wait', `Wait for renders to end, up to ${WAIT_LIMIT_S} seconds at a time. Name only renders a tool has returned. Call again for what is still running.`, { ...PROJECT, names: names('The renders.') }, ['project', 'names']),
@@ -133,8 +134,8 @@ export const FILM_TOOLS = [
   tool('archive', 'Take results or Library files out of sight, or bring them back. Renders nothing.', { ...PROJECT, ids: names('Version ids.'), urls: names('Library files that are not results of the film.'), archived: { type: 'boolean' } }, ['project', 'archived']),
   tool('forget_media', 'A file was deleted: take it out of the unplaced pool, and say what else still uses it. With ids, take archived results out of the film for good and say which files nothing uses any more.', { ...PROJECT, url: str('The file.'), ids: names('Archived version ids.') }, ['project']),
   tool('merge_film', 'Bring a Studio tab\'s copy of the film into the saved film, creating it if it is new.', { ...PROJECT, name: str('Its name, if it is new.'), studio: { type: 'object', description: 'The film as the tab holds it.' } }, ['project', 'studio']),
-  tool('write_prompt', "Write the prompt for a render under its model's prompt spec: a new video, an edit of a video, or a picture. Give a brief: the director's words unchanged where they describe what happens, and what you add, citing references by name. Pass the prompt it returns unchanged to generate_video, edit_video or generate_image; to change it, write it again. Renders nothing.", { ...PROJECT, for: { type: 'string', enum: ['video', 'video_edit', 'image'] }, brief: str("What the render shows: the director's words unchanged, and what you add."), refs: names('Reference pictures, in citation order.'), video_refs: names('Reference videos, for a new video.'), source: str('The video an edit changes.'), model: str('The model it renders on, only when the director named one.') }, ['project', 'for', 'brief']),
-  tool('enhance_prompt', "Rewrite a video prompt under the model's prompt skill, for the director to read before anything renders. Citations, dialogue and events stay. Renders nothing.", { ...PROJECT, prompt: str('The prompt.'), refs: names('Reference pictures.'), video_refs: names('Reference videos.'), model: VIDEO_MODEL }, ['project', 'prompt']),
+  tool('write_prompt', "Write the prompt for a render under its model's prompt spec: a new video, an edit of a video, or a picture. Give a brief: the director's words unchanged where they describe what happens, and what you add, citing references by name. Pass the prompt it returns unchanged to generate_video, edit_video or generate_image; to change it, write it again. Renders nothing.", { ...PROJECT, for: { type: 'string', enum: ['video', 'video_edit', 'image'] }, brief: str("What the render shows: the director's words unchanged, and what you add."), refs: names('Reference pictures, in citation order.'), video_refs: names('Reference videos, for a new video.'), audio_refs: names('Reference sounds, for a new video.'), source: str('The video an edit changes.'), model: str('The model it renders on, only when the director named one.') }, ['project', 'for', 'brief']),
+  tool('enhance_prompt', "Rewrite a video prompt under the model's prompt skill, for the director to read before anything renders. Citations, dialogue and events stay. Renders nothing.", { ...PROJECT, prompt: str('The prompt.'), refs: names('Reference pictures.'), video_refs: names('Reference videos.'), audio_refs: names('Reference sounds.'), model: VIDEO_MODEL }, ['project', 'prompt']),
   tool('assemble', "Join each shot's picked take (newest where none is picked), in shot order, into one cut. Answers with the order it used. Renders nothing.", { ...PROJECT, without_missing: { type: 'boolean', description: 'Only when the director agreed to leave out shots with no take yet.' } }, ['project']),
   tool('settle_renders', 'Record every render of this film that has ended.', PROJECT, ['project']),
   tool('results', 'The film for the preview.', PROJECT, ['project']),
@@ -142,7 +143,10 @@ export const FILM_TOOLS = [
   tool('save_transcript', 'Save the session.', { ...PROJECT, transcript: { type: 'array', items: { type: 'object' } } }, ['project', 'transcript']),
 ];
 
-const typeOf = (v) => (v.kind === 'take' || v.kind === 'cut' ? 'video' : v.kind === 'plate' ? 'image' : v.kind === 'plan' ? 'plan' : null);
+const typeOf = (v) => (v.kind === 'take' || v.kind === 'cut' ? 'video' : v.kind === 'plate' ? 'image' : v.kind === 'plan' ? 'plan' : v.kind === 'audio' ? 'audio' : null);
+// What a result is, in the words a refusal uses.
+const A = { image: 'a picture', video: 'a video', plan: 'a plan', audio: 'a sound' };
+const KIND_OF = { image: 'plate', video: 'take', audio: 'audio' };
 const mediaOf = (v) => v.cacheUrl || v.url;
 const media = (s) => containersOf(s).flatMap(({ ref, c, label, scope }) => (c?.versions || []).map((v) => ({ ref, v, c, label, scope }))).sort((a, b) => (b.v.at || 0) - (a.v.at || 0)).filter((x) => typeOf(x.v));
 const byName = (s, id) => media(s).find((x) => x.v.id === id)?.v.name || null;
@@ -179,7 +183,7 @@ const fail = (message) => { throw new Error(message); };
 // Words the brief quotes (a line someone says, a sign's text) survive a written prompt as written.
 const quotedIn = (text) => [...String(text).matchAll(/["“]([^"”]{3,})["”]|\{([^}]{3,})\}/g)].map((m) => (m[1] || m[2]).trim()).filter((q) => q.split(/\s+/).length >= 2);
 const flat = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const toNumber = (t) => String(t).replace(/\[\s*Image\s+(\d+)\s*\]/gi, '@Image$1').replace(/@\s*video\s*(\d+)/gi, '@Video$1');
+const toNumber = (t) => String(t).replace(/\[\s*Image\s+(\d+)\s*\]/gi, '@Image$1').replace(/@\s*video\s*(\d+)/gi, '@Video$1').replace(/@\s*audio\s*(\d+)/gi, '@Audio$1');
 const imageModelFor = (picked) => (!picked ? defaultImageModelKey() : IMAGE_KEYS.includes(picked) ? picked : fail(`No image model ${picked}. Models: ${IMAGE_KEYS.join(', ')}.`));
 const queues = new Map();
 const oneAtATime = (id, work) => {
@@ -198,7 +202,7 @@ const countSave = (id) => saves.set(id, savesOf(id) + 1);
 
 // Prompts cite references by name, so adding, dropping or reordering them can't make a citation mean
 // a different picture. The numbers the models read are made here, from this render's own lists.
-const NUMBERED = /(?:@|\[|\()\s*(?:image|video)\s?\d+/i;
+const NUMBERED = /(?:@|\[|\()\s*(?:image|video|audio)\s?\d+/i;
 const CITATION = /@([\p{L}\p{N}_]+(?:-[\p{L}\p{N}_]+)*)/gu;
 // A name typed with a typographic dash is the same name.
 const plainDashes = (t) => String(t).replace(DASHES, '-');
@@ -209,11 +213,11 @@ const dropUnusedOutside = (prompt, inRender) => String(prompt).replace(UNUSED, (
   const kept = body.split('\n').filter((line) => [...line.matchAll(CITATION)].every(([, word]) => inRender(word)));
   return kept.some((l) => l.trim()) ? `${head}\n${kept.join('\n')}` : '';
 }).replace(/\n{3,}/g, '\n\n').trim();
-export const citeNumbers = (given, resolve, { images = [], videos = [], imageTag = (n) => `@Image${n}` }) => {
+export const citeNumbers = (given, resolve, { images = [], videos = [], audios = [], imageTag = (n) => `@Image${n}` }) => {
   const prompt = plainDashes(given);
   const numbered = NUMBERED.exec(prompt);
   if (numbered) fail(`Cite references by name, like @R1, not "${numbered[0]}".`);
-  const ids = new Set([...images, ...videos].map((v) => v.id));
+  const ids = new Set([...images, ...videos, ...audios].map((v) => v.id));
   const inRender = (word) => { try { return ids.has(resolve(word).id); } catch { return false; } };
   return dropUnusedOutside(prompt, inRender).replace(CITATION, (whole, word) => {
     const { id, name } = resolve(word);
@@ -221,6 +225,8 @@ export const citeNumbers = (given, resolve, { images = [], videos = [], imageTag
     if (image >= 0) return imageTag(image + 1);
     const video = videos.findIndex((v) => v.id === id);
     if (video >= 0) return `@Video${video + 1}`;
+    const audio = audios.findIndex((v) => v.id === id);
+    if (audio >= 0) return `@Audio${audio + 1}`;
     return fail(`The prompt cites ${whole} (${name}), which is not a reference of this render. Add it to the references, or rewrite that part of the prompt.`);
   });
 };
@@ -320,27 +326,47 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
   // A prompt as its render's names, whichever way it was stored.
   const namedPrompt = (s, v) => String(v.prompt || '')
     .replace(/@image\s?(\d+)/gi, (whole, n) => { const name = (v.refs || [])[n - 1]; return name ? `@${name}` : whole; })
-    .replace(/@video\s?(\d+)/gi, (whole, n) => { const name = (v.edit ? [byName(s, v.parent)] : v.video_refs || [])[n - 1]; return name ? `@${name}` : whole; });
+    .replace(/@video\s?(\d+)/gi, (whole, n) => { const name = (v.edit ? [byName(s, v.parent)] : v.video_refs || [])[n - 1]; return name ? `@${name}` : whole; })
+    .replace(/@audio\s?(\d+)/gi, (whole, n) => { const name = (v.audio_refs || [])[n - 1]; return name ? `@${name}` : whole; });
   const ready = (x) => {
     if (x.v.status === 'running' || x.v.status === 'failed' || x.v.status === 'rejected') fail(`${x.v.name} is ${x.v.status}.`);
     return x.v;
   };
   const pictures = (s, list = []) => list.map((n) => {
     const x = find(s, n);
-    if (typeOf(x.v) !== 'image') fail(`${x.v.name} is ${typeOf(x.v) === 'plan' ? 'a plan' : 'a video'}, not a picture.`);
+    if (typeOf(x.v) !== 'image') fail(`${x.v.name} is ${A[typeOf(x.v)]}, not a picture.`);
     return ready(x);
   });
   const videos = (s, list = []) => list.map((n) => {
     const x = find(s, n);
-    if (typeOf(x.v) !== 'video') fail(`${x.v.name} is ${typeOf(x.v) === 'plan' ? 'a plan' : 'a picture'}, not a video.`);
+    if (typeOf(x.v) !== 'video') fail(`${x.v.name} is ${A[typeOf(x.v)]}, not a video.`);
     return ready(x);
   });
+  const sounds = (s, list = []) => list.map((n) => {
+    const x = find(s, n);
+    if (typeOf(x.v) !== 'audio') fail(`${x.v.name} is ${A[typeOf(x.v)]}, not a sound.`);
+    return ready(x);
+  });
+  // What the model takes of reference sound: how many clips, how long each and together, and how many
+  // references of every type in one render.
+  const fitSounds = (model, clips, others) => {
+    if (!clips.length) return;
+    const cap = videoTraits(model).audioRefs;
+    if (!cap) fail(`${videoName(model)} takes no reference sound here. Models that do: ${VIDEO_KEYS.filter((k) => videoTraits(k).audioRefs).join(', ')}.`);
+    if (clips.length > cap.clips) fail(`${model} takes ${cap.clips} sounds at most, not ${clips.length}.`);
+    const [lo, hi] = ASSET_SPEC.audio.seconds;
+    const off = clips.find((v) => !(v.seconds >= lo && v.seconds <= hi));
+    if (off) fail(`${off.name} is ${off.seconds || 0} s. A reference sound runs ${lo} to ${hi} s.`);
+    const total = Math.round(clips.reduce((n, v) => n + v.seconds, 0) * 100) / 100;
+    if (total > cap.seconds) fail(`The sounds run ${total} s together (${clips.map((v) => `${v.name} ${v.seconds} s`).join(', ')}). ${model} takes ${cap.seconds} s of reference sound in all.`);
+    if (clips.length + others > cap.assets) fail(`${model} takes ${cap.assets} references in all, not ${clips.length + others}.`);
+  };
   // A written prompt keeps every reference the brief cites and every word it quotes: one corrective
   // ask, then nothing is written. `run` takes what to add to the brief and returns the prompt in
   // numbers (@Image1, @Video1).
   // What a prompt in numbers lost of the brief: its citations and the words it quotes.
   const lostOf = (numbered, brief) => {
-    const cites = [...new Set([...numbered.matchAll(/@(Image|Video)(\d+)/g)].map((m) => m[0]))];
+    const cites = [...new Set([...numbered.matchAll(/@(Image|Video|Audio)(\d+)/g)].map((m) => m[0]))];
     const quotes = quotedIn(brief);
     return (t) => [...cites.filter((c) => !new RegExp(`${c}\\b`, 'i').test(t)), ...quotes.filter((q) => !flat(t).includes(flat(q))).map((q) => `"${q}"`)];
   };
@@ -353,19 +379,20 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     if (lost.length) fail(`The written prompt dropped ${named(lost.join(', '))}. Nothing was written: write it again.`);
     return out;
   };
-  const withNames = (text, list, clips) => String(text)
+  const withNames = (text, list, clips, heard = []) => String(text)
     .replace(/@Image\s*(\d+)/gi, (whole, n) => (list[n - 1] ? `@${list[n - 1].name}` : whole))
-    .replace(/@Video\s*(\d+)/gi, (whole, n) => (clips[n - 1] ? `@${clips[n - 1].name}` : whole));
+    .replace(/@Video\s*(\d+)/gi, (whole, n) => (clips[n - 1] ? `@${clips[n - 1].name}` : whole))
+    .replace(/@Audio\s*(\d+)/gi, (whole, n) => (heard[n - 1] ? `@${heard[n - 1].name}` : whole));
   // The film's people, as its shot list names them: who a character cue in a text can be.
   const peopleOf = (s) => s.shotList?.people || [];
-  const writeVideo = async (s, brief, list, clips, roster, model) => {
-    const numbered = citeNumbers(brief, resolver(s), { images: list, videos: clips });
+  const writeVideo = async (s, brief, list, clips, roster, model, heard = []) => {
+    const numbered = citeNumbers(brief, resolver(s), { images: list, videos: clips, audios: heard });
     // Compose checks the citations and quoted words of the brief with its own checks, in one pass.
     const lostIn = lostOf(numbered, brief);
     const asNumbers = (o) => toNumber([o.action, o.audio].filter(Boolean).join('\n'));
     const out = await composeShotAction({ text: numbered, references: list.map(mediaOf), roster, modelKey: model, derive: false, people: peopleOf(s), keep: (o) => lostIn(asNumbers(o)) }, ctx)
-      .catch((e) => { throw new Error(withNames(e.message, list, clips)); });
-    return withNames(asNumbers(out), list, clips);
+      .catch((e) => { throw new Error(withNames(e.message, list, clips, heard)); });
+    return withNames(asNumbers(out), list, clips, heard);
   };
   const inLibrary = (v, name, projectId) => api.post('/api/film/library?action=add', { url: mediaOf(v), assetId: v.assetId || null, name: v.label || name, kind: typeOf(v), project: projectId });
   // A poster is only the still a card shows before its video plays. A video with none is whole, so a
@@ -715,8 +742,9 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         : await api.post('/api/film/preserve', { url, name: label });
       const source = staged.cacheUrl || staged.url || url;
       const facts = await probe(source);
-      if (!/^(image|video)$/.test(facts.type)) fail('Only pictures and videos can be added.');
-      const added = await addNew(project, { url: source, assetId: staged.assetId || null, label, kind: facts.type === 'video' ? 'take' : 'plate', by: 'you', footage: facts.type === 'video', status: 'review', seconds: facts.seconds || null, width: facts.width, height: facts.height, ...(facts.type === 'video' ? { posterUrl: await poster(source) } : {}) });
+      if (!KIND_OF[facts.type]) fail('Only pictures, videos and sounds can be added.');
+      if (facts.type === 'audio' && !ASSET_SPEC.audio.formats.includes(facts.format)) fail(`A sound is an mp3 or wav file, not ${facts.format || 'this format'}.`);
+      const added = await addNew(project, { url: source, assetId: staged.assetId || null, label, kind: KIND_OF[facts.type], by: 'you', footage: facts.type === 'video', status: 'review', seconds: facts.seconds || null, ...(facts.type === 'audio' ? {} : { width: facts.width, height: facts.height }), ...(facts.type === 'video' ? { posterUrl: await poster(source) } : {}) });
       await api.post('/api/film/library?action=add', { url: source, assetId: staged.assetId || null, name: label || added.name, kind: facts.type, project });
       return { ...added, facts, ...(staged.assetId ? {} : { not_usable_as_reference: staged.assetError || 'It is not in the Asset Library.' }) };
     },
@@ -739,7 +767,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
     read_result: async ({ project, name }) => {
       const { studio: s } = await load(project);
       const x = find(s, name);
-      return { ...brief(s, x), prompt: namedPrompt(s, x.v), refs: x.v.refs || [], video_refs: x.v.video_refs || [], model: x.v.model, ratio: x.v.ratio, ...(x.v.plan ? { plan: x.v.plan } : {}), ...(x.v.scene ? { scene: x.v.scene, text: x.v.text } : {}) };
+      return { ...brief(s, x), prompt: namedPrompt(s, x.v), refs: x.v.refs || [], video_refs: x.v.video_refs || [], ...(x.v.audio_refs?.length ? { audio_refs: x.v.audio_refs } : {}), model: x.v.model, ratio: x.v.ratio, ...(x.v.plan ? { plan: x.v.plan } : {}), ...(x.v.scene ? { scene: x.v.scene, text: x.v.text } : {}) };
     },
 
     read_skill: async ({ id } = {}) => {
@@ -764,7 +792,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const there = media(s).find((x) => mediaOf(x.v) === it.url);
       if (there) return brief(s, there);
       const facts = await probe(it.url);
-      return addNew(project, { url: it.url, assetId: it.assetId || null, label: it.name, kind: facts.type === 'video' ? 'take' : 'plate', by: 'you', footage: facts.type === 'video', status: 'review', seconds: facts.seconds || null, libraryId: it.id });
+      if (!KIND_OF[facts.type]) fail('Only pictures, videos and sounds can be added.');
+      return addNew(project, { url: it.url, assetId: it.assetId || null, label: it.name, kind: KIND_OF[facts.type], by: 'you', footage: facts.type === 'video', status: 'review', seconds: facts.seconds || null, libraryId: it.id });
     },
 
     // A shot added by hand is filed under a scene of its own, as the shot list files each of its
@@ -791,13 +820,13 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         if (x.ref.at !== 'unplaced') fail(`${x.v.name} already has its place: ${x.label}.`);
         const without = updateContainer(s, UNPLACED, (c) => ({ ...c, versions: c.versions.filter((v) => v.id !== x.v.id) }));
         if (shot) {
-          if (typeOf(x.v) !== 'video') fail(`${x.v.name} is a picture: a shot takes videos.`);
+          if (typeOf(x.v) !== 'video') fail(`${x.v.name} is ${A[typeOf(x.v)]}: a shot takes videos.`);
           const code = codeNamed(shot);
           const record = recordOf(s, code);
           const moved = { ...x.v, shot: code, shotAt: now() };
           return [record ? addVersion(without, takesAt(record), moved) : patchVersion(s, x.ref, x.v.id, { shot: code, shotAt: now() }), answerFor(x.v.id)];
         }
-        if (typeOf(x.v) !== 'image') fail(`${x.v.name} is a video: Cast & World takes pictures.`);
+        if (typeOf(x.v) !== 'image') fail(`${x.v.name} is ${A[typeOf(x.v)]}: Cast & World takes pictures.`);
         const known = s.elements.find((e) => e.name.toLowerCase() === String(element).trim().toLowerCase());
         if (!known && !ELEMENT_KINDS.includes(kind)) fail(`${element} is new: say its kind (${ELEMENT_KINDS.join(', ')}).`);
         const el = known || newElement({ kind, name: element, desc: description });
@@ -1176,7 +1205,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
 
     // The rewrite works in the numbers the skill knows; the director reads names. Whatever the
     // rewrite drops of what was cited gets one corrective ask, then their prompt stands.
-    write_prompt: async ({ project, for: kind, brief, refs = [], video_refs = [], source, model }) => {
+    write_prompt: async ({ project, for: kind, brief, refs = [], video_refs = [], audio_refs = [], source, model }) => {
       if (!String(brief || '').trim()) fail('The brief is empty.');
       if (!['video', 'video_edit', 'image'].includes(kind)) fail('Say what the prompt is for: video, video_edit or image.');
       const { studio: s } = await load(project);
@@ -1212,16 +1241,18 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
         return { prompt: withNames(prompt, list, [src]), model: key };
       }
       const clips = videos(s, video_refs);
-      return { prompt: await writeVideo(s, brief, list, clips, roster, key), model: key };
+      const heard = sounds(s, audio_refs);
+      fitSounds(key, heard, list.length + clips.length);
+      return { prompt: await writeVideo(s, brief, list, clips, roster, key, heard), model: key };
     },
 
     // The director's own prompt, rewritten under the model's skill for them to read first.
-    enhance_prompt: async ({ project, prompt, refs = [], video_refs = [], model = defaultVideoModelKey() }) => {
+    enhance_prompt: async ({ project, prompt, refs = [], video_refs = [], audio_refs = [], model = defaultVideoModelKey() }) => {
       if (!String(prompt || '').trim()) fail('The prompt is empty.');
       const { studio: s } = await load(project);
       const list = pictures(s, refs);
       const roster = list.map((v, i) => `image ${i + 1}: ${describeAsset(s, find(s, v.name)).title}`);
-      return { prompt: await writeVideo(s, prompt, list, videos(s, video_refs), roster, model) };
+      return { prompt: await writeVideo(s, prompt, list, videos(s, video_refs), roster, model, sounds(s, audio_refs)) };
     },
 
     grab_frame: async ({ project, name, at, last = false }) => {
@@ -1265,7 +1296,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       return added;
     },
 
-    generate_video: async ({ project, prompt, refs = [], video_refs = [], seconds, ratio = '16:9', model = defaultVideoModelKey(), quality, resolution: askedRes, audio = true, label = '', shot: asked, shot_id, parent, director_asked_retry = false }) => {
+    generate_video: async ({ project, prompt, refs = [], video_refs = [], audio_refs = [], seconds, ratio = '16:9', model = defaultVideoModelKey(), quality, resolution: askedRes, audio = true, label = '', shot: asked, shot_id, parent, director_asked_retry = false }) => {
       if (!String(prompt || '').trim()) fail('The prompt is empty.');
       if (!VIDEO_KEYS.includes(model)) fail(`No video model ${model}. Models: ${VIDEO_KEYS.join(', ')}.`);
       if (!['draft', 'final'].includes(quality)) fail('Say the quality: draft or final.');
@@ -1280,7 +1311,9 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const { studio: s } = await load(project);
       const list = pictures(s, refs);
       const clips = videos(s, video_refs);
-      const sent = citeNumbers(prompt, resolver(s), { images: list, videos: clips });
+      const heard = sounds(s, audio_refs);
+      fitSounds(model, heard, list.length + clips.length);
+      const sent = citeNumbers(prompt, resolver(s), { images: list, videos: clips, audios: heard });
       const parentId = parent ? find(s, parent).v.id : null;
       const parentAt = parent ? find(s, parent).ref : null;
       // The shot it is for: the one named (a planned shot's takes sit on its record), else its parent's,
@@ -1289,16 +1322,17 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       const record = named ? recordOf(s, named) : null;
       const where = shot_id ? shotRef(s, shot_id) : record ? takesAt(record) : !named && parentAt?.at === 'take' ? parentAt : UNPLACED;
       const shot = named || (shot_id ? (film) => findShot(film, where.sceneId, shot_id)?.code : parentId ? shotOfSource(parentId) : openShot);
-      const fingerprint = fingerprintOf({ prompt, refs: list.map((v) => v.name), clips: clips.map((v) => v.name), seconds, ratio, model, quality, resolution });
+      const fingerprint = fingerprintOf({ prompt, refs: list.map((v) => v.name), clips: clips.map((v) => v.name), ...(heard.length ? { sounds: heard.map((v) => v.name) } : {}), seconds, ratio, model, quality, resolution });
       refuseFailed(s, fingerprint, director_asked_retry);
       const draft = quality === 'draft';
-      const base = { kind: 'take', shot, label, prompt, refs: list.map((v) => v.name), video_refs: clips.map((v) => v.name), model, seconds, ratio, res: draft ? DRAFT_RES : resolution, isDraft: draft, fingerprint, ...(parentId ? { parent: parentId } : {}), ...(where.at === 'take' ? { used: usedOf(s, findShot(s, where.sceneId, where.shotId)) } : {}) };
+      const base = { kind: 'take', shot, label, prompt, refs: list.map((v) => v.name), video_refs: clips.map((v) => v.name), ...(heard.length ? { audio_refs: heard.map((v) => v.name) } : {}), model, seconds, ratio, res: draft ? DRAFT_RES : resolution, isDraft: draft, fingerprint, ...(parentId ? { parent: parentId } : {}), ...(where.at === 'take' ? { used: usedOf(s, findShot(s, where.sceneId, where.shotId)) } : {}) };
       return start(project, base, async () => {
-        const ids = await assetsOf(project, [...list, ...clips]);
+        const ids = await assetsOf(project, [...list, ...clips, ...heard]);
         const assetIds = ids.slice(0, list.length);
-        const clipIds = ids.slice(list.length);
+        const clipIds = ids.slice(list.length, list.length + clips.length);
+        const soundIds = ids.slice(list.length + clips.length);
         return startTake({
-        motion: sent, refUrls: list.map(mediaOf), refRoles: [], durationSec: seconds, resolution: draft ? DRAFT_RES : resolution, ratio, generateAudio: audio, modelKey: model, draft, outputFormat: draft || !master ? null : 'mov', videoRefUrls: clipIds.map((a) => `asset://${a}`),
+        motion: sent, refUrls: list.map(mediaOf), refRoles: [], durationSec: seconds, resolution: draft ? DRAFT_RES : resolution, ratio, generateAudio: audio, modelKey: model, draft, outputFormat: draft || !master ? null : 'mov', videoRefUrls: clipIds.map((a) => `asset://${a}`), audioRefUrls: soundIds.map((a) => `asset://${a}`),
       }, assetIds, ctx, { nameOf: (u) => list.find((v) => mediaOf(v) === u)?.name || 'a reference picture' });
       }, where);
     },
@@ -1332,7 +1366,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       if (!finals.includes(resolution)) fail(`${d.model} finishes drafts at ${finals.join(' or ')}, not ${resolution}.`);
       const fingerprint = fingerprintOf({ finish: d.name, resolution });
       refuseFailed(s, fingerprint, false);
-      const base = { kind: 'take', final: true, shot: shotOfSource(d.id), label: d.label, prompt: d.prompt, parent: d.id, refs: d.refs, model: d.model, seconds: d.seconds, ratio: d.ratio, res: resolution, fingerprint, ...(d.used ? { used: d.used } : {}), ...(d.posterUrl ? { posterUrl: d.posterUrl } : {}) };
+      const base = { kind: 'take', final: true, shot: shotOfSource(d.id), label: d.label, prompt: d.prompt, parent: d.id, refs: d.refs, ...(d.audio_refs ? { audio_refs: d.audio_refs } : {}), model: d.model, seconds: d.seconds, ratio: d.ratio, res: resolution, fingerprint, ...(d.used ? { used: d.used } : {}), ...(d.posterUrl ? { posterUrl: d.posterUrl } : {}) };
       return start(project, base, () => finishDraft({ draftTaskId: d.draft.taskId, modelKey: d.draft.modelKey, resolution, outputFormat: 'mov' }, ctx), onShot(find(s, d.name).ref));
     },
 
@@ -1381,6 +1415,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', withF
       if (v.status === 'failed') return brief(s, x);
       const url = mediaOf(v);
       const facts = await probe(url);
+      // A sound is only measured: nothing here can hear it.
+      if (typeOf(v) === 'audio') return { ...brief(s, x), facts };
       const refs = (v.refs || []).map((n) => media(s).find((y) => y.v.name === n)).filter((y) => y && typeOf(y.v) === 'image' && mediaOf(y.v));
       let shown = [url];
       let frameTimes = null;

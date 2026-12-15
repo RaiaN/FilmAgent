@@ -41,6 +41,7 @@ export const resultToEdit = (results, word) => {
   const r = results.find((x) => x.name.toLowerCase() === key || String(x.mention || '').toLowerCase() === key);
   if (!r) throw new Error(`Nothing in this film is called @${word.replace(/^@/, '')}.`);
   if (r.type === 'plan') throw new Error(`${r.name} is a plan. Edit its schematic, or plan again.`);
+  if (r.type === 'audio') throw new Error(`${r.name} is a sound. The Edit workbench takes a picture or a video.`);
   if (r.status === 'running' || r.status === 'failed') throw new Error(`${r.name} is ${r.status === 'running' ? 'still rendering' : 'a failed render'}.`);
   return r;
 };

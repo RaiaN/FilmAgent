@@ -16,7 +16,7 @@ import { FILM_COMMANDS, createWorkbenches, filmAgentExtension, resultToEdit } fr
 import { RENDERS, agentSkill, createRunRules, filmStateLines } from '../utils/film/agentRules.mjs';
 
 const BASE = process.env.FILM_TOOLS_URL || 'http://localhost:3000';
-const TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime' };
+const TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
 // Tools the harness uses for the agent: it never picks a project, files arrive as attachments, and the
 // script is the director's own.
 const HARNESS_ONLY = ['ensure_project', 'read_skill', 'add_media', 'archive', 'forget_media', 'enhance_prompt', 'merge_film', 'settle_renders', 'results', 'read_transcript', 'save_transcript', 'save_scene', 'write_screenplay', 'set_script', 'scene_views'];

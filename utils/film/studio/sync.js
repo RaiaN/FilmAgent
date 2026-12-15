@@ -6,7 +6,7 @@ import { allVersions } from './model';
 
 const FINISHED_STATUS = { review: 1, kept: 2, picked: 2, rejected: 2, failed: 2 };
 const rank = (v) => FINISHED_STATUS[v.status] || 0;
-const typeOf = (v) => (v.kind === 'take' || v.kind === 'cut' ? 'video' : v.kind === 'plate' ? 'image' : v.kind === 'plan' ? 'plan' : null);
+const typeOf = (v) => (v.kind === 'take' || v.kind === 'cut' ? 'video' : v.kind === 'plate' ? 'image' : v.kind === 'plan' ? 'plan' : v.kind === 'audio' ? 'audio' : null);
 
 const mergeVersion = (a, b) => {
   // The further along wins: a render the other side still sees running has finished here.
@@ -124,14 +124,14 @@ export const withRemovals = (before, now, at = Date.now()) => {
   return { ...now, removed: { ...(now.removed || {}), ...Object.fromEntries(gone.map((id) => [id, at])) } };
 };
 
-// Every picture and video has a short name for the session and Studio alike: R1, T3. Oldest first,
+// Every picture, video and sound has a short name for the session and Studio alike: R1, T3, A1. Oldest first,
 // and a name is never used twice.
 export const nameVersions = (s) => {
   const unnamed = allVersions(s).filter((x) => typeOf(x.v) && !x.v.name).sort((a, b) => (a.v.at || 0) - (b.v.at || 0));
   if (!unnamed.length) return s;
   const names = { ...(s.names || {}) };
   const given = new Map(unnamed.map(({ v }) => {
-    const prefix = { video: 'T', plan: 'P' }[typeOf(v)] || 'R';
+    const prefix = { video: 'T', plan: 'P', audio: 'A' }[typeOf(v)] || 'R';
     names[prefix] = (names[prefix] || 0) + 1;
     return [v.id, `${prefix}${names[prefix]}`];
   }));

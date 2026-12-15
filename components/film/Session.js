@@ -127,6 +127,7 @@ export const parseCommand = (text, results, commands = []) => {
   const r = results.find((x) => x.name.toLowerCase() === key || String(x.mention || '').toLowerCase() === key);
   if (!r) return { error: `Nothing in this film is called @${target[1]}.` };
   if (r.type === 'plan') return { error: `${r.name} is a plan. Edit its schematic, or plan again.` };
+  if (r.type === 'audio') return { error: `${r.name} is a sound. /edit takes a picture or a video.` };
   if (r.status === 'running' || r.status === 'failed') return { error: `${r.name} is ${r.status === 'running' ? 'still rendering' : 'a failed render'}.` };
   return { command: 'edit', result: r, words: target[2].trim() };
 };
@@ -143,10 +144,10 @@ export const putMention = (text, { start }, caret, name) => {
 };
 
 // Names in the conversation open that result on the right.
-const Names = ({ text, onShow, results = [] }) => String(text || '').split(/(@[\p{L}\p{N}_-]+|\b[RT]\d+\b)/gu).map((part, i) => {
+const Names = ({ text, onShow, results = [] }) => String(text || '').split(/(@[\p{L}\p{N}_-]+|\b[RTA]\d+\b)/gu).map((part, i) => {
   const word = part.replace('@', '');
-  const r = /^@|^[RT]\d+$/.test(part) ? results.find((x) => x.name === word || (x.mention || '').toLowerCase() === word.toLowerCase()) : null;
-  if (r || /^@?[RT]\d+$/.test(part)) return <span key={i} role="button" onClick={() => onShow(r?.name || word)} style={{ fontFamily: MONO, color: C.accent, fontWeight: 600, cursor: 'pointer' }}>{part}</span>;
+  const r = /^@|^[RTA]\d+$/.test(part) ? results.find((x) => x.name === word || (x.mention || '').toLowerCase() === word.toLowerCase()) : null;
+  if (r || /^@?[RTA]\d+$/.test(part)) return <span key={i} role="button" onClick={() => onShow(r?.name || word)} style={{ fontFamily: MONO, color: C.accent, fontWeight: 600, cursor: 'pointer' }}>{part}</span>;
   return part;
 });
 
@@ -346,7 +347,7 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
               <RefList tone="dark" options={options} active={active} onActive={setActive} onChoose={choose} onBrowse={openDrawer} empty={results.length ? 'Nothing matches.' : 'Nothing in this film yet. Attach something or ask for it.'} />
             </div>
           )}
-          <input ref={picker} type="file" multiple accept="image/*,video/*,application/pdf,.pdf" hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
+          <input ref={picker} type="file" multiple accept="image/*,video/*,audio/mpeg,audio/wav,.mp3,.wav,application/pdf,.pdf" hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
           <Button type="text" shape="circle" icon={<IconAttachment />} aria-label="Attach" onClick={() => picker.current?.click()} style={{ flex: '0 0 auto', color: C.text }} />
           <Button type="text" shape="circle" icon={<IconApps />} aria-label="Browse" title="Browse everything in the film" onClick={openDrawer} style={{ flex: '0 0 auto', color: C.text }} />
           <Input.TextArea className="st-bare" aria-label="Say what you want" value={text} onChange={(v, e) => { setText(v); setCaret(e?.target?.selectionStart ?? v.length); setClosed(false); setActive(0); }} onKeyDown={onKeys} onKeyUp={readCaret} onClick={readCaret} autoSize={{ minRows: 1, maxRows: 8 }} onPressEnter={(e) => { if (e.shiftKey) return; e.preventDefault(); if (commands.length) useCommand(commands[0]); else if (options.length) choose(options[Math.min(active, options.length - 1)]); else send(); }} placeholder={busy ? 'Add something while it works' : 'Say what you want, @ for anything'} style={{ fontSize: 15, lineHeight: 1.5 }} />

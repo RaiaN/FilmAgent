@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Input, Select } from '@arco-design/web-react';
-import { IconClose, IconLoading, IconExclamationCircle, IconPlus } from '@arco-design/web-react/icon';
+import { IconClose, IconLoading, IconExclamationCircle, IconPlus, IconSound } from '@arco-design/web-react/icon';
 import { C, MONO, thumbOf } from '../studio/ui';
 import { usePlayable } from './usePlayable';
 
@@ -9,7 +9,7 @@ import { usePlayable } from './usePlayable';
 // can do to the project, and it renders nothing.
 
 const SORTS = [{ label: 'Newest first', value: 'new' }, { label: 'Oldest first', value: 'old' }, { label: 'By name', value: 'name' }];
-const KINDS = [{ label: 'Everything', value: '' }, { label: 'Videos', value: 'video' }, { label: 'Pictures', value: 'image' }, { label: 'Yours', value: 'you' }, { label: 'Rendering', value: 'running' }, { label: 'Failed', value: 'failed' }];
+const KINDS = [{ label: 'Everything', value: '' }, { label: 'Videos', value: 'video' }, { label: 'Pictures', value: 'image' }, { label: 'Sounds', value: 'audio' }, { label: 'Yours', value: 'you' }, { label: 'Rendering', value: 'running' }, { label: 'Failed', value: 'failed' }];
 const BY = { you: 'yours', generated: 'generated', edit: 'edit', final: 'final' };
 // The director's decision on a result, shown wherever the result is.
 const DECIDED = { rejected: ['Rejected', C.muted] };
@@ -53,6 +53,7 @@ const PictureScreen = ({ r, big }) => {
   const fill = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain', display: 'block' };
   if (problem) return <div style={{ ...box, height: 'auto', minHeight: 120, color: C.bad, padding: 24, textAlign: 'center' }}>{problem}</div>;
   if (!url) return <div style={{ ...box, height: 'auto', minHeight: 120 }}><span className="st-pulse">Preparing the preview</span></div>;
+  if (r.type === 'audio') return <div style={{ ...box, height: 'auto', minHeight: 120, padding: 24, boxSizing: 'border-box' }}><audio key={url} src={url} controls preload="metadata" style={{ width: 'min(560px, 100%)' }} /></div>;
   if (r.type === 'video') return <div style={box}><video key={url} src={url} controls playsInline style={fill} preload={big ? 'auto' : 'metadata'} /></div>;
   return <div style={box}><img src={thumbOf(url, 1600)} alt={r.name} decoding="async" style={fill} /></div>;
 };
@@ -72,7 +73,7 @@ const Thumb = ({ r, on, select, parent }) => {
         )}
         {r.status === 'failed' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: C.bad }}><IconExclamationCircle />Failed</span>}
         {r.status !== 'running' && r.status !== 'failed' && r.type === 'plan' && !r.url && <span style={{ position: 'absolute', inset: '30px 10px 8px', fontSize: 10.5, lineHeight: 1.45, color: C.text, fontFamily: MONO, overflow: 'hidden', whiteSpace: 'pre-wrap' }}>{r.text}</span>}
-        {r.status !== 'running' && r.status !== 'failed' && (r.type !== 'plan' || r.url) && (under ? <img src={thumbOf(under, 320)} alt="" loading="lazy" decoding="async" style={{ ...THUMB_FILL, opacity: r.status === 'rejected' ? 0.45 : 1 }} /> : <ThumbVideo r={r} />)}
+        {r.status !== 'running' && r.status !== 'failed' && (r.type !== 'plan' || r.url) && (under ? <img src={thumbOf(under, 320)} alt="" loading="lazy" decoding="async" style={{ ...THUMB_FILL, opacity: r.status === 'rejected' ? 0.45 : 1 }} /> : r.type === 'audio' ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: 13, color: C.text, fontFamily: MONO }}><IconSound style={{ fontSize: 22 }} />{r.seconds ? `${r.seconds} s` : ''}</span> : <ThumbVideo r={r} />)}
         {DECIDED[r.status] && <span style={{ position: 'absolute', right: 6, top: 6, fontSize: 11, fontWeight: 700, color: DECIDED[r.status][1], background: 'rgba(0,0,0,0.65)', borderRadius: 5, padding: '1px 6px' }}>{DECIDED[r.status][0]}</span>}
         <span style={{ position: 'absolute', left: 6, top: 6, fontFamily: MONO, fontSize: 13, fontWeight: 700, color: '#fff', background: 'rgba(0,0,0,0.65)', borderRadius: 5, padding: '1px 6px' }}>{r.name}</span>
       </div>
@@ -185,7 +186,7 @@ export const Preview = ({ results: all, onLabel, onEdit, onFinal, onArchive = nu
             {DECIDED[shown.status] && <span style={{ fontSize: 13, fontWeight: 700, color: DECIDED[shown.status][1] }}>{DECIDED[shown.status][0]}</span>}
             <span>{[BY[shown.by], shown.res, shown.seconds ? `${shown.seconds} s` : '', parent ? `from ${parent.name}` : '', shown.place].filter(Boolean).join(' · ')}</span>
             <span style={{ flex: 1 }} />
-            {onEdit && DONE[shown.status] && shown.type !== 'plan' && <span role="button" className="st-ghost" title={shown.type === 'video' ? 'Paint over what changes and say what it becomes' : 'Draw where the change goes and say what changes'} onClick={() => onEdit(shown.name)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Edit</span>}
+            {onEdit && DONE[shown.status] && shown.type !== 'plan' && shown.type !== 'audio' && <span role="button" className="st-ghost" title={shown.type === 'video' ? 'Paint over what changes and say what it becomes' : 'Draw where the change goes and say what changes'} onClick={() => onEdit(shown.name)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Edit</span>}
             {onFinal && shown.type === 'video' && shown.can_finish && DONE[shown.status] && <span role="button" className="st-ghost" title="Make the full-resolution final of this draft" onClick={() => onFinal(shown.name)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Final</span>}
             {parent && <span role="button" className="st-ghost" onClick={() => setCompare((c) => !c)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>{compare ? 'Show alone' : `Compare with ${parent.name}`}</span>}
             {chosen && shown.name !== newest?.name && <span role="button" className="st-ghost" onClick={() => setChosen(null)} style={{ cursor: 'pointer', textDecoration: 'underline', fontSize: 13 }}>Back to latest</span>}

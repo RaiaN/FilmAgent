@@ -90,6 +90,7 @@ const RefDrawer = ({ title, hint, items = [], selection, onToggle, onClose, sing
                 >
                   <div style={{ position: 'relative', width: '100%', aspectRatio: dark ? '16 / 9' : '1 / 1', background: T.soft }}>
                     {it.url && <img src={it.url} alt="" loading="lazy" decoding="async" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />}
+                    {!it.url && it.kind === 'audio' && <IconSound style={{ position: 'absolute', inset: 0, margin: 'auto', fontSize: 24, color: T.muted }} />}
                     {sel && (
                       <b style={{ position: 'absolute', left: 3, top: 3, minWidth: 16, height: 16, padding: '0 4px', borderRadius: 8, background: ring, color: '#fff', fontSize: 10, fontWeight: 800, lineHeight: '16px', textAlign: 'center' }}>{sel}</b>
                     )}

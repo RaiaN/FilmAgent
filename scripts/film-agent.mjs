@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // THE FILM AGENT, no UI: one sentence from the director, Pi as the loop, the film's planner model
 // (FILM_AGENT_MODEL, with FILM_AGENT_THINKING as its effort or 'off'), and the film tools as its only
-// tools. The session route sets both from Project settings. Against the running dev server.
-//   FILM_AGENT_MODEL=<model id> FILM_AGENT_THINKING=high node scripts/film-agent.mjs --new "My film" --attach face.jpg "Make a 10 second video of her"
-//   node scripts/film-agent.mjs --project film-x "T4: remove the apples"
+// tools. The session route sets both from Project settings, and passes on the server's own variables.
+// Against the running server.
+//   FILM_AGENT_MODEL=<model id> FILM_AGENT_THINKING=high node --env-file=.env.local scripts/film-agent.mjs --new "My film" --attach face.jpg "Make a 10 second video of her"
+//   node --env-file=.env.local scripts/film-agent.mjs --project film-x "T4: remove the apples"
 //   node scripts/film-agent.mjs --serve --project film-x
 // Prints each step as it happens and the agent's report; --log writes the run as JSON. With --serve
 // it stays up as one session: JSON lines in ({ type: 'say', text } · { type: 'stop' }), JSON events out.
@@ -39,8 +40,7 @@ const sentence = argv.join(' ').trim();
 const die = (m) => { console.error(m); process.exit(1); };
 if ((!serve && !sentence) || !project === !newName) die('Usage: film-agent (--new <name> | --project <id>) [--attach <file>]... [--log <file>] "<what you want>"');
 
-const env = Object.fromEntries(fs.readFileSync('.env.local', 'utf8').split('\n').map((l) => /^([A-Z0-9_]+)=(.*)$/.exec(l)).filter(Boolean).map((m) => [m[1], m[2].replace(/\s+#.*$/, '').trim().replace(/^["']|["']$/g, '')]));
-const need = (k) => env[k] || die(`${k} is not set in .env.local.`);
+const baseUrl = process.env.MODELARK_API_BASE_URL || die('MODELARK_API_BASE_URL is not set.');
 if (!process.env.FILM_AGENT_KEY) die('FILM_AGENT_KEY is not set: the session route sets it to the ModelArk API key.');
 const modelId = process.env.FILM_AGENT_MODEL || die('FILM_AGENT_MODEL is not set: the session route sets it from the film\'s planner.');
 const thinking = process.env.FILM_AGENT_THINKING || die('FILM_AGENT_THINKING is not set: the planner\'s effort, or off.');
@@ -171,7 +171,7 @@ const renderBlockout = async (name, camera) => {
 };
 
 const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'film-agent-'));
-fs.writeFileSync(path.join(agentDir, 'models.json'), JSON.stringify({ providers: { ark: { baseUrl: need('MODELARK_API_BASE_URL'), api: 'openai-responses', apiKey: '$FILM_AGENT_KEY', models: [{ id: modelId, reasoning: thinking !== 'off', input: ['text', 'image'], contextWindow: 256000, maxTokens: 32000 }] } } }));
+fs.writeFileSync(path.join(agentDir, 'models.json'), JSON.stringify({ providers: { ark: { baseUrl, api: 'openai-responses', apiKey: '$FILM_AGENT_KEY', models: [{ id: modelId, reasoning: thinking !== 'off', input: ['text', 'image'], contextWindow: 256000, maxTokens: 32000 }] } } }));
 const modelRuntime = await ModelRuntime.create({ authPath: path.join(agentDir, 'auth.json'), modelsPath: path.join(agentDir, 'models.json') });
 const model = modelRuntime.getModel('ark', modelId) || die(`Pi did not take the model ${modelId}.`);
 

@@ -3,6 +3,10 @@
  */
 // FILMAGENT AS A PI EXTENSION: tools and commands reach Pi through its own registration calls, and a
 // workbench is a request that waits for its answer.
+import { spawnSync } from 'child_process';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import { FILM_COMMANDS, createWorkbenches, filmAgentExtension, resultToEdit } from '../scripts/film-agent-extension.mjs';
 import { agentSkill } from '../utils/film/agentRules.mjs';
 
@@ -138,4 +142,23 @@ describe('the picture a word means', () => {
     expect(resultToEdit(rs, '@T1').name).toBe('T1');
     expect(() => resultToEdit(rs, '@R9')).toThrow('@R9');
   });
+});
+
+describe('the agent process', () => {
+  // A folder with the agent's skill and no .env.local, the way a platform deployment runs.
+  const start = (env) => {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'film-agent-test-'));
+    fs.symlinkSync(path.join(process.cwd(), 'skills'), path.join(cwd, 'skills'));
+    const { PATH, HOME } = process.env;
+    const out = spawnSync(process.execPath, [path.join(process.cwd(), 'scripts', 'film-agent.mjs'), '--serve', '--project', 'film-none'], {
+      cwd, input: '', encoding: 'utf8', timeout: 40000, env: { PATH, HOME, FILM_TOOLS_URL: 'http://127.0.0.1:9', FILM_AGENT_KEY: 'test', FILM_AGENT_MODEL: 'test-model', FILM_AGENT_THINKING: 'off', ...env },
+    });
+    fs.rmSync(cwd, { recursive: true, force: true });
+    return `${out.stdout}${out.stderr}`;
+  };
+  test("its settings come from the server's variables, no file is needed", () => {
+    expect(start({})).toContain('MODELARK_API_BASE_URL is not set.');
+    const said = start({ MODELARK_API_BASE_URL: 'http://127.0.0.1:9/api/v3' });
+    expect(said).not.toMatch(/is not set|ENOENT|\.env/);
+  }, 90000);
 });

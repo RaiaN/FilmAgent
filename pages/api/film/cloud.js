@@ -193,8 +193,11 @@ export default async function cloudHandler(req, res) {
       // failure that produced an empty "Glass Horizon" manifest over a full board) or
       // a fresh scratch saving by accident keeps the existing manifest intact.
       // Studio work, film-tools results and the FilmAgent talk count as work too — a project can live there alone.
+      // The film tools' save is a change to the latest copy, checked above, so what it leaves is meant:
+      // the first plan of a new film, a talk that was reset.
+      const onLatest = writer === 'tools' && !!prevManifest;
       const incomingWork = (project?.canvas?.nodes || []).length || hasStudioWork(project?.studio) || (project?.film?.results || []).length || (project?.session || []).length;
-      if (!incomingWork) {
+      if (!incomingWork && !onLatest) {
         const existing = await headTosObject({ ...cfg, objectKey: manifestKey(sanitizeId(project?.id)) }).catch(() => ({ exists: false }));
         if (existing.exists) return res.status(409).json({ error: 'Refusing to overwrite a cloud save with an EMPTY board — open the cloud copy instead, or use a new project id.' });
       }

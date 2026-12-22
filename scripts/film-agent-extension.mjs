@@ -40,25 +40,26 @@ export const resultToEdit = (results, word) => {
   if (!key) throw new Error('Say which picture or video: /edit @R1 or /edit @T3');
   const r = results.find((x) => x.name.toLowerCase() === key || String(x.mention || '').toLowerCase() === key);
   if (!r) throw new Error(`Nothing in this film is called @${word.replace(/^@/, '')}.`);
-  if (r.type === 'plan') throw new Error(`${r.name} is a plan. Edit its schematic, or plan again.`);
+  if (r.type === 'plan') throw new Error(`${r.name} is a blockout. Change it with blockout, or in FilmBlock.`);
   if (r.type === 'audio') throw new Error(`${r.name} is a sound. The Edit workbench takes a picture or a video.`);
   if (r.status === 'running' || r.status === 'failed') throw new Error(`${r.name} is ${r.status === 'running' ? 'still rendering' : 'a failed render'}.`);
   return r;
 };
 
 // `tools` are the agent's film tools, each { name, description, parameters }. `execute(tool, params)`
-// runs one and answers with Pi's tool result content. `openScene(plan)` switches the right side to
-// FilmJam, on that plan when one is named. `openEdit(word, words)` opens the Edit workbench:
+// runs one and answers with Pi's tool result content. `openBlockout(name)` shows a blockout in
+// FilmBlock; `renderBlockout(name, camera)` has FilmBlock film one and resolves with the clip's result.
+// `openEdit(word, words)` opens the Edit workbench:
 // for a picture it resolves with { name, mention, words, marked }, for a video with { kind: 'video',
 // name, mention, marks, map }, or with { cancelled: true }. `cancelWork`
 // lets go of whatever waits on the director, and `onReset` hears that a new session has begun.
 // `say(step, slots)` reads a step of the agent's skill file: what the harness tells the agent.
 // `state()` answers with the film's state as the agent is told it: an Edit request is the director's
 // message too, so it carries the film as it is when they send it.
-// The plan a tool's answer names, when it answered with one.
-const planOf = (content) => { try { const out = JSON.parse(content?.[0]?.text || ''); return /^P\d+$/.test(out?.name || '') ? out.name : null; } catch { return null; } };
+// The blockout a tool's answer names, when it answered with one.
+const blockoutOf = (content) => { try { const out = JSON.parse(content?.[0]?.text || ''); return /^P\d+$/.test(out?.name || '') ? out.name : null; } catch { return null; } };
 
-export const filmAgentExtension = ({ tools, execute, openEdit, onError, say, state = async () => '', openScene = () => {}, cancelWork = () => {}, onReset = () => {} }) => (pi) => {
+export const filmAgentExtension = ({ tools, execute, openEdit, onError, say, state = async () => '', openBlockout = () => {}, renderBlockout = async () => { throw new Error('Filming a blockout needs the FilmAgent tab.'); }, cancelWork = () => {}, onReset = () => {} }) => (pi) => {
   tools.forEach((t) => pi.registerTool({
     name: t.name,
     label: t.name,
@@ -66,8 +67,8 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, say, sta
     parameters: t.parameters,
     execute: async (id, params) => {
       const content = await execute(t, params);
-      // a layout is made for the director to adjust: FilmJam opens on it, whoever asked
-      if (t.name === 'layout_scene') { const name = planOf(content); if (name) openScene(name); }
+      // a blockout is made for the director to see and adjust: FilmBlock opens on it
+      if (t.name === 'blockout') { const name = blockoutOf(content); if (name) openBlockout(name); }
       return { content, details: undefined };
     },
   }));
@@ -79,11 +80,11 @@ export const filmAgentExtension = ({ tools, execute, openEdit, onError, say, sta
     execute: async (id, params) => ({ content: [{ type: 'text', text: JSON.stringify(await openEdit(params.source, params.words || '')) }], details: undefined }),
   });
   pi.registerTool({
-    name: 'open_scene',
-    label: 'open_scene',
-    description: "Open FilmJam for the director to lay out a shot from above: who stands where, how they move, the cameras. It opens empty unless they have a layout in progress. Use it when they ask for previz. It returns at once; when they press Render previz there, you are asked to render that layout.",
-    parameters: { type: 'object', properties: {} },
-    execute: async () => { openScene(); return { content: [{ type: 'text', text: say('scene-open') }], details: undefined }; },
+    name: 'render_blockout',
+    label: 'render_blockout',
+    description: "Film a blockout through its camera: a plain clip with no sound, kept as a take of its shot, to use in video_refs of the real take. FilmBlock renders it as its Shading shows the scene, coloured, grey or as a depth map, so nothing is generated. Returns when it is done, with who is who in it, by colour or from left to right, and the length the take it is for should have.",
+    parameters: { type: 'object', properties: { name: { type: 'string', description: 'The blockout, e.g. P3.' }, camera: { type: 'string', description: "One of its cameras, by name. Left out, the clip cuts between cameras as the blockout does." } }, required: ['name'] },
+    execute: async (id, params) => ({ content: [{ type: 'text', text: JSON.stringify(await renderBlockout(params.name, params.camera || '')) }], details: undefined }),
   });
   // The Edit control on a picture or a video sends /edit; it is not in the typed list.
   pi.registerCommand('edit', {

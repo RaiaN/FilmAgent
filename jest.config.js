@@ -24,4 +24,9 @@ const customJestConfig = {
 };
 
 // createJestConfig is exported this way to ensure that next/jest can load the Next.js config which is async
-module.exports = createJestConfig(customJestConfig);
+// three.js ships its addons as ES modules, which jest has to transform like the app's own files.
+module.exports = async () => {
+  const config = await createJestConfig(customJestConfig)();
+  config.transformIgnorePatterns = ['/node_modules/(?!three/)', '^.+\\.module\\.(css|sass|scss)$'];
+  return config;
+};

@@ -20,7 +20,6 @@ const STEP = {
   grab_frame: (a) => `Takes a frame of ${a.name}`,
   edit_image: (a) => `Edits ${a.source}${a.marked ? ' using your marks' : ''}`,
   open_edit: (a) => `Opens ${a.source} for you to mark`,
-  open_scene: () => 'Opens FilmJam for you to lay out',
   add_shot: (a) => `Adds the shot ${a.title}`,
   assemble: () => 'Assembles the cut',
   shot_list: () => 'Breaks the script down into shots',
@@ -28,12 +27,14 @@ const STEP = {
   cast: (a) => (a.names?.length ? `Draws ${a.names.join(', ')}` : 'Casts and draws the plates'),
   variations: (a) => `Draws ${a.count || 4} variations of ${a.element}`,
   storyboard: (a) => (a.shot ? `Draws the storyboard of shot ${a.shot}` : 'Draws the storyboards'),
-  previz_video: (a) => `Makes the previz video${a.plan ? ` of ${a.plan}` : ''}`,
+  blockout: (a) => (a.from ? `Changes the blockout ${a.from}` : a.shot ? `Blocks out shot ${a.shot}` : 'Builds a blockout'),
+  render_blockout: (a) => `Films the blockout ${a.name}`,
   generate_video: (a) => `Renders a ${a.seconds || ''} s ${a.quality || ''} take`.replace(/ {2,}/g, ' '),
   edit_video: (a) => `Edits ${a.source}`,
   finish: (a) => `Makes the final of ${a.name}`,
   wait: (a) => `Waits for ${(a.names || []).join(', ')}`,
   look: (a) => `Looks at ${a.name}`,
+  plan: (a) => ({ propose: a.revises ? 'Changes the steps' : 'Plans the steps', run: 'Runs the steps', stop: 'Stops the steps', switch: `Switches step ${a.step} ${a.on ? 'on' : 'off'}` }[a.action] || 'Reads the plan'),
   label: (a) => `Labels ${(a.names || []).join(', ')}`,
   place: (a) => `Places ${a.name}${a.element ? ` as ${a.element}` : ' on a shot'}`,
   pick: (a) => `Picks ${a.name}`,
@@ -41,9 +42,6 @@ const STEP = {
   search_library: (a) => `Searches the Library${a.query ? ` for ${a.query}` : ''}`,
   use_from_library: () => 'Brings something in from the Library',
   set_shot_text: (a) => `Sets the text of shot ${a.shot}`,
-  layout_scene: (a) => `${{ place: 'Places', moves: 'Blocks the moves of', cameras: 'Covers' }[a.pass]} shot ${a.shot} on FilmJam`,
-  look_pass: (a) => `Renders ${a.source || 'the previz'} with looks`,
-  save_scene: () => 'Keeps the layout',
   enhance_prompt: () => 'Rewrites the prompt',
   add_media: () => 'Adds it to the film',
   ensure_project: () => 'Opens the film',
@@ -62,7 +60,9 @@ export const threadOf = (events) => {
     if (e.type === 'error' && out[out.length - 1]?.kind === 'error' && out[out.length - 1].text === e.text) return;
     if (['you', 'text', 'error', 'halted'].includes(e.type)) out.push({ ...e, kind: e.type });
   });
-  return out;
+  // Steps the check refused, and the agent then planned again, are no news.
+  const turns = out.map((m, i) => out.slice(0, i + 1).filter((x) => x.kind === 'you').length);
+  return out.filter((m, i) => !(m.kind === 'step' && m.tool === 'plan' && m.state === 'error' && out.some((x, j) => j > i && turns[j] === turns[i] && x.kind === 'step' && x.tool === 'plan')));
 };
 
 const Step = ({ s, live }) => (
@@ -126,7 +126,7 @@ export const parseCommand = (text, results, commands = []) => {
   const key = target[1].toLowerCase();
   const r = results.find((x) => x.name.toLowerCase() === key || String(x.mention || '').toLowerCase() === key);
   if (!r) return { error: `Nothing in this film is called @${target[1]}.` };
-  if (r.type === 'plan') return { error: `${r.name} is a plan. Edit its schematic, or plan again.` };
+  if (r.type === 'plan') return { error: `${r.name} is a blockout. Change it in FilmBlock.` };
   if (r.type === 'audio') return { error: `${r.name} is a sound. /edit takes a picture or a video.` };
   if (r.status === 'running' || r.status === 'failed') return { error: `${r.name} is ${r.status === 'running' ? 'still rendering' : 'a failed render'}.` };
   return { command: 'edit', result: r, words: target[2].trim() };
@@ -144,10 +144,10 @@ export const putMention = (text, { start }, caret, name) => {
 };
 
 // Names in the conversation open that result on the right.
-const Names = ({ text, onShow, results = [] }) => String(text || '').split(/(@[\p{L}\p{N}_-]+|\b[RTA]\d+\b)/gu).map((part, i) => {
+const Names = ({ text, onShow, results = [] }) => String(text || '').split(/(@[\p{L}\p{N}_-]+|\b[RTAP]\d+\b)/gu).map((part, i) => {
   const word = part.replace('@', '');
-  const r = /^@|^[RTA]\d+$/.test(part) ? results.find((x) => x.name === word || (x.mention || '').toLowerCase() === word.toLowerCase()) : null;
-  if (r || /^@?[RTA]\d+$/.test(part)) return <span key={i} role="button" onClick={() => onShow(r?.name || word)} style={{ fontFamily: MONO, color: C.accent, fontWeight: 600, cursor: 'pointer' }}>{part}</span>;
+  const r = /^@|^[RTAP]\d+$/.test(part) ? results.find((x) => x.name === word || (x.mention || '').toLowerCase() === word.toLowerCase()) : null;
+  if (r || /^@?[RTAP]\d+$/.test(part)) return <span key={i} role="button" onClick={() => onShow(r?.name || word)} style={{ fontFamily: MONO, color: C.accent, fontWeight: 600, cursor: 'pointer' }}>{part}</span>;
   return part;
 });
 
@@ -193,7 +193,7 @@ const readFile = (file) => new Promise((resolve, reject) => {
   r.readAsDataURL(file);
 });
 
-export const Session = ({ events, busy, say, stop, head, running = [], results = [], commands: registered = [], library = [], archived = [], archivedMedia = [], onArchive = null, onDelete = null, onBrowse = () => {}, onUseLibrary = async () => null, onShowResult = () => {}, onShowRunning = () => {}, onCancelRunning = null }) => {
+export const Session = ({ events, busy, say, stop, canStop = busy, steps = null, head, running = [], results = [], commands: registered = [], library = [], archived = [], archivedMedia = [], onArchive = null, onDelete = null, onBrowse = () => {}, onUseLibrary = async () => null, onShowResult = () => {}, onShowRunning = () => {}, onCancelRunning = null }) => {
   const [text, setText] = useState('');
   const [files, setFiles] = useState([]);
   const [pending, setPending] = useState(null);
@@ -202,7 +202,9 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
   const end = useRef(null);
   const picker = useRef(null);
   const thread = threadOf(events);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [thread.length, pending]);
+  // The steps of a task stand where the agent proposed them last, else after everything.
+  const proposed = steps && [...thread].reverse().find((m) => m.kind === 'step' && m.tool === 'plan' && m.args?.action === 'propose' && m.state === 'done');
+  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [thread.length, pending, steps && (proposed?.n ?? -1)]);
   // The server has it once it shows in the session.
   const youNow = events.filter((e) => e.type === 'you').length;
   useEffect(() => { if (pending && youNow > pending.youBefore) setPending(null); }, [youNow, pending]);
@@ -313,7 +315,8 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
       <div style={{ padding: '12px 18px', borderBottom: `1px solid ${C.line}`, minHeight: 28 }}>{head}</div>
       <div style={{ overflowY: 'auto', padding: 18, display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, alignContent: 'start' }}>
         {thread.length === 0 && <div style={{ color: C.text, fontSize: 15, lineHeight: 1.6 }}>Attach references or a clip and say what you want. Type @ to refer to anything in the film.</div>}
-        {thread.map((m) => <Line key={m.n} m={m} live={busy} onShow={onShowResult} results={results} />)}
+        {thread.map((m) => (m === proposed ? <div key="steps">{steps}</div> : <Line key={m.n} m={m} live={busy} onShow={onShowResult} results={results} />))}
+        {steps && !proposed && <div key="steps">{steps}</div>}
         {pending && (
           <div style={{ justifySelf: 'end', maxWidth: '90%', background: C.accentSoft, border: '1px solid rgba(255,150,38,0.22)', borderRadius: '12px 12px 4px 12px', padding: '9px 12px', fontSize: 14.5, color: C.ink, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
             {pending.text}
@@ -344,14 +347,14 @@ export const Session = ({ events, busy, say, stop, head, running = [], results =
           )}
           {mention && (
             <div style={{ position: 'absolute', bottom: '100%', left: 0, right: 0, marginBottom: 6, background: C.raised, border: `1px solid ${C.lineHi}`, borderRadius: 12, padding: 5, zIndex: 5, boxShadow: '0 12px 30px rgba(0,0,0,0.45)' }}>
-              <RefList tone="dark" options={options} active={active} onActive={setActive} onChoose={choose} onBrowse={openDrawer} empty={results.length ? 'Nothing matches.' : 'Nothing in this film yet. Attach something or ask for it.'} />
+              <RefList options={options} active={active} onActive={setActive} onChoose={choose} onBrowse={openDrawer} empty={results.length ? 'Nothing matches.' : 'Nothing in this film yet. Attach something or ask for it.'} />
             </div>
           )}
           <input ref={picker} type="file" multiple accept="image/*,video/*,audio/mpeg,audio/wav,.mp3,.wav,application/pdf,.pdf" hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
           <Button type="text" shape="circle" icon={<IconAttachment />} aria-label="Attach" onClick={() => picker.current?.click()} style={{ flex: '0 0 auto', color: C.text }} />
           <Button type="text" shape="circle" icon={<IconApps />} aria-label="Browse" title="Browse everything in the film" onClick={openDrawer} style={{ flex: '0 0 auto', color: C.text }} />
           <Input.TextArea className="st-bare" aria-label="Say what you want" value={text} onChange={(v, e) => { setText(v); setCaret(e?.target?.selectionStart ?? v.length); setClosed(false); setActive(0); }} onKeyDown={onKeys} onKeyUp={readCaret} onClick={readCaret} autoSize={{ minRows: 1, maxRows: 8 }} onPressEnter={(e) => { if (e.shiftKey) return; e.preventDefault(); if (commands.length) useCommand(commands[0]); else if (options.length) choose(options[Math.min(active, options.length - 1)]); else send(); }} placeholder={busy ? 'Add something while it works' : 'Say what you want, @ for anything'} style={{ fontSize: 15, lineHeight: 1.5 }} />
-          {busy && <Button shape="circle" icon={<IconRecordStop />} aria-label="Stop" onClick={stop} style={{ flex: '0 0 auto' }} />}
+          {canStop && <Button shape="circle" icon={<IconRecordStop />} aria-label="Stop" onClick={stop} style={{ flex: '0 0 auto' }} />}
           <Button type="primary" shape="circle" icon={<IconSend />} aria-label="Send" onClick={send} style={{ flex: '0 0 auto' }} />
         </div>
       </div>

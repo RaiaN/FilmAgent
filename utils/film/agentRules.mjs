@@ -4,7 +4,7 @@
 
 export const RUN_LIMITS = { calls: 60, failedRenders: 2, errors: 6, hardStopAfter: 5 };
 
-export const RENDERS = ['generate_image', 'edit_image', 'cast', 'variations', 'scene_views', 'storyboard', 'previz_video', 'generate_video', 'edit_video', 'finish'];
+export const RENDERS = ['generate_image', 'edit_image', 'cast', 'variations', 'scene_views', 'storyboard', 'blockout', 'generate_video', 'edit_video', 'finish'];
 const BATCH_MS = 5000;
 
 // THE AGENT'S SKILL FILE as the harness reads it. The method is everything before the first
@@ -28,7 +28,7 @@ export const agentSkill = (file) => {
 // every prompt stay behind list_project and read_result. Long lists keep their first entries
 // (results come newest first) and end with how many were left out. Every shot is one short line, in
 // shot order; a film with more shots than the cap lists those with no picked take first.
-export const STATE_CAPS = { elements: 20, shots: 150, gone: 5, results: 30, unfinished: 10, layouts: 10, title: 60 };
+export const STATE_CAPS = { steps: 20, elements: 20, shots: 150, gone: 5, results: 30, unfinished: 10, blockouts: 10, title: 60 };
 const UNFINISHED = ['running', 'failed'];
 export const filmStateLines = (film = {}, caps = STATE_CAPS) => {
   const short = (text) => { const t = String(text || '').replace(/\s+/g, ' ').trim(); return t.length > caps.title ? `${t.slice(0, caps.title)}…` : t; };
@@ -43,14 +43,18 @@ export const filmStateLines = (film = {}, caps = STATE_CAPS) => {
   capped(elements.map((el) => `- ${short(el.name)} | ${el.kind} | plate ${el.plate || 'none'}`), caps.elements).forEach((l) => lines.push(l));
   lines.push(`shots: ${shots.length}`);
   const takeOf = (sh) => (sh.take ? `${sh.take} ${sh.picked ? 'picked' : 'newest'}` : 'none');
-  const lineOf = (sh) => `- ${[sh.shot, ...(sh.planned ? [short(sh.title), `${sh.seconds} s`, `sheet ${sh.sheet ? 'yes' : 'no'}`] : []), ...(sh.layout ? [`layout ${sh.layout}`] : []), `take ${takeOf(sh)}`].join(' | ')}`;
+  const lineOf = (sh) => `- ${[sh.shot, ...(sh.planned ? [short(sh.title), `${sh.seconds} s`, `sheet ${sh.sheet ? 'yes' : 'no'}`] : []), ...(sh.blockout ? [`blockout ${sh.blockout}`] : []), `take ${takeOf(sh)}`].join(' | ')}`;
   const listed = shots.length > caps.shots ? [...shots.filter((sh) => !sh.picked), ...shots.filter((sh) => sh.picked)] : shots;
   capped(listed.map(lineOf), caps.shots).forEach((l) => lines.push(l));
   capped(shots.filter((sh) => sh.gone_from_cast_and_world).map((sh) => `gone_from_cast_and_world, shot ${sh.shot}: ${short(sh.gone_from_cast_and_world)}`), caps.gone).forEach((l) => lines.push(l));
   lines.push(`results: ${results.length}`);
   ['image', 'video', 'audio'].forEach((type) => { const list = finished(type); if (list.length) lines.push(`- ${type}: ${capped(list.map((r) => r.name), caps.results).join(', ')}`); });
-  const layouts = finished('plan');
-  if (layouts.length) lines.push(`- plan: ${capped(layouts.map((r) => `${r.name} (${r.shot || short(r.label)})`), caps.layouts).join(', ')}`);
+  const blockouts = finished('plan');
+  if (blockouts.length) lines.push(`- blockout: ${capped(blockouts.map((r) => `${r.name} (${r.shot || short(r.label)})`), caps.blockouts).join(', ')}`);
+  if (film.plan) {
+    lines.push(`plan: ${short(film.plan.title)} | ${film.plan.state}`);
+    capped(film.plan.steps.map((x) => `- ${[x.n, x.tool, x.state, (x.made || []).join(', '), short(x.error)].filter(Boolean).join(' | ')}`), caps.steps).forEach((l) => lines.push(l));
+  }
   UNFINISHED.forEach((status) => { const list = results.filter((r) => r.status === status); if (list.length) lines.push(`- ${status}: ${capped(list.map((r) => `${r.name} (${r.type})`), caps.unfinished).join(', ')}`); });
   return lines;
 };
@@ -63,6 +67,7 @@ export const createRunRules = (say, limits = RUN_LIMITS) => {
   const report = () => say('stop-and-report');
   let calls = 0;
   let errors = 0;
+  let proposed = false;
   const failed = new Set();
   const seen = new Map();
   const blocked = new Map();
@@ -76,6 +81,8 @@ export const createRunRules = (say, limits = RUN_LIMITS) => {
       calls += 1;
       if (calls > limits.calls) return `This run reached its limit of ${limits.calls} tool calls. ${report()}`;
       if (errors >= limits.errors) return `This run has had ${errors} tool errors. ${report()}`;
+      // A plan is read before it runs: the message that proposes one never starts it.
+      if (tool === 'plan' && params?.action === 'run' && proposed) return say('plan-is-read-first');
       if (blocked.has(tool)) return `${tool} is closed for this run: ${blocked.get(tool)} ${report()}`;
       // A source that was refused stays refused: another route to the same result is not an answer.
       const closed = videosIn(params).find((n) => closedSources.has(n));
@@ -85,7 +92,7 @@ export const createRunRules = (say, limits = RUN_LIMITS) => {
     },
     // Only what this run rendered counts: a render's own answer, or wait on it. Reading the film
     // lists renders that failed before this run, and those say nothing about it.
-    after: (tool, out) => { if (RENDERS.includes(tool) || tool === 'wait') namesFailed(out).forEach((n) => failed.add(n)); },
+    after: (tool, out, params) => { if (tool === 'plan' && params?.action === 'propose') proposed = true; if (RENDERS.includes(tool) || tool === 'wait') namesFailed(out).forEach((n) => failed.add(n)); },
     // The same refusal twice means nothing changed for it to work: that tool closes for the run.
     // The call limit still bounds a connection that stays down.
     error: (tool, message, params) => {
@@ -94,7 +101,8 @@ export const createRunRules = (say, limits = RUN_LIMITS) => {
       if (RENDERS.includes(tool)) videosIn(params).forEach((n) => { if (message.startsWith(n)) closedSources.set(n, message); });
       // Calls made together fail together: the same refusal within one batch is one mistake, and
       // the model gets to read it before a repeat counts.
-      const key = `${tool}:${message}`;
+      // A plan proposed again is another plan: only the same steps refused twice close it.
+      const key = `${tool}:${message}${tool === 'plan' ? JSON.stringify(params?.steps ?? null) : ''}`;
       const first = seen.get(key);
       if (first !== undefined && Date.now() - first > BATCH_MS) blocked.set(tool, message);
       if (first === undefined) seen.set(key, Date.now());

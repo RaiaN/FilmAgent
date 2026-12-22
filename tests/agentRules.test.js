@@ -54,7 +54,7 @@ describe("the film's state with a message", () => {
       'results: 6',
       '- image: R3',
       '- video: T2',
-      '- plan: P1 (010), P2 (a label)',
+      '- blockout: P1 (010), P2 (a label)',
       '- running: T3 (video)',
       '- failed: R4 (image)',
     ].join('\n'));
@@ -87,7 +87,7 @@ describe("the film's state with a message", () => {
     expect(lines).toContain(`(+${300 - STATE_CAPS.gone})`);
     expect(lines.find((l) => l.startsWith('- image: '))).toMatch(/^- image: R1, R2, .*, \(\+\d+\)$/);
     expect(lines.find((l) => l.startsWith('- running: ')).split(', ')).toHaveLength(STATE_CAPS.unfinished + 1);
-    expect(lines.find((l) => l.startsWith('- plan: ')).split(', ')).toHaveLength(STATE_CAPS.layouts + 1);
+    expect(lines.find((l) => l.startsWith('- blockout: ')).split(', ')).toHaveLength(STATE_CAPS.blockouts + 1);
   });
   test('the words around it are the skill file\'s', () => {
     expect(say('film-state', { state: 'film: A film' })).toMatch(/^The film as it is now\..*\nfilm: A film$/s);
@@ -115,7 +115,7 @@ describe('a run', () => {
     const r = createRunRules(say, limits);
     r.after('list_project', { results: [{ name: 'R7', status: 'failed' }, { name: 'R9', status: 'failed' }] });
     expect(r.stats().failed).toEqual([]);
-    expect(r.before('previz_video')).toBe('');
+    expect(r.before('blockout')).toBe('');
   });
   test('the same refusal twice closes that tool, and only that tool', () => {
     const r = createRunRules(say, { ...limits, errors: 9 });

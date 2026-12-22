@@ -6,6 +6,8 @@ import { readSkillsFromDisk } from '../../../utils/film/server/skillsDisk';
 import { FILM_TOOLS, createFilmTools } from '../../../utils/film/tools';
 import { setFilmScope } from '../../../utils/film/suiteConfig';
 import { probeMedia } from '../../../utils/server/videoInfo';
+import { selfOf } from '../../../utils/server/self';
+import { checkInUrl, readStoreBytes, storeKeyFromUrl } from '../../../utils/server/mediaStore';
 import '../../../utils/server/longCalls';
 
 // THE FILM TOOLS over HTTP: GET lists them, POST { tool, args } calls one. Every harness reaches the
@@ -24,7 +26,7 @@ setFilmScope(() => filmPicks.getStore() || null);
 const readSkills = async () => readSkillsFromDisk().map(({ id, text, description }) => ({ id, text, description }));
 
 const toolsFor = (req) => {
-  const base = `http://${req.headers.host}`;
+  const base = selfOf(req);
   setSkillsBase(base);
   // The prompt files, straight from disk before any tool runs: some texts are read without waiting.
   primeSkills(readSkillsFromDisk());
@@ -39,6 +41,8 @@ const toolsFor = (req) => {
     client: createBrowserClient({ base }),
     origin: base,
     probe: probeMedia,
+    // The media store's files: read(url) → a Buffer, keep(data URL) → its address.
+    files: { read: async (url) => (await readStoreBytes(storeKeyFromUrl(url))).buffer, keep: async (dataUrl) => (await checkInUrl(dataUrl)).url },
     skills: readSkills,
     withFilm: (picks, fn) => filmPicks.run(picks, fn),
   });

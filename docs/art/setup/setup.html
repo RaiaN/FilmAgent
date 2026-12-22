@@ -1,0 +1,45 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Setting up FilmAgent</title><style>
+@page{size:1310px 925px;margin:0}
+*{box-sizing:border-box}body{margin:0;width:1310px;height:925px;padding:36px 50px;font:14px/1.45 -apple-system,Helvetica,Arial,sans-serif;color:#17181c;background:#fff}
+h1{font-size:27px;margin:0 0 18px}h2{font-size:14px;color:#5c6270;margin:0 0 9px}h3{font-size:16px;margin:0 0 6px}
+code,pre{font:12.5px/1.5 Menlo,monospace}pre{background:#f3f4f8;border-radius:7px;padding:9px 11px;margin:0 0 8px;white-space:pre-wrap}
+.row{display:grid;gap:14px;margin-bottom:16px}.box{border:1.5px solid #cdd0da;border-radius:11px;padding:13px 15px}.box p{margin:0;color:#4d5361;font-size:13.5px}
+.n{display:inline-block;width:23px;height:23px;border-radius:50%;background:#17181c;color:#fff;text-align:center;font:700 13px/23px Helvetica;margin-right:9px}
+ul{margin:0;padding-left:17px}li{margin-bottom:4px}
+.note{border:1.5px dashed #d99a2b;background:#fff7e8;border-radius:10px;padding:10px 15px;margin-bottom:16px}
+table{border-collapse:collapse;width:100%}th{text-align:left;color:#5c6270;font-size:12.5px;padding:0 8px 6px 0;border-bottom:1.5px solid #cdd0da}td{padding:5px 8px 5px 0;border-bottom:1px solid #e4e6ec;font-size:13px}td code{color:#2b55c9;font-size:12px}td:last-child,th:last-child{text-align:center;padding-right:0}
+</style></head><body>
+<h1>Setting up FilmAgent</h1>
+<h2>What you need</h2>
+<div class="row" style="grid-template-columns:repeat(4,1fr)">
+<div class="box"><h3>Node 22.19 or newer</h3><p>Runs the app and its agent on your machine.</p></div>
+<div class="box"><h3>ModelArk API key</h3><p>A standard BytePlus ModelArk key. It pays for every render.</p></div>
+<div class="box"><h3>Models switched on</h3><p>Use the public model names, or one ep-… id per model.</p></div>
+<div class="box"><h3>TOS bucket</h3><p>Stores films and media. Needs an IAM key pair.</p></div>
+</div>
+<h2>The steps</h2>
+<div class="row" style="grid-template-columns:repeat(4,1fr)">
+<div class="box"><h3><span class="n">1</span>Install</h3><pre>unzip the package
+cd ModelArkStarterKit
+npm install
+cp .env.example .env.local</pre><p>The agent comes with npm install.</p></div>
+<div class="box"><h3><span class="n">2</span>Switch on the models</h3><ul><li>ModelArk console → Model Hub.</li><li>Seedance 2.5, Seedream 5.5, Seed 2.1 Turbo, DeepSeek V4.1 Flash.</li><li>Seedance 2.5 needs a resource pack.</li></ul></div>
+<div class="box"><h3><span class="n">3</span>Fill .env.local</h3><ul><li>The key, the address, the models and the bucket (table below).</li><li>An empty model slot is an error that names its variable.</li><li>Keys stay on the server.</li></ul></div>
+<div class="box"><h3><span class="n">4</span>Start and check</h3><pre>NODE_USE_SYSTEM_CA=1 npm run dev</pre><pre>curl localhost:3000/api/film/config</pre><p><code>"missing": []</code> means every slot is filled. Then open localhost:3000 → FilmAgent.</p></div>
+</div>
+<div class="note"><b>Use a standard ModelArk key, not an Agent Plan or Coding Plan key.</b> Those plans are for the AI tools they list; their terms do not allow text models to be called from an app like this one.<br><b>The API key pays for every visitor.</b> Keep .env.local out of git and keep the app on your own machine or behind your own access control.</div>
+<div class="row" style="grid-template-columns:845px 1fr;margin:0">
+<div class="box"><h2>.env.local</h2><table>
+<tr><th>Variable</th><th>What it is</th><th>Where it comes from</th><th>Needed</th></tr>
+<tr><td><code>MODELARK_API_KEY</code></td><td>ModelArk API key</td><td>ModelArk console → API keys</td><td>●</td></tr>
+<tr><td><code>MODELARK_API_BASE_URL</code></td><td>ModelArk address, per region</td><td>https://ark.ap-southeast.bytepluses.com/api/v3</td><td>●</td></tr>
+<tr><td><code>MODELARK_MODEL_*</code></td><td>One line per model</td><td>Filled in .env.example; change to your ep-… ids if you use them</td><td>●</td></tr>
+<tr><td><code>MODELARK_ASSET_ACCESS_KEY / _SECRET_KEY</code></td><td>IAM key pair: bucket + Assets API</td><td>BytePlus console → IAM → Access keys</td><td>●</td></tr>
+<tr><td><code>MODELARK_TOS_BUCKET / _TOS_REGION</code></td><td>Bucket for films and media</td><td>TOS console; region e.g. ap-southeast-1</td><td>●</td></tr>
+<tr><td><code>BYTEPLUSVOICE_API_KEY / _BASE_URL</code></td><td>Seed Audio (voices, sound)</td><td>Only if you generate audio</td><td>○</td></tr>
+</table></div>
+<div class="box"><h2>Working from Claude Code (optional)</h2><pre>POST localhost:3000/api/film/tools
+{ "tool": "list_project",
+  "args": { "project": "film-…" } }</pre><p>With the app running, any coding agent can call one film tool per step. Results show in the FilmAgent tab.</p></div>
+</div>
+</body></html>

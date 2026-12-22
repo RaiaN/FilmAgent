@@ -43,3 +43,23 @@ tools
 tools
 # every prompt file is tracked
 !skills/tools/
+plategrade/__init__.py
+plategrade/__main__.py
+plategrade/benchmark.py
+plategrade/color.py
+plategrade/demo.py
+plategrade/encode.py
+plategrade/layers.py
+plategrade/make_suite.py
+plategrade/measure.py
+plategrade/media.py
+plategrade/model.py
+plategrade/pipeline.py
+plategrade/prepare_live.py
+plategrade/README.md
+plategrade/requirements.txt
+plategrade/review.py
+plategrade/test_workflow.py
+plategrade/viewer.html
+.trae-html-share-packages
+examples/plategrade

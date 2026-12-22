@@ -15,11 +15,13 @@ import { createAgentSessionFromServices, createAgentSessionRuntime, createAgentS
 import { FILM_COMMANDS, createWorkbenches, filmAgentExtension, resultToEdit } from './film-agent-extension.mjs';
 import { RENDERS, agentSkill, createRunRules, filmStateLines } from '../utils/film/agentRules.mjs';
 
+// A call Pi could not read: its answer to the model quotes the whole call, which says nothing to the director.
+const MALFORMED = /^(Invalid arguments|Validation failed) for tool/;
 const BASE = process.env.FILM_TOOLS_URL || 'http://localhost:3000';
 const TYPES = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.mp4': 'video/mp4', '.mov': 'video/quicktime', '.mp3': 'audio/mpeg', '.wav': 'audio/wav' };
 // Tools the harness uses for the agent: it never picks a project, files arrive as attachments, and the
 // script is the director's own.
-const HARNESS_ONLY = ['ensure_project', 'read_skill', 'add_media', 'archive', 'forget_media', 'enhance_prompt', 'merge_film', 'settle_renders', 'results', 'read_transcript', 'save_transcript', 'save_scene', 'write_screenplay', 'set_script', 'scene_views'];
+const HARNESS_ONLY = ['ensure_project', 'read_skill', 'add_media', 'archive', 'forget_media', 'enhance_prompt', 'merge_film', 'settle_renders', 'results', 'read_transcript', 'save_transcript', 'save_blockout', 'save_blockout_video', 'set_plan', 'write_screenplay', 'set_script', 'scene_views'];
 
 // The agent's skill file: its method is the system prompt, its steps are what the harness says to the agent.
 const { method, say } = agentSkill(fs.readFileSync(path.join('skills', 'agent', 'film-agent', 'SKILL.md'), 'utf8'));
@@ -136,7 +138,7 @@ const runTool = async (t, params) => {
     const spoke = t.name === 'wait' ? () => runtime.session.getSteeringMessages().length > 0 : undefined;
     const answer = await call(t.name, t.usesProject ? { ...params, project } : params, spoke);
     const out = answer === CUT ? { director_spoke: true, wait_again: true } : answer;
-    rules.after(t.name, out);
+    rules.after(t.name, out, params);
     if (t.name === 'write_prompt') written.add(String(out.prompt || '').trim());
     trace.push({ tool: t.name, params, out });
     return toToolResult(out);
@@ -159,6 +161,14 @@ const openEdit = async (word, words) => {
     ? { kind: 'video', name: r.name, mention: r.mention || r.name, marks: out.marks, map: out.map }
     : { name: r.name, mention: r.mention || r.name, words: out.words, marked: out.marked || null };
 };
+// FilmBlock in the director's tab films it; the clip comes back as a result of the film.
+const renderBlockout = async (name, camera) => {
+  if (!serve) throw new Error('Filming a blockout needs the FilmAgent tab.');
+  const out = await workbenches.ask({ kind: 'blockout', name: String(name).replace(/^@/, '').toUpperCase(), camera });
+  if (out.cancelled) throw new Error(out.reason || 'The director stopped it.');
+  if (out.error) throw new Error(out.error);
+  return out.made;
+};
 
 const agentDir = fs.mkdtempSync(path.join(os.tmpdir(), 'film-agent-'));
 fs.writeFileSync(path.join(agentDir, 'models.json'), JSON.stringify({ providers: { ark: { baseUrl: need('MODELARK_API_BASE_URL'), api: 'openai-responses', apiKey: '$FILM_AGENT_KEY', models: [{ id: modelId, reasoning: thinking !== 'off', input: ['text', 'image'], contextWindow: 256000, maxTokens: 32000 }] } } }));
@@ -176,7 +186,7 @@ const createRuntime = async ({ cwd, sessionManager, sessionStartEvent }) => {
     cwd, agentDir, modelRuntime, settingsManager,
     resourceLoaderOptions: {
       noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, systemPrompt: `${method}\n\n${offer}`,
-      extensionFactories: [filmAgentExtension({ tools: agentTools, execute: runTool, openEdit, say, state: filmState, openScene: (plan) => emit({ type: 'open_view', view: 'scene', ...(plan ? { plan } : {}) }), onError: (text) => emit({ type: 'error', text }), cancelWork: () => workbenches.cancelAll(), onReset: () => emit({ type: 'reset' }) })],
+      extensionFactories: [filmAgentExtension({ tools: agentTools, execute: runTool, openEdit, say, state: filmState, openBlockout: (plan) => emit({ type: 'open_view', view: 'filmblock', plan }), renderBlockout, onError: (text) => emit({ type: 'error', text }), cancelWork: () => workbenches.cancelAll(), onReset: () => emit({ type: 'reset' }) })],
     },
   });
   return { ...(await createAgentSessionFromServices({ services, sessionManager, sessionStartEvent, model, thinkingLevel: thinking, noTools: 'builtin' })), services, diagnostics: services.diagnostics };
@@ -206,7 +216,7 @@ const onEvent = (e) => {
     const text = e.result?.content?.[0]?.text || '';
     if (e.isError && !serve) console.log(`  ✕ ${JSON.stringify(text).slice(0, 240)}`);
     const render = RENDERS.includes(e.toolName);
-    emit({ type: 'step_end', id: e.toolCallId, ...(e.isError ? { error: text } : {}), ...(render && !e.isError ? { made: madeBy(text) } : {}) });
+    emit({ type: 'step_end', id: e.toolCallId, ...(e.isError ? { error: MALFORMED.test(text) ? 'The call was malformed, so nothing ran.' : text } : {}), ...(render && !e.isError ? { made: madeBy(text) } : {}) });
     if (rules.mustAbort()) {
       if (!serve) console.log('The harness ended the run: the model kept calling tools past its limit.');
       emit({ type: 'halted', text: 'The run was ended: the model kept calling tools past its limit.' });

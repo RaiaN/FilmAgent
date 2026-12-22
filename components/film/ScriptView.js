@@ -54,7 +54,7 @@ export const ScriptView = ({ studio, onSave, loading = false, results = [], say,
         <span data-state style={{ flex: 1, minWidth: 0, color: problem ? C.warn : C.muted }}>{listed ? '' : state}</span>
         <input ref={file} type="file" accept=".txt,.md,.fountain,text/plain" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) open(f); }} />
         {!listed && <span role="button" className="st-ghost" onClick={() => file.current?.click()} style={{ cursor: 'pointer', textDecoration: 'underline', color: C.text }}>Open a file</span>}
-        {listed && onClear && results.some((r) => r.type === 'plan' && r.shot) && <span role="button" data-clear-all className="st-ghost" title="Archive every shot's layouts; the shots stay. They come back from Archived in Browse." onClick={() => onClear(shots.map((x) => x.code))} style={{ cursor: 'pointer', textDecoration: 'underline', color: C.text }}>Clear all designs</span>}
+        {listed && onClear && results.some((r) => r.form && r.shot) && <span role="button" data-clear-all className="st-ghost" title="Archive every shot's blockouts; the shots stay. They come back from Archived in Browse." onClick={() => onClear(shots.map((x) => x.code))} style={{ cursor: 'pointer', textDecoration: 'underline', color: C.text }}>Clear all blockouts</span>}
       </div>
       {kept && studio?.shotList && !shotListFresh(studio) && <div data-stale style={{ fontSize: 13, color: C.warn }}>The script changed after its shots were made.</div>}
       {listed

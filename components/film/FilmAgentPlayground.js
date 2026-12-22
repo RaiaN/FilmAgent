@@ -3,6 +3,7 @@ import { Dropdown, Input, Menu, Message } from '@arco-design/web-react';
 import { IconEdit, IconMenuFold, IconMenuUnfold, IconSettings } from '@arco-design/web-react/icon';
 import { C, MONO, STUDIO_CSS } from '../studio/ui';
 import { emptyStudio } from '../../utils/film/studio/model';
+import { phaseOf, planEffects, platesOf } from '../../utils/film/plan/plan';
 import { hydrateSkills } from '../../utils/film/skills';
 import { deleteFromLibrary, listLibrary } from '../../utils/film/libraryStore';
 import { Session } from './Session';
@@ -10,7 +11,8 @@ import { Preview } from './Preview';
 import { ScriptView } from './ScriptView';
 import { EditImage } from './EditImage';
 import { EditVideo } from './EditVideo';
-import { SceneBoard } from './SceneBoard';
+import { FilmBlock } from './FilmBlock';
+import { Steps } from './Steps';
 
 // FILMAGENT: the session on the left drives everything; the right only shows the film and organises
 // it, and holds the director's script. The film is the project open in the app, the same one Studio
@@ -27,7 +29,7 @@ const tool = (name, args) => postJson('/api/film/tools', { tool: name, args });
 const SESSION_POLL_MS = 700;
 const FILM_POLL_MS = 1500;
 const SESSION_WIDTH = 460;
-const VIEWS = [['preview', 'Generations'], ['script', 'Script'], ['scene', 'FilmJam']];
+const VIEWS = [['preview', 'Generations'], ['script', 'Script'], ['filmblock', 'FilmBlock']];
 
 // A result as a label change leaves it: its name, its tags, its shot.
 export const labelled = (r, { label, add_tags: add = [], remove_tags: remove = [], shot }) => ({
@@ -78,8 +80,8 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
   const [results, setResults] = useState([]);
   // what was archived: results of the film, and Library files it has not taken in
   const [away, setAway] = useState({ archived: [], archivedMedia: [] });
-  // the plan the session last opened FilmJam on (a layout it made)
-  const [jamPlan, setJamPlan] = useState(null);
+  // the blockout last asked for: the one the agent built, or a name pressed in the chat
+  const [blockout, setBlockout] = useState(null);
   // the chat can be folded away, so the right side takes the whole width; it keeps running
   const [folded, setFolded] = useState(false);
   // the Script tab shows the script, or the film's shots
@@ -87,9 +89,9 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
   const [studio, setStudio] = useState(emptyStudio());
   // the film's shots in order, each { code, title, planned, sheet }
   const [shots, setShots] = useState([]);
+  const [plan, setPlan] = useState(null);
   const [view, setView] = useState('preview');
-  const jamOpen = useRef(false);
-  if (view === 'scene') jamOpen.current = true;
+  const blockOpen = useRef(false);
   const [focus, setFocus] = useState(null);
   const [commands, setCommands] = useState([]);
   const [loaded, setLoaded] = useState(false);
@@ -102,13 +104,14 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     setAway({ archived: out.archived || [], archivedMedia: out.archived_media || [] });
     setStudio(out.studio);
     setShots(out.shots || []);
+    setPlan(out.plan || null);
     return out.results;
   }, [id]);
 
   // What the tab has read of this film. Another film starts over; leaving the tab only pauses it,
   // so coming back shows the film at once and picks up what changed.
   const seen = useRef({ after: 0, revision: null });
-  // The prompt files are read once when the tab mounts: FilmJam's lens words read them without waiting.
+  // The prompt files are read once when the tab mounts, so the first call that needs them has them.
   // A read that fails is tried again, and reported, by the first call that needs them.
   useEffect(() => { hydrateSkills().catch(() => {}); }, []);
   useEffect(() => {
@@ -118,6 +121,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     setAway({ archived: [], archivedMedia: [] });
     setStudio(emptyStudio());
     setShots([]);
+    setPlan(null);
     setBusy(false);
     setLoaded(false);
     setAnswered(null); // workbench ids start over in each film's session
@@ -128,25 +132,31 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     let live = true;
     let sessionTimer = null;
     let filmTimer = null;
+    // A message asks at once, often while an earlier ask is still out: only the last one's answer counts,
+    // or both would add the same words.
+    let asked = 0;
     const followSession = async () => {
       clearTimeout(sessionTimer);
+      asked += 1;
+      const mine = asked;
+      const current = () => live && mine === asked;
       try {
         const res = await fetch(`/api/film/session?project=${encodeURIComponent(id)}&after=${seen.current.after}`);
         const out = await res.json();
+        if (!current()) return;
         if (!res.ok) throw new Error(out.error);
-        if (!live) return;
         setBusy(out.busy);
         // A new list each poll would draw the whole tab again for nothing.
         setCommands((was) => (JSON.stringify(was) === JSON.stringify(out.commands || []) ? was : out.commands || []));
         if (out.events.length) {
-          // The agent opened FilmJam; one asked before this tab caught up stays put.
-          const opened = seen.current.after > 0 ? out.events.filter((e) => e.type === 'open_view' && e.view === 'scene') : [];
-          if (opened.length) { setView('scene'); const plan = opened[opened.length - 1].plan; if (plan) setJamPlan({ name: plan, at: Date.now() }); }
+          // The agent built a blockout; one built before this tab caught up stays put.
+          const opened = seen.current.after > 0 ? out.events.filter((e) => e.type === 'open_view' && e.view === 'filmblock') : [];
+          if (opened.length) { setView('filmblock'); setBlockout({ name: opened[opened.length - 1].plan, at: Date.now() }); }
           seen.current.after = out.events[out.events.length - 1].n + 1;
           setEvents((x) => [...x, ...out.events]);
         }
-      } catch (e) { if (live) Message.error({ content: e.message, id: 'film-session' }); }
-      if (live) sessionTimer = setTimeout(followSession, SESSION_POLL_MS);
+      } catch (e) { if (current()) Message.error({ content: e.message, id: 'film-session' }); }
+      if (current()) sessionTimer = setTimeout(followSession, SESSION_POLL_MS);
     };
     // Whoever changed the film, the agent or Studio, shows here.
     const followFilm = async () => {
@@ -207,9 +217,9 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     setShots((all) => all.map((x) => (x.code === code ? { ...x, text } : x)));
     return inLine(async () => { try { await tool('set_shot_text', { project: id, shot: code, text }); } catch (e) { Message.error({ content: e.message, duration: 8000 }); } finally { await refresh(); } });
   };
-  // Clearing a shot's design archives its layouts, every one of them; it comes back from Archived.
-  const clearDesigns = (codes) => {
-    const plans = results.filter((r) => r.type === 'plan' && codes.includes(r.shot || ''));
+  // Clearing a shot's blockouts archives every one of them; they come back from Archived.
+  const clearBlockouts = (codes) => {
+    const plans = results.filter((r) => r.form && codes.includes(r.shot || ''));
     if (!plans.length) return Promise.resolve();
     setResults((rs) => rs.filter((r) => !plans.includes(r)));
     setAway((a) => ({ ...a, archived: [...plans, ...a.archived] }));
@@ -236,7 +246,14 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
   // session does the work.
   const done = new Set(events.filter((e) => e.type === 'workbench_done').map((e) => e.id));
   const asked = [...events].reverse().find((e) => e.type === 'workbench' && !done.has(e.id));
-  const open = asked && asked.id !== answered ? asked : null;
+  const waitingOn = asked && asked.id !== answered ? asked : null;
+  // A clip of a blockout is rendered by FilmBlock on its own; an edit takes the right side over.
+  // A plan's step can ask for one too: it says so on the step.
+  const filming = plan?.going ? plan.steps.find((x) => x.state === 'running' && x.clip && !x.clipError) : null;
+  const toFilm = filming ? { id: `${filming.key}:${filming.clip.at}`, name: filming.clip.name, camera: filming.clip.camera, step: filming.key } : null;
+  const render = waitingOn?.kind === 'blockout' ? waitingOn : toFilm;
+  const open = waitingOn?.kind === 'blockout' ? null : waitingOn;
+  if (view === 'filmblock' || render) blockOpen.current = true;
   const workbench = open ? results.find((r) => r.name === open.name) || null : null;
   const answer = async (fields) => {
     await postJson('/api/film/session', { action: 'answer', project: id, id: open.id, ...fields });
@@ -260,17 +277,44 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
   const useEdit = ({ words, marked }) => answer({ words, marked, name: workbench.name, mention: workbench.mention || workbench.name });
   const useVideoEdit = ({ marks, map }) => answer({ kind: 'video', marks, map, name: workbench.name, mention: workbench.mention || workbench.name });
   const cancelEdit = () => answer({ cancelled: true }).catch((e) => Message.error(e.message));
+  const planned = useRef(null);
+  planned.current = plan;
+  const onRendered = useCallback(async (askedId, out) => {
+    try {
+      const step = planned.current?.steps.find((x) => askedId.startsWith(`${x.key}:`));
+      if (step) {
+        // the clip carries its step's key, so only a failure is left to say
+        if (out.error) await tool('set_plan', { project: id, step: step.n, error: out.error });
+        return;
+      }
+      await postJson('/api/film/session', { action: 'answer', project: id, id: askedId, kind: 'blockout', ...out });
+      setAnswered(askedId);
+      nudge.current();
+    } catch (e) { Message.error(e.message); }
+  }, [id]);
   const useLibraryItem = async (it) => {
     const out = await tool('use_from_library', { project: id, id: it.id });
     await refresh();
     return out.name;
   };
-  // A name in the session opens where that thing lives: a layout in FilmJam, anything else in Generations.
+  // A name in the session opens where that thing lives: a blockout in FilmBlock, anything else in Generations.
   const show = (name) => {
-    if (results.some((r) => r.name === name && r.scene)) { setJamPlan({ name, at: Date.now() }); setView('scene'); return; }
+    if (results.some((r) => r.name === name && r.form)) { setBlockout({ name, at: Date.now() }); setView('filmblock'); return; }
     setFocus({ name, at: Date.now() });
     setView('preview');
   };
+  // What the director does to the plan: it shows at once, and the film's own answer follows.
+  const onPlan = (action, fields = {}) => {
+    if (action === 'switch') setPlan((p) => ({ ...p, steps: p.steps.map((x) => (x.n === fields.step ? { ...x, on: fields.on, state: 'waiting' } : x)) }));
+    if (action === 'stop') setPlan((p) => ({ ...p, going: false }));
+    if (action === 'run') setPlan((p) => ({ ...p, going: true, steps: p.steps.map((x) => (x.n === fields.step ? { ...x, state: 'done', picked: fields.picked || x.results } : x)) }));
+    return inLine(async () => {
+      try { await tool(action === 'close' ? 'set_plan' : 'plan', { project: id, ...(action === 'close' ? { close: true } : { action, ...fields }) }); } catch (e) { Message.error({ content: e.message, duration: 8000 }); } finally { await refresh(); }
+    });
+  };
+  // The agent is at work while it answers and while its steps run: one Stop ends both.
+  const planPhase = plan ? phaseOf(plan, planEffects(plan, platesOf(studio))) : '';
+  const atWork = busy || planPhase === 'running';
   const [kindFocus, setKindFocus] = useState(null);
   const showRunning = () => { setKindFocus({ kind: 'running', at: Date.now() }); setView('preview'); };
   const running = results.filter((r) => r.status === 'running');
@@ -285,11 +329,11 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
       <style dangerouslySetInnerHTML={{ __html: STUDIO_CSS }} />
       <div style={{ display: 'grid', gridTemplateColumns: folded ? 'minmax(0, 1fr)' : `minmax(340px, ${SESSION_WIDTH}px) minmax(0, 1fr)`, height: '100%' }}>
         <div style={{ borderRight: `1px solid ${C.line}`, minHeight: 0, display: folded ? 'none' : 'block' }}>
-          <Session events={events} busy={busy} say={say} stop={stop} running={running} results={results} commands={commands} library={library} archived={away.archived} archivedMedia={away.archivedMedia} onArchive={archive} onDelete={deleteArchived} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onShowResult={show} onShowRunning={showRunning} onCancelRunning={cancel} head={<Head project={project} />} />
+          <Session events={events} busy={busy} say={say} canStop={atWork} stop={() => { if (planPhase === 'running') onPlan('stop'); if (busy) stop(); }} steps={plan && <Steps plan={plan} plates={platesOf(studio)} results={results} onPlan={onPlan} show={show} openScript={() => setView('script')} />} running={running.filter((r) => !plan?.steps.some((x) => x.key === r.step))} results={results} commands={commands} library={library} archived={away.archived} archivedMedia={away.archivedMedia} onArchive={archive} onDelete={deleteArchived} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onShowResult={show} onShowRunning={showRunning} onCancelRunning={cancel} head={<Head project={project} />} />
         </div>
         <div style={{ minHeight: 0, minWidth: 0, display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '10px 16px', borderBottom: `1px solid ${C.line}` }}>
-            <span role="button" aria-label={folded ? 'Show the chat' : 'Hide the chat'} aria-pressed={folded} className={`st-stage${folded && busy ? ' st-pulse' : ''}`} onClick={() => setFolded((f) => !f)} style={{ padding: '6px 8px', borderRadius: 9, cursor: 'pointer', fontSize: 16, color: folded && busy ? C.work : C.text, display: 'inline-flex' }}>{folded ? <IconMenuUnfold /> : <IconMenuFold />}</span>
+            <span role="button" aria-label={folded ? 'Show the chat' : 'Hide the chat'} aria-pressed={folded} className={`st-stage${folded && atWork ? ' st-pulse' : ''}`} onClick={() => setFolded((f) => !f)} style={{ padding: '6px 8px', borderRadius: 9, cursor: 'pointer', fontSize: 16, color: folded && atWork ? C.work : folded && planPhase === 'review' ? C.accent : C.text, display: 'inline-flex' }}>{folded ? <IconMenuUnfold /> : <IconMenuFold />}</span>
             {VIEWS.map(([k, label]) => (
               // While an edit is open the tabs wait: only Cancel or Use this closes it.
               <span key={k} role="button" aria-disabled={!!workbench} title={workbench ? 'Finish the edit: Use this or Cancel' : undefined} className="st-stage" onClick={() => { if (!workbench) setView(k); }} style={{ padding: '6px 14px', borderRadius: 9, cursor: workbench ? 'not-allowed' : 'pointer', fontSize: 14, fontWeight: 600, color: workbench ? C.muted : view === k ? C.ink : C.text, background: !workbench && view === k ? C.hover : 'transparent', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
@@ -300,10 +344,10 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
           <div style={{ minHeight: 0, minWidth: 0, overflow: 'hidden', display: 'grid' }}>
             {workbench && workbench.type === 'video' && <EditVideo key={open.id} result={workbench} words={open.words} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onCancel={cancelEdit} onUse={useVideoEdit} />}
             {workbench && workbench.type !== 'video' && <EditImage key={open.id} result={workbench} words={open.words} onCancel={cancelEdit} onUse={useEdit} />}
-            {!workbench && view === 'script' && <ScriptView key={id || 'none'} studio={studio} onSave={saveScript} loading={!!id && !loaded} results={results} say={ask} show={show} onClear={clearDesigns} onText={setShotText} shots={shots} list={onShots} onList={setOnShots} />}
+            {!workbench && view === 'script' && <ScriptView key={id || 'none'} studio={studio} onSave={saveScript} loading={!!id && !loaded} results={results} say={ask} show={show} onClear={clearBlockouts} onText={setShotText} shots={shots} list={onShots} onList={setOnShots} />}
             {!workbench && view === 'preview' && <Preview results={results} onLabel={onLabel} onEdit={(name) => say(`/edit @${name}`)} onFinal={(name) => say(`Make @${name} final`)} onArchive={(r) => archive({ id: r.id }, true)} shots={shots} focus={focus} kindFocus={kindFocus} loading={!!id && !loaded} />}
-            {/* FilmJam stays mounted once opened, so its board and blockout survive a look at another view */}
-            {jamOpen.current && <div style={{ display: !workbench && view === 'scene' ? 'grid' : 'none', minHeight: 0, minWidth: 0 }}><SceneBoard key={id || 'none'} project={id} plans={results.filter((r) => r.scene)} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} say={ask} tool={tool} open={jamPlan} active={!workbench && view === 'scene'} /></div>}
+            {/* FilmBlock stays mounted once opened, so its scene survives a look at another view */}
+            {blockOpen.current && <div style={{ display: !workbench && view === 'filmblock' ? 'grid' : 'none', minHeight: 0, minWidth: 0 }}><FilmBlock key={id || 'none'} project={id} blockouts={results.filter((r) => r.form)} shots={shots} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} say={ask} show={show} tool={tool} ensure={() => tool('ensure_project', { project: id, name: project?.title || '' })} open={blockout} render={render} onRendered={onRendered} /></div>}
           </div>
         </div>
       </div>

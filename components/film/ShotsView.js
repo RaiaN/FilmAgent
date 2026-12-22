@@ -2,16 +2,16 @@ import { useState } from 'react';
 import { Button, Input } from '@arco-design/web-react';
 import { C, MONO, thumbOf } from '../studio/ui';
 
-// THE SHOTS: the film's shots in order, each with its number, its title, its text and its design: the
-// newest FilmJam layout's plan, which a click on the picture opens in FilmJam. A shot with no layout
-// yet shows "Design shot" there, which asks the agent to start one. The text is the shot's words, what
-// the layout passes read: Edit opens it in a box, kept as it leaves the box. Clear archives a shot's layouts.
+// THE SHOTS: the film's shots in order, each with its number, its title, its text and its newest
+// blockout's picture, which a click opens in FilmBlock. A shot with no blockout yet shows "Block out"
+// there, which asks the agent to build one. The text is the shot's words, what a blockout is built
+// from: Edit opens it in a box, kept as it leaves the box. Clear archives a shot's blockouts.
 
 const MADE = (r) => !['running', 'failed', 'rejected'].includes(r.status);
 const newest = (rows) => rows.reduce((a, b) => (!a || (b.at || 0) >= (a.at || 0) ? b : a), null);
 
-// A shot's newest finished layout, or null.
-export const planFor = (code, results) => newest(results.filter((r) => (r.shot || '') === code && MADE(r) && r.scene));
+// A shot's newest blockout, or null.
+export const blockoutFor = (code, results) => newest(results.filter((r) => (r.shot || '') === code && MADE(r) && r.form));
 
 // a small top-down drawing: a camera's view on two people
 const Drawing = () => (
@@ -47,21 +47,22 @@ export const ShotsView = ({ shots = [], results = [], say, show, onClear = null,
     <div style={{ display: 'grid', gap: 6 }}>
       {breakdown}
       {shots.map((sh) => {
-        const plan = planFor(sh.code, results);
-        const open = plan ? () => show(plan.name) : () => say(`Design shot ${sh.code}`);
+        const plan = blockoutFor(sh.code, results);
+        const open = plan ? () => show(plan.name) : () => say(`Block out shot ${sh.code}`);
         return (
           <div key={sh.code} data-shot={sh.code} className="st-row" style={{ display: 'flex', alignItems: 'flex-start', gap: 14, padding: 6, borderRadius: 10 }}>
-            <span role="button" data-design-tile onClick={open} title={plan ? `Open ${plan.name} in FilmJam` : `Design shot ${sh.code}`} style={{ width: 144, aspectRatio: '16 / 9', flex: '0 0 auto', borderRadius: 8, overflow: 'hidden', cursor: 'pointer', background: plan ? '#f5f5f4' : 'transparent', boxShadow: `inset 0 0 0 1px ${C.line}`, display: 'grid', placeItems: 'center', alignContent: 'center', gap: 2 }}>
+            <span role="button" data-blockout-tile onClick={open} title={plan ? `Open ${plan.name} in FilmBlock` : `Block out shot ${sh.code}`} style={{ width: 144, aspectRatio: '16 / 9', flex: '0 0 auto', borderRadius: 8, overflow: 'hidden', cursor: 'pointer', background: 'transparent', boxShadow: `inset 0 0 0 1px ${C.line}`, display: 'grid', placeItems: 'center', alignContent: 'center', gap: 2 }}>
+              {plan && !plan.url && <span style={{ fontFamily: MONO, fontSize: 12.5, color: C.accent }}>{plan.name}</span>}
               {plan
-                ? <img src={thumbOf(plan.url, 320)} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
-                : <><Drawing /><span data-design style={{ fontSize: 12, color: C.muted }}>Design shot</span></>}
+                ? plan.url && <img src={thumbOf(plan.url, 320)} alt="" loading="lazy" decoding="async" style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }} />
+                : <><Drawing /><span data-blockout style={{ fontSize: 12, color: C.muted }}>Block out</span></>}
             </span>
             <div style={{ display: 'grid', gap: 4, minWidth: 0, flex: 1 }}>
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, minWidth: 0 }}>
                 <span data-code style={{ fontFamily: MONO, fontSize: 14, fontWeight: 700, color: C.accent, flex: '0 0 auto' }}>{sh.code}</span>
                 {sh.title && <span data-title style={{ fontSize: 14, color: C.ink, minWidth: 0, flex: 1 }}>{sh.title}</span>}
                 {sh.planned && onText && editing !== sh.code && <span role="button" data-edit className="st-ghost" onClick={() => setEditing(sh.code)} style={{ marginLeft: 'auto', fontSize: 12.5, color: C.muted, textDecoration: 'underline', cursor: 'pointer', flex: '0 0 auto' }}>Edit</span>}
-                {plan && onClear && <span role="button" data-clear className="st-ghost" title="Archive this shot's layouts; it comes back from Archived in Browse" onClick={() => onClear([sh.code])} style={{ fontSize: 12.5, color: C.muted, textDecoration: 'underline', cursor: 'pointer', flex: '0 0 auto' }}>Clear</span>}
+                {plan && onClear && <span role="button" data-clear className="st-ghost" title="Archive this shot's blockouts; they come back from Archived in Browse" onClick={() => onClear([sh.code])} style={{ fontSize: 12.5, color: C.muted, textDecoration: 'underline', cursor: 'pointer', flex: '0 0 auto' }}>Clear</span>}
               </div>
               {sh.planned && <ShotText key={editing === sh.code ? 'edit' : 'read'} text={sh.text || ''} editing={editing === sh.code} onDone={() => setEditing('')} onText={(words) => onText(sh.code, words)} />}
             </div>

@@ -1,11 +1,12 @@
 /**
  * @jest-environment node
  */
-// STORYBOARD AND PREVIZ are Canvas's own steps as agent tools: the count asked for is the count drawn
-// or a visible failure, a place's plate joins the sheet, and a schematic stays a diagram with its plan.
+// THE FILM'S TOOLS THAT DRAW, WRITE AND RENDER: what is asked for is made or fails visibly, and pictures
+// and prompts keep the names the director uses.
 const { createFilmTools } = require('../utils/film/tools');
 const { applyDeployModels, MODEL_ENV_VARS } = require('../utils/film/suiteConfig');
 const { emptyStudio } = require('../utils/film/studio/model');
+const { camera, person, sceneOf } = require('./blockoutFixture');
 
 jest.mock('../utils/film/skills', () => ({
   ...jest.requireActual('../utils/film/skills'),
@@ -17,9 +18,18 @@ applyDeployModels(Object.fromEntries(Object.keys(MODEL_ENV_VARS).map((k) => [k, 
 const SCRIPT = 'Morwen opens the door. The sea is gone. She steps out.';
 const QUOTES = ['Morwen opens the door.', 'The sea is gone.', 'She steps out.'];
 const moment = (quote, i) => ({ title: `Beat ${i + 1}`, turn: 'the turn', figures: [], intExt: 'EXT', place: 'Harbour', seconds: 6, quote, body: `A still of beat ${i + 1}`, motion: quote, audio: '', expression: '' });
-const PLAN = { scene: 'A dock', set: [{ name: 'Dock', where: 'north' }], actors: [{ name: 'Morwen', start: 'south' }], shots: [{ camera: { from: 'east', framing: 'wide', move: 'static' }, action: 'Morwen walks north', seconds: 6 }] };
 
-const setup = ({ moments = [QUOTES], plan = PLAN, studio = emptyStudio() } = {}) => {
+// Dan and a cart in front of a camera; Ann stands behind the camera, out of every picture.
+const SCENE = sceneOf([
+  person('Dan', [0, 0]), person('Ann', [0, -9]),
+  { op: 'create', ref: '@cart', kind: 'Cube', name: 'Cart', set: { px: 1.5, pz: 0.5, color: '#2f5fd0' } },
+  { op: 'path', target: '@cart', points: [{ frame: 1, at: [1.5, 0] }, { frame: 192, at: [2, 0] }] },
+  ...camera('Wide', [0, -6], 'Dan'),
+  { op: 'scene', set: { camera: '@Wide' } },
+]);
+const files = { keep: async () => 'kept.json', read: async () => Buffer.from(JSON.stringify(SCENE)) };
+
+const setup = ({ moments = [QUOTES], studio = emptyStudio() } = {}) => {
   const cloud = new Map([['film', { project: { id: 'film', title: 'Film', studio }, revision: 'r0' }]]);
   let stamp = 0;
   const lib = [];
@@ -40,10 +50,7 @@ const setup = ({ moments = [QUOTES], plan = PLAN, studio = emptyStudio() } = {})
       if (route === '/api/film/preserve') return { assetId: `asset-${stamp}` };
       if (route === '/api/film/imagine') { seen.imagine = body; return { url: 'x', cacheUrl: 'gen.png' }; }
       if (route === '/api/film/stitch') { seen.stitch = body; return { cacheUrl: 'cut.mp4' }; }
-      if (route === '/api/film/scene-frames' && body?.plan) return { url: 'plan.png', width: 1600, height: 1000 };
-      if (route === '/api/film/scene-frames' && body?.blockout) return { url: 'blockout.mp4', seconds: body.scene.seconds - 0.5 };
-      if (route === '/api/film/scene-frames' && body?.sheet) { seen.sheets = [...(seen.sheets || []), body.sheet]; seen.grey = [...(seen.grey || []), !!body.grey]; return { url: `board${seen.sheets.length}.png`, width: 2000, height: 1200 }; }
-      if (route === '/api/film/scene-frames') return { frames: [{ camera: 'cam1', order: 1, phase: 'start', url: 'f0.png' }, { camera: 'cam1', order: 1, phase: 'end', url: 'f1.png' }] };
+      if (route === '/api/film/board-sheet') { seen.sheets = [...(seen.sheets || []), body.panels]; seen.grey = [...(seen.grey || []), !!body.grey]; return { url: `board${seen.sheets.length}.png`, width: 2000, height: 1200 }; }
       throw new Error(`unexpected ${route}`);
     },
   };
@@ -55,17 +62,17 @@ const setup = ({ moments = [QUOTES], plan = PLAN, studio = emptyStudio() } = {})
         return { content: JSON.stringify({ moments: (asks.shift() || QUOTES).map(moment) }) };
       }
       if (/YOUR MOMENT/.test(prompt)) return { content: JSON.stringify({ body: 'A still of [Image 1]', motion: 'She moves in [Image 1]', audio: '', expression: '' }) };
-      return { content: JSON.stringify(plan) };
+      return { content: '{}' };
     }),
     generateImage: jest.fn(async (req) => { seen.images.push(req); return { url: 'x', cacheUrl: 'sheet.png' }; }),
     startVideo: jest.fn(async (req) => { seen.startVideo.push(req); return { taskId: 'task-1' }; }),
   };
-  const tools = createFilmTools({ api, client, probe: async () => ({ type: 'image' }), skills: async () => [], sleep: async () => {} });
+  const tools = createFilmTools({ api, client, files, probe: async () => ({ type: 'image' }), skills: async () => [], sleep: async () => {} });
   return { tools, client, seen, lib, film: () => cloud.get('film').project.studio };
 };
 
-// A shot's board is drawn from its newest FilmJam layout: the layout's frames on a sheet as they
-// are, then each frame drawn again in the board's look with the layout's plates and the shot's place.
+// A shot's board is drawn from its newest blockout: the blockout's frames on a sheet as they are, then
+// each frame drawn again in the board's look with the plates of its people and the shot's place.
 // Nothing is planned for it, so no planner is asked.
 describe("a shot's board", () => {
   const WORDS = ['Dan opens the door. The sea is gone.', 'Dan runs along the wall. He stops.'];
@@ -74,26 +81,26 @@ describe("a shot's board", () => {
     landmarks: 'door at one end',
     views: [{ name: 'Wide', from: 'by the window, looking at the door' }],
     start: 'Dan at the door',
-    beats: [{ view: 'Wide', size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan opens the door', looksAt: 'the door' }],
+    beats: [{ view: 'Wide', size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan opens the door', looksAt: 'the door', seconds: 4 }, { view: 'Wide', size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan looks at the sea', looksAt: 'the sea', seconds: 4 }],
     against: 'it sticks',
     sound: 'creak',
     end: 'door open',
   };
-  const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
-  const BEATS = [{ n: 1, text: 'Mara stops at the door.', seconds: 4 }, { n: 2, text: 'Mara reaches the car.', seconds: 4 }];
+  const FRAMES = [{ url: 'f0.png', at: 0, camera: 'Wide' }, { url: 'f1.png', at: 7.9, camera: 'Wide' }];
+  const PEOPLE = [{ name: 'Dan', colour: 'red', figure: true }, { name: 'Ann', colour: 'green', figure: true }, { name: 'Cart', colour: 'blue', figure: false }];
   const plate = (n, url) => ({ picked: `p${n}`, versions: [{ id: `p${n}`, kind: 'plate', name: `R${n}`, status: 'picked', url, at: n }] });
   const PLATES = { Dan: plate(1, 'dan.png'), Flat: plate(2, 'flat.png'), Street: plate(3, 'street.png') };
-  const layoutFor = (shot, n) => ({ id: `v-l${n}`, name: `P${n}`, kind: 'plan', status: 'review', url: 'plan.png', shot, at: 10 + n, scene: { ...SCENE, beats: BEATS, elements: SCENE.elements.map((e) => (e.id === 'mara' ? { ...e, plate: 'R1' } : e.type === 'camera' ? { ...e, beats: [1, 2] } : e)) } });
+  const blockoutFor = (shot, n) => ({ id: `v-l${n}`, name: `P${n}`, kind: 'plan', status: 'review', url: 'f0.png', shot, at: 10 + n, form: 'scene.json', seconds: 8, frames: FRAMES, people: PEOPLE, text: 'Dan red, Cart blue; 1 camera' });
   const filmOf = (laidOut = ['010', '020']) => {
     const layout = require('../utils/film/studio/layout');
     const laid = layout.applyShotList({ ...emptyStudio(), script: `INT. FLAT - NIGHT\n${WORDS[0]}\n\nEXT. STREET - DAY\n${WORDS[1]}` }, { people: [{ name: 'Dan', aka: [] }], places: ['Flat', 'Street'], scriptHash: '0', scenes: [
       { n: 1, slug: 'INT. FLAT - NIGHT', place: 'Flat', time: 'Night', text: WORDS[0], people: ['Dan'], sheet: SHEET },
       { n: 2, slug: 'EXT. STREET - DAY', place: 'Street', time: 'Day', text: WORDS[1], people: ['Dan'], sheet: SHEET },
     ] });
-    return { ...laid, names: { R: 3, P: 2 }, unplaced: { versions: laidOut.map((code, i) => layoutFor(code, i + 1)), picked: null }, elements: laid.elements.map((e) => ({ ...e, ...(PLATES[e.name] || {}) })) };
+    return { ...laid, names: { R: 3, P: 2 }, unplaced: { versions: laidOut.map((code, i) => blockoutFor(code, i + 1)), picked: null }, elements: laid.elements.map((e) => ({ ...e, ...(PLATES[e.name] || {}) })) };
   };
 
-  test("a shot's layout frames go on a sheet, then each is drawn again as a marker sketch of its beat with its plates, and no planner is asked", async () => {
+  test("a shot's blockout frames go on a sheet, then each is drawn again as a marker sketch of its beat with its plates, and no planner is asked", async () => {
     const s = setup({ studio: filmOf() });
     const out = await s.tools.call('storyboard', { project: 'film', shot: '010' });
     expect(out.boards.map((b) => [b.schematic.name, b.board.name, b.board.shot, b.board.panels, b.board.status])).toEqual([['R4', 'R5', '010', 2, 'review']]);
@@ -105,10 +112,13 @@ describe("a shot's board", () => {
     expect(s.seen.grey).toEqual([false, true]);
     const frame = s.seen.images[0].prompt;
     expect(frame).toMatch(/^A storyboard thumbnail in one black felt-tip marker/);
-    expect(frame).toContain('What happens in this frame: Mara stops at the door.');
-    expect(s.seen.images[1].prompt).toContain('What happens in this frame: Mara reaches the car.');
+    expect(frame).toContain('What happens in this frame: the red figure opens the door');
+    expect(s.seen.images[1].prompt).toContain('What happens in this frame: the red figure looks at the sea');
     expect(frame).toContain('[Image 1] is a rough frame of one shot');
-    expect(frame).toContain('The red figure is Mara, as in [Image 2]. The blue car is Car. The white shape is Building. The green tree is Tree.');
+    // only who the camera sees at that moment, from the side it sees them
+    expect(frame).toContain('The red figure is Dan, as in [Image 2]. Dan is seen from the front. The blue shape is Cart.');
+    expect(frame).toContain('People to draw, 1 in all and nobody else: Dan.');
+    expect(frame).not.toContain('Ann');
     expect(frame).toContain('The place is Flat, as in [Image 3]');
     const kept = s.film().unplaced.versions.filter((v) => (v.tags || []).includes('storyboard'));
     expect(kept.map((v) => [v.name, v.shot, v.url, v.parent])).toEqual([['R4', '010', 'board1.png', 'v-l1'], ['R5', '010', 'board2.png', 'v-l1']]);
@@ -125,12 +135,12 @@ describe("a shot's board", () => {
     await expect(s.tools.call('storyboard', { project: 'film', shot: '070' })).rejects.toThrow(/Shot 070 is not in the shot list[\s\S]*010, 020/);
   });
 
-  test('a shot with no layout is drawn from its shot list, one frame per beat; a film with no shot list is refused', async () => {
+  test('a shot with no blockout is drawn from its shot list, one frame per beat; a film with no shot list is refused', async () => {
     const s = setup({ studio: filmOf(['010']) });
     const out = await s.tools.call('storyboard', { project: 'film', shot: '020' });
-    expect(out.boards.map((b) => [b.board.shot, b.board.panels, b.board.from, b.board.status])).toEqual([['020', 1, 'shot list', 'review']]);
+    expect(out.boards.map((b) => [b.board.shot, b.board.panels, b.board.from, b.board.status])).toEqual([['020', 2, 'shot list', 'review']]);
     expect(s.client.reason).not.toHaveBeenCalled();
-    expect(s.seen.sheets).toEqual([[{ url: 'sheet.png', label: '1' }]]);
+    expect(s.seen.sheets).toEqual([[{ url: 'sheet.png', label: '1A' }, { url: 'sheet.png', label: '1B' }]]);
     expect(s.seen.grey).toEqual([true]);
     const [frame] = s.seen.images;
     expect(frame.referenceImages).toEqual(['dan.png', 'street.png']);
@@ -138,7 +148,7 @@ describe("a shot's board", () => {
     ['The camera: by the window, looking at the door', 'Dan is as in [Image 1].', 'The place is Street, as in [Image 2]', 'What happens in this frame: Dan opens the door', 'Their eyes are on the door.']
       .forEach((line) => expect(frame.prompt).toContain(line));
     const all = await setup({ studio: filmOf(['010']) }).tools.call('storyboard', { project: 'film' });
-    expect(all.boards.map((b) => [b.board.shot, b.board.from || 'layout'])).toEqual([['010', 'layout'], ['020', 'shot list']]);
+    expect(all.boards.map((b) => [b.board.shot, b.board.from])).toEqual([['010', 'P1'], ['020', 'shot list']]);
     await expect(setup().tools.call('storyboard', { project: 'film' })).rejects.toThrow(/no shot list/);
   });
 
@@ -151,10 +161,17 @@ describe("a shot's board", () => {
     expect(plateEdit.tags || []).not.toContain('storyboard');
   });
 
+  test('a blockout FilmBlock has not opened yet has no frames: its board says so', async () => {
+    const film = filmOf(['010']);
+    film.unplaced.versions[0].frames = [];
+    const out = await setup({ studio: film }).tools.call('storyboard', { project: 'film', shot: '010' });
+    expect(out.boards).toEqual([{ shot: '010', status: 'failed', error: 'P1 has no pictures yet: open it in FilmBlock, which takes them.' }]);
+  });
+
   test('shapes with no plate are named with the board', async () => {
     const s = setup({ studio: filmOf() });
     const out = await s.tools.call('storyboard', { project: 'film', shot: '010' });
-    expect(out.boards[0].board).toMatchObject({ shot: '010', no_plate: ['Car', 'Building', 'Tree'] });
+    expect(out.boards[0].board).toMatchObject({ shot: '010', no_plate: ['Ann', 'Cart'] });
   });
 });
 
@@ -554,327 +571,6 @@ describe('script to film', () => {
   });
 });
 
-describe('previz from a scene layout', () => {
-  const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
-  const BEATS = [{ n: 1, text: 'Mara stops at the door.', seconds: 4 }, { n: 2, text: 'Mara reaches the car.', seconds: 4 }];
-  const FULL = 'Shot 1 (8 s): the red figure walks from left of frame to the blue car at right; the green tree and the white building stand behind. Silent grey blockout.';
-  // the shared video writer answers in JSON
-  const say = (action) => ({ content: JSON.stringify({ action, audio: '', dropped: [], toCamera: [] }) });
-  // a layout is kept as a plan first (FilmJam's save), and the previz is made from the plan
-  const previz = async (s, scene, args = {}) => s.tools.call('previz_video', { project: 'film', plan: (await s.tools.call('save_scene', { project: 'film', scene })).name, ...args });
-  test("previz renders on the film's video model", async () => {
-    const { applyFilmModels } = require('../utils/film/suiteConfig');
-    const s = setup();
-    s.client.reason.mockImplementation(async () => say(FULL));
-    applyFilmModels({ video: 'seedance25' });
-    try {
-      await previz(s, SCENE);
-    } finally { applyFilmModels({}); }
-    expect(s.seen.startVideo[0].model).toBe('test-seedance25');
-    expect((await s.tools.call('read_result', { project: 'film', name: 'T1' })).model).toBe('seedance25');
-  });
-  test('a film whose video model has no draft mode gets no previz, and no other model renders it', async () => {
-    const { applyFilmModels } = require('../utils/film/suiteConfig');
-    const s = setup();
-    applyFilmModels({ video: 'seedance' });
-    try {
-      await expect(previz(s, SCENE)).rejects.toThrow(/Seedance 2\.0 has no draft mode[\s\S]*Video models that draft: Seedance 2\.5/);
-    } finally { applyFilmModels({}); }
-    expect(s.client.reason).not.toHaveBeenCalled();
-    expect(s.seen.startVideo).toHaveLength(0);
-  });
-  test('a quoted run in a layout is a fact, not a spoken line: it is never asked for as dialogue', async () => {
-    const s = setup();
-    s.client.reason.mockImplementation(async () => say(FULL));
-    const quoted = { ...SCENE, elements: SCENE.elements.map((e) => (e.id === 'mara' ? { ...e, moves: [{ ...e.moves[0], action: 'walks to the car marked "for sale today" and stops' }] } : e)) };
-    await previz(s, quoted, { dry_run: true });
-    expect(s.client.reason).toHaveBeenCalledTimes(1);
-    expect(s.client.reason.mock.calls[0][0].prompt).toContain('"for sale today"');
-  });
-  test('the draft goes out silent at 480p with its blockout video', async () => {
-    const s = setup();
-    s.client.reason.mockImplementation(async () => say(FULL));
-    const out = await previz(s, SCENE);
-    expect(out).toMatchObject({ name: 'T1', status: 'running', scene: 'P1', blockout: true });
-    expect(out.prompt).toMatch(/^@Video1 is a coarse blockout of this scene[\s\S]*Shot 1 \(8 s\)/);
-    // the computed facts rule the writer; they are not carried as a director's wording
-    expect(s.client.reason.mock.calls[0][0].systemPrompt).toMatch(/shot facts are computed from a layout/);
-    expect(s.client.reason.mock.calls[0][0].systemPrompt).not.toMatch(/director's text is the MATERIAL/);
-    const req = s.seen.startVideo[0];
-    expect(JSON.stringify(req)).toMatch(/480p/);
-    expect(req.generateAudio).toBe(false);
-    expect(req.content.filter((c) => c.type === 'video_url')).toEqual([{ type: 'video_url', video_url: { url: expect.stringMatching(/^asset:\/\/asset-/) }, role: 'reference_video' }]);
-    expect(req.content.some((c) => c.type === 'image_url')).toBe(false);
-    expect((await s.tools.call('read_result', { project: 'film', name: 'T1' })).parent).toBe('P1');
-  });
-  test('a prompt that leaves out a subject gets one more ask, then nothing renders', async () => {
-    const s = setup();
-    s.client.reason.mockImplementation(async () => say('Shot 1 (8 s): the red figure walks; the green tree and the white building behind.'));
-    await expect(previz(s, SCENE)).rejects.toThrow(/left out the blue car/);
-    expect(s.client.reason).toHaveBeenCalledTimes(2);
-    expect(s.seen.startVideo).toHaveLength(0);
-  });
-  test('FilmJam keeps each layout as a plan, a changed one hanging from the one before', async () => {
-    const s = setup();
-    s.client.reason.mockImplementation(async () => say(FULL));
-    expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE })).toEqual({ name: 'P1', shot: '010' });
-    expect(await s.tools.call('save_scene', { project: 'film', scene: SCENE, from: 'P1' })).toEqual({ name: 'P2', shot: '010' });
-    const { results } = await s.tools.call('results', { project: 'film' });
-    expect(results.find((r) => r.name === 'P2')).toMatchObject({ parent: 'P1', type: 'plan', url: 'plan.png', scene: { ratio: '16:9' } });
-    const out = await s.tools.call('previz_video', { project: 'film', plan: 'P2' });
-    expect(out).toMatchObject({ scene: 'P2', blockout: true });
-    await expect(s.tools.call('save_scene', { project: 'film', scene: { elements: 'none' } })).rejects.toThrow(/no elements list/);
-  });
-  test('a prompt without its shot heading gets one more ask', async () => {
-    const s = setup();
-    s.client.reason.mockImplementationOnce(async () => say(FULL.replace('(8 s)', '(S 8)'))).mockImplementation(async () => say(FULL));
-    await previz(s, SCENE);
-    expect(s.client.reason).toHaveBeenCalledTimes(2);
-    expect(s.client.reason.mock.calls[1][0].prompt).toMatch(/the heading "Shot 1 \(8 s\)"/);
-  });
-  test('a scene duration is the take duration, its shots sharing it in cut order', async () => {
-    const s = setup();
-    const two = { ...SCENE, seconds: 12, elements: [...SCENE.elements, { id: 'cam2', type: 'camera', name: 'Camera 2', x: 2, y: -2, facing: 0, lens: 50, order: 2 }] };
-    s.client.reason.mockImplementation(async () => say('Shot 1 (6 s): the red figure walks from left of frame to the blue car at right; the green tree and the white building stand behind. Cut to Shot 2 (6 s): the red figure at the blue car, the white building behind.'));
-    const out = await previz(s, two, { dry_run: true });
-    expect(out.prompt).toMatch(/Shot 1 \(6 s\)[\s\S]*Shot 2 \(6 s\)/);
-    await expect(previz(s, { ...two, seconds: 40 })).rejects.toThrow(/duration must be 5–30 s/);
-  });
-  test('a prompt written with the blockout renders only with it', async () => {
-    const s = setup();
-    s.client.reason.mockImplementation(async () => say(FULL));
-    const { prompt } = await previz(s, SCENE, { dry_run: true });
-    await expect(previz(s, SCENE, { blockout: false, prompt })).rejects.toThrow(/cites the blockout video/);
-    await previz(s, SCENE, { prompt });
-    expect(s.seen.startVideo[0].content[0].text).toContain(prompt);
-  });
-  test('a previz is made from a plan, and a plan with no layout is refused before anything runs', async () => {
-    const s = setup();
-    await expect(s.tools.call('previz_video', { project: 'film' })).rejects.toThrow(/Give the plan that holds the layout/);
-    await s.tools.call('generate_image', { project: 'film', prompt: 'a dock' });
-    await expect(s.tools.call('previz_video', { project: 'film', plan: 'R1' })).rejects.toThrow(/R1 holds no layout/);
-    expect(s.client.reason).not.toHaveBeenCalled();
-  });
-  test('only people and objects take a plate', async () => {
-    const s = setup();
-    const bad = { ...SCENE, elements: SCENE.elements.map((e) => (e.id === 'cam1' ? { ...e, plate: 'R1' } : e)) };
-    await expect(s.tools.call('save_scene', { project: 'film', scene: bad })).rejects.toThrow(/only people and objects take a plate/);
-  });
-});
-
-describe('the look pass: a previz take becomes its plates', () => {
-  const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
-  const BEATS = [{ n: 1, text: 'Mara stops at the door.', seconds: 4 }, { n: 2, text: 'Mara reaches the car.', seconds: 4 }];
-  const plated = (plates) => ({ ...SCENE, elements: SCENE.elements.map((e) => (plates[e.id] ? { ...e, plate: plates[e.id] } : e)) });
-  const film = (scene) => {
-    const plan = { id: 'v-p1', name: 'P1', kind: 'plan', status: 'review', url: 'plan.png', scene, at: 1 };
-    const take = { id: 'v-t1', name: 'T1', kind: 'take', status: 'review', url: 'take.mp4', seconds: 8, parent: 'v-p1', tags: ['previz'], at: 2 };
-    const face = { id: 'v-r1', name: 'R1', kind: 'plate', status: 'kept', url: 'mara.png', assetId: 'asset-mara', label: 'Mara', at: 3 };
-    const car = { id: 'v-r2', name: 'R2', kind: 'plate', status: 'kept', url: 'car.png', assetId: 'asset-car', label: 'Blue car', at: 4 };
-    return { ...emptyStudio(), unplaced: { versions: [plan, take, face, car], picked: null } };
-  };
-  const edit = (action) => ({ content: JSON.stringify({ action, audio: '' }) });
-  test('each plated shape is cited by its plate, the rest by name, and it renders as a 1080p edit of the take', async () => {
-    const s = setup({ studio: film(plated({ mara: 'R1', car: 'R2' })) });
-    s.client.reason.mockImplementation(async () => edit('Edit @video1: replace the red figure with the woman in [Image 1] and the blue car with the car in [Image 2]; the white building and the green tree become real. Keep every path, camera move and cut.'));
-    const out = await s.tools.call('look_pass', { project: 'film', source: 'T1' });
-    expect(out).toMatchObject({ plan: 'P1', refs: ['R1', 'R2'], status: 'running' });
-    expect(out.prompt).toMatch(/@T1[\s\S]*@R1[\s\S]*@R2/);
-    const brief = s.client.reason.mock.calls[0][0].prompt;
-    expect(brief).toMatch(/Replace the red figure with Mara, as in @?(Image ?1|\[Image 1\])/i);
-    expect(brief).toMatch(/The white shape is Building\./);
-    expect(brief).toMatch(/The green tree is Tree\./);
-    const req = s.seen.startVideo[0];
-    expect(JSON.stringify(req)).toMatch(/1080p/);
-    expect(req.content.filter((c) => c.type === 'video_url')).toHaveLength(1);
-  });
-  test('the board\'s plates count over the layout\'s, and an empty one drops it', async () => {
-    const s = setup({ studio: film(plated({ mara: 'R1', car: 'R2' })) });
-    s.client.reason.mockImplementation(async () => edit('Edit @video1: replace the red figure with the woman in [Image 1]; keep every path, camera move and cut.'));
-    const out = await s.tools.call('look_pass', { project: 'film', source: 'T1', plates: { car: '' }, dry_run: true });
-    expect(out.refs).toEqual(['R1']);
-    expect(s.client.reason.mock.calls[0][0].prompt).toMatch(/The blue car is Car\./);
-    expect(s.seen.startVideo).toHaveLength(0);
-  });
-  test('looks are given by a shape\'s name as the chat lists them, and a name the layout does not hold is refused', async () => {
-    const s = setup({ studio: film(plated({ mara: 'R1', car: 'R2' })) });
-    s.client.reason.mockImplementation(async () => edit('Edit @video1: replace the red figure with the woman in [Image 1]; keep every path, camera move and cut.'));
-    const out = await s.tools.call('look_pass', { project: 'film', source: 'T1', plates: { Mara: '@R1', car: '' }, dry_run: true });
-    expect(out.refs).toEqual(['R1']);
-    await expect(s.tools.call('look_pass', { project: 'film', source: 'T1', plates: { Zed: 'R1' }, dry_run: true })).rejects.toThrow(/Nothing in P\d+ is called Zed/);
-  });
-  test('a written prompt that drops a plate or its colour renders nothing', async () => {
-    const s = setup({ studio: film(plated({ mara: 'R1', car: 'R2' })) });
-    s.client.reason.mockImplementation(async () => edit('Edit @video1: replace the red figure with [Image 1] and the car with [Image 2]; keep every path.'));
-    await expect(s.tools.call('look_pass', { project: 'film', source: 'T1' })).rejects.toThrow(/left out blue/);
-    expect(s.seen.startVideo).toHaveLength(0);
-  });
-  test('no plates, or a take not made from a layout, is refused before anything runs', async () => {
-    const s = setup({ studio: film(SCENE) });
-    await expect(s.tools.call('look_pass', { project: 'film', source: 'T1' })).rejects.toThrow(/has a plate/);
-    await expect(s.tools.call('look_pass', { project: 'film', source: 'T1', plates: { mara: 'P1' } })).rejects.toThrow(/a plan, not a picture/);
-    const t = setup({ studio: { ...emptyStudio(), unplaced: { versions: [{ id: 'v-t1', name: 'T1', kind: 'take', status: 'review', url: 'x.mp4', seconds: 8, at: 1 }], picked: null } } });
-    await expect(t.tools.call('look_pass', { project: 'film', source: 'T1' })).rejects.toThrow(/not a previz from a FilmJam layout/);
-    expect(s.client.reason).not.toHaveBeenCalled();
-  });
-});
-
-describe('layout: a shot staged on FilmJam in passes', () => {
-  const { newElement, newScene, newShot } = require('../utils/film/studio/model');
-  const TEXT = 'Ines pushes the snowball down the slope. Tom steps back. Ines watches.';
-  const film = () => {
-    const ines = { ...newElement({ kind: 'character', name: 'Ines', desc: 'a girl in a yellow coat' }), id: 'el-ines', versions: [{ id: 'v-ines', name: 'R1', kind: 'plate', status: 'kept', url: 'ines.png', at: 1 }], picked: 'v-ines' };
-    const tom = { ...newElement({ kind: 'character', name: 'Tom' }), id: 'el-tom' };
-    const ball = { ...newElement({ kind: 'prop', name: 'Snowball' }), id: 'el-ball' };
-    const shot = { ...newShot({ title: 'Hilltop', seconds: 12 }), quote: TEXT };
-    return { ...emptyStudio(), elements: [ines, tom, ball], scenes: [{ ...newScene('The hill'), place: 'Hilltop', shots: [shot] }] };
-  };
-  const PLACE = { steps: [
-    { do: 'block', name: 'Snowman', at: [0, 6], w: 0.8, d: 0.8, h: 1.7 },
-    { do: 'mover', name: 'Ines', at: [-1, 12], faces: [-1, 0] },
-    { do: 'mover', name: 'Tom', at: [1, 6], faces: 'Ines' },
-    { do: 'prop', name: 'Snowball', with: 'Ines', w: 1, d: 1, h: 1 },
-    { do: 'mover', name: 'Skier', at: [4, 14], faces: [0, 0] },
-  ] };
-  const MOVES = { beats: [{ text: 'Ines pushes the snowball down the slope.', seconds: 5 }, { text: 'Tom steps back.', seconds: 3 }, { text: 'Ines watches.', seconds: 4 }], steps: [
-    { do: 'move', beat: 1, name: 'Ines', to: [-1, 10], action: 'pushes the snowball' },
-    { do: 'move', beat: 2, name: 'Tom', to: [2, 5], action: 'steps back' },
-  ] };
-  const CAMERAS = { cameras: [
-    { name: 'Wide', beats: [1, 2], watches: 'Ines', size: 'wide', side: 'front', lens: 28, height: 1.5, move: 'static' },
-    { name: 'Close', beats: [3], watches: 'Ines', size: 'close', side: 'front-left', lens: 50, height: 1.4, move: 'static' },
-  ] };
-  const answer = (x) => ({ content: JSON.stringify(x) });
-  const plans = async (s) => (await s.tools.call('results', { project: 'film' })).results.filter((r) => r.type === 'plan');
-  const run = async (s, pass, reply) => { s.client.reason.mockImplementation(async () => answer(reply)); return s.tools.call('layout_scene', { project: 'film', shot: '010', pass }); };
-
-  test('place puts the people and big things the text has where the shot starts, each in its own colour, the cast with plates; no camera yet', async () => {
-    const s = setup({ studio: film() });
-    const out = await run(s, 'place', PLACE);
-    expect(out).toMatchObject({ name: 'P1', shot: '010', pass: 'place', placed: ['Snowman', 'Ines', 'Tom', 'Snowball', 'Skier'] });
-    expect(out.cameras).toBeUndefined();
-    const brief = s.client.reason.mock.calls[0][0].prompt;
-    expect(brief).toContain(TEXT);
-    expect(brief).toMatch(/- Ines \(cast\): a girl in a yellow coat/);
-    expect(brief).toContain('(nothing placed yet)');
-    const { scene } = (await plans(s))[0];
-    expect(scene.elements.find((e) => e.name === 'Ines')).toMatchObject({ type: 'character', plate: 'Ines' });
-    expect(scene.elements.find((e) => e.name === 'Skier')).toMatchObject({ type: 'character' });
-    expect(scene.elements.find((e) => e.name === 'Skier').plate).toBeUndefined();
-    expect(new Set(scene.elements.map((e) => e.color)).size).toBe(5);
-    expect(scene.elements.find((e) => e.name === 'Snowball')).toMatchObject({ with: 'ines', x: -1, y: 12 });
-    expect(scene.elements.some((e) => e.type === 'camera')).toBe(false);
-    expect(s.seen.startVideo).toHaveLength(0);
-  });
-  test('moves cuts the text into beats word for word and walks each beat', async () => {
-    const s = setup({ studio: film() });
-    await run(s, 'place', PLACE);
-    const out = await run(s, 'moves', MOVES);
-    expect(out).toMatchObject({ name: 'P2', from: 'P1', pass: 'moves', beats: 3, moved: ['Ines', 'Tom'] });
-    expect(out.placed).toBeUndefined();
-    expect(s.client.reason.mock.calls[1][0].prompt).toMatch(/Ines: a mover at \[-1, 12\]/);
-    const { scene } = (await plans(s)).find((p) => p.name === 'P2');
-    expect(scene.beats.map((b) => b.seconds)).toEqual([5, 3, 4]);
-    expect(scene.elements.find((e) => e.name === 'Tom').moves).toEqual([{ step: 1, x: 2, y: 5, action: 'steps back', beat: 2 }]);
-  });
-  test('beats that are not the text word for word, or do not add up to the shot, get one corrective ask, then no plan', async () => {
-    const s = setup({ studio: film() });
-    await run(s, 'place', PLACE);
-    const bad = { ...MOVES, beats: [{ text: 'Ines pushes the ball.', seconds: 5 }, { text: 'Tom steps back.', seconds: 3 }, { text: 'Ines watches.', seconds: 1 }] };
-    await expect(run(s, 'moves', bad)).rejects.toThrow(/(?=[\s\S]*not the shot's text word for word)(?=[\s\S]*add up to 9 s; the shot is 12 s)/);
-    expect(s.client.reason).toHaveBeenCalledTimes(3);
-    expect((await plans(s)).map((p) => p.name)).toEqual(['P1']);
-  });
-  test('cameras are said as a crew says them; code places each against the blocking and the cut follows the beats', async () => {
-    const s = setup({ studio: film() });
-    await run(s, 'place', PLACE);
-    await run(s, 'moves', MOVES);
-    const out = await run(s, 'cameras', CAMERAS);
-    expect(out.cameras).toEqual([{ n: 1, name: 'Wide', beats: [1, 2] }, { n: 2, name: 'Close', beats: [3] }]);
-    const { scene } = (await plans(s)).find((p) => p.name === 'P3');
-    const [wide, close] = scene.elements.filter((e) => e.type === 'camera').sort((a, b) => a.order - b.order);
-    // Ines walks south (from y 12 to 10): a front camera stands south of her, looking north at her
-    expect(wide.y).toBeLessThan(10);
-    expect(Math.round(wide.facing)).toBe(0);
-    expect(wide.seconds).toBe(8);
-    expect(close.seconds).toBe(4);
-    // close on a 50 mm is nearer than wide on a 28 mm
-    expect(Math.hypot(close.x + 1, close.y - 10)).toBeLessThan(Math.hypot(wide.x + 1, wide.y - 11));
-    // beat 2's move belongs to the camera covering it: the first, so it names none
-    expect(scene.elements.find((e) => e.name === 'Tom').moves[0].shot).toBeUndefined();
-  });
-  test('a camera may stand anywhere and watch anything placed: no second ask for what stands around it', async () => {
-    const s = setup({ studio: film() });
-    await run(s, 'place', { steps: [...PLACE.steps, { do: 'block', name: 'Shed', at: [-1, 3], w: 6, d: 2, h: 2.5 }] });
-    await run(s, 'moves', MOVES);
-    const out = await run(s, 'cameras', { cameras: [{ ...CAMERAS.cameras[0], beats: [1, 2, 3], watches: 'Shed' }] });
-    expect(s.client.reason).toHaveBeenCalledTimes(3);
-    expect(out.name).toBe('P3');
-    expect(out.problems).toBeUndefined();
-  });
-  test('a pass reads the newest layout: what the director placed by hand stays where it is', async () => {
-    const s = setup({ studio: film() });
-    await run(s, 'place', PLACE);
-    const { scene } = (await plans(s))[0];
-    const moved = { ...scene, elements: scene.elements.map((e) => (e.name === 'Tom' ? { ...e, x: 3, y: 3 } : e)) };
-    await s.tools.call('save_scene', { project: 'film', scene: moved, from: 'P1' });
-    await run(s, 'place', PLACE);
-    const last = (await plans(s)).find((p) => p.name === 'P3');
-    expect(last.scene.elements.find((e) => e.name === 'Tom')).toMatchObject({ x: 3, y: 3 });
-    expect(last.scene.elements.filter((e) => e.name === 'Tom')).toHaveLength(1);
-  });
-  test('a pass out of order, a missing pass name or a shot with no text is refused before any planner call', async () => {
-    const s = setup({ studio: film() });
-    await expect(s.tools.call('layout_scene', { project: 'film', shot: '010', pass: 'moves' })).rejects.toThrow(/Nothing is placed yet/);
-    await expect(s.tools.call('layout_scene', { project: 'film', shot: '010', pass: 'cameras' })).rejects.toThrow(/no beats yet/);
-    await expect(s.tools.call('layout_scene', { project: 'film', shot: '010', pass: 'all' })).rejects.toThrow(/Say which pass/);
-    const f = film(); f.scenes[0].shots[0].quote = '';
-    const t = setup({ studio: f });
-    await expect(t.tools.call('layout_scene', { project: 'film', shot: '010', pass: 'place' })).rejects.toThrow(/has no text of its own/);
-    expect(s.client.reason).not.toHaveBeenCalled();
-  });
-  test('code judges no content: a small thing and someone standing within a set piece are placed as the answer says, with no second ask', async () => {
-    const s = setup({ studio: film() });
-    const out = await run(s, 'place', { steps: [...PLACE.steps, { do: 'prop', name: 'Mitten', at: [0, 10], w: 0.2, d: 0.1, h: 0.1 }, { do: 'mover', name: 'Zed', at: [0, 6], faces: [0, 5] }] });
-    expect(out.name).toBe('P1');
-    expect(out.problems).toBeUndefined();
-    expect(out.placed).toEqual(expect.arrayContaining(['Mitten', 'Zed']));
-    expect(s.client.reason).toHaveBeenCalledTimes(1);
-  });
-  test('a call names one pass: with none it is refused before any planner call', async () => {
-    const s = setup({ studio: film() });
-    await expect(s.tools.call('layout_scene', { project: 'film', shot: '010' })).rejects.toThrow(/Say which pass/);
-    expect(s.client.reason).not.toHaveBeenCalled();
-  });
-  test('moves cut anew on a director\'s note take off the cameras on the old beats, and say so', async () => {
-    const s = setup({ studio: film() });
-    await run(s, 'place', PLACE);
-    await run(s, 'moves', MOVES);
-    await run(s, 'cameras', CAMERAS);
-    const recut = { ...MOVES, beats: [{ text: 'Ines pushes the snowball down the slope. Tom steps back.', seconds: 8 }, { text: 'Ines watches.', seconds: 4 }], steps: [MOVES.steps[0], { ...MOVES.steps[1], beat: 1 }] };
-    s.client.reason.mockImplementation(async () => answer(recut));
-    const out = await s.tools.call('layout_scene', { project: 'film', shot: '010', pass: 'moves', note: 'one beat for the push and the step back' });
-    expect(out).toMatchObject({ name: 'P4', cameras_removed: ['Wide', 'Close'] });
-    expect(s.client.reason.mock.calls[3][0].prompt).toContain('one beat for the push and the step back');
-  });
-  test('a shot\'s text set in the director\'s words is what the next pass reads', async () => {
-    const s = setup({ studio: film() });
-    expect(await s.tools.call('set_shot_text', { project: 'film', shot: '010', text: 'Ines rolls the snowball.' })).toEqual({ shot: '010', text: 'Ines rolls the snowball.' });
-    expect((await s.tools.call('results', { project: 'film' })).shots[0]).toMatchObject({ code: '010', text: 'Ines rolls the snowball.' });
-    await run(s, 'place', PLACE);
-    expect(s.client.reason.mock.calls[0][0].prompt).toContain('Ines rolls the snowball.');
-    await expect(s.tools.call('set_shot_text', { project: 'film', shot: '090', text: 'x' })).rejects.toThrow(/No shot 090/);
-  });
-  test('every pass carries its shot; a layout with no camera yet has no previz', async () => {
-    const s = setup({ studio: film() });
-    await run(s, 'place', PLACE);
-    await run(s, 'moves', MOVES);
-    await run(s, 'cameras', CAMERAS);
-    expect((await plans(s)).map((p) => [p.name, p.shot]).sort()).toEqual([['P1', '010'], ['P2', '010'], ['P3', '010']]);
-    await expect(s.tools.call('previz_video', { project: 'film', plan: 'P1' })).rejects.toThrow(/no camera yet/);
-  });
-});
-
 describe('the length the director asked for', () => {
   const SCRIPT2 = 'INT. FLAT - NIGHT\nDAN opens the door.\n\nEXT. STREET - DAY\nDAN runs.';
   const sheet = (seconds) => ({ seconds, landmarks: 'door at one end', views: [{ name: 'Wide', from: 'by the window' }], targets: ['the door'], start: 'Dan at the door', beats: [{ turn: 1, view: 'Wide', seconds, size: 'Wide', move: 'Static', who: ['Dan'], action: 'Dan opens the door', looksAt: 'the door' }], against: '', sound: 'creak', end: 'door open' });
@@ -948,22 +644,6 @@ describe('names typed the way they are written', () => {
   test('an unknown name lists the names that work', async () => {
     const s = setup({ studio: withKite() });
     await expect(s.tools.call('read_result', { project: 'film', name: '@Kyte' })).rejects.toThrow('The film has: R1; and by name: @The-Kite.');
-  });
-});
-
-describe('a previz that failed is not rendered again unasked', () => {
-  const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
-  const BEATS = [{ n: 1, text: 'Mara stops at the door.', seconds: 4 }, { n: 2, text: 'Mara reaches the car.', seconds: 4 }];
-  const FULL = 'Shot 1 (8 s): the red figure walks from left of frame to the blue car at right; the green tree and the white building stand behind. Silent grey blockout.';
-  test('the same layout and prompt after a failure is refused, unless the director asks', async () => {
-    const s = setup();
-    s.client.reason.mockImplementation(async () => ({ content: JSON.stringify({ action: FULL, audio: '', dropped: [], toCamera: [] }) }));
-    s.client.startVideo.mockImplementationOnce(async () => { throw new Error('refused'); });
-    await s.tools.call('save_scene', { project: 'film', scene: SCENE });
-    const first = await s.tools.call('previz_video', { project: 'film', plan: 'P1' });
-    expect(first.status).toBe('failed');
-    await expect(s.tools.call('previz_video', { project: 'film', plan: 'P1' })).rejects.toThrow(/T1 failed on exactly these inputs: refused\. Tell the director/);
-    expect((await s.tools.call('previz_video', { project: 'film', plan: 'P1', director_asked_retry: true })).status).toBe('running');
   });
 });
 

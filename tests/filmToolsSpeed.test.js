@@ -3,7 +3,7 @@
  */
 // THE FILM TOOLS DO THEIR WAITING TOGETHER: references are added to the Asset Library side by side and
 // saved once, changes to one film that arrive together go out as one save, a film left as it was is
-// not saved, a call reads its film once, and a previz draws while its prompt is written.
+// not saved, and a call reads its film once.
 const { createFilmTools } = require('../utils/film/tools');
 const { applyDeployModels, MODEL_ENV_VARS } = require('../utils/film/suiteConfig');
 const { addVersion, allVersions, emptyStudio } = require('../utils/film/studio/model');
@@ -31,7 +31,7 @@ const server = ({ pictures = 0, conflicts = 0, preserve, frames, reason } = {}) 
       return { items: [] };
     },
     post: async (route, body) => {
-      seen.posts.push(route === '/api/film/scene-frames' ? `${route}:${body.plan ? 'plan' : 'blockout'}` : route);
+      seen.posts.push(route);
       await tick();
       if (route === '/api/film/cloud') {
         if (clash > 0) { clash -= 1; cloud.revision += 1; return { conflict: true }; }
@@ -48,7 +48,6 @@ const server = ({ pictures = 0, conflicts = 0, preserve, frames, reason } = {}) 
         seen.preserving -= 1;
         return preserve ? preserve(body) : { assetId: `asset-${body.name}` };
       }
-      if (route === '/api/film/scene-frames') return frames ? frames(body) : body.plan ? { url: 'plan.png', width: 1600, height: 1000 } : { url: 'blockout.mp4' };
       if (route.startsWith('/api/film/library')) return { items: [] };
       throw new Error(`unexpected ${route}`);
     },
@@ -147,60 +146,6 @@ describe('a call reads its film once', () => {
     const out = await Promise.all([s.tools.call('read_result', { project: PROJECT, name: 'R1' }), s.tools.call('read_result', { project: PROJECT, name: 'R2' })]);
     expect(out.map((o) => o.name)).toEqual(['R1', 'R2']);
     expect(s.seen.loads).toBe(2);
-  });
-});
-
-describe('a previz draws while its prompt is written', () => {
-  const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
-  const FULL = 'Shot 1 (8 s): the red figure walks from left of frame to the blue car at right; the green tree and the white building stand behind. Silent grey blockout.';
-  const say = (action) => ({ content: JSON.stringify({ action, audio: '', dropped: [], toCamera: [] }) });
-  const drawn = (s) => s.seen.posts.filter((r) => r.startsWith('/api/film/scene-frames') || r === '/api/film/preserve');
-  test('a saved plan\'s blockout is in the Asset Library before the prompt comes back', async () => {
-    const writing = gate();
-    const s = server({ reason: async () => { await writing.wait; return say(FULL); } });
-    await s.tools.call('save_scene', { project: PROJECT, scene: SCENE });
-    s.seen.posts.length = 0;
-    const call = s.tools.call('previz_video', { project: PROJECT, plan: 'P1' });
-    for (let i = 0; i < 6; i += 1) await tick(); // eslint-disable-line no-await-in-loop
-    expect(drawn(s)).toEqual(['/api/film/scene-frames:blockout', '/api/film/preserve']);
-    expect(s.seen.startVideo).toHaveLength(0);
-    writing.open();
-    expect(await call).toMatchObject({ name: 'T1', scene: 'P1' });
-    expect(s.seen.posts.filter((r) => r === '/api/film/preserve')).toHaveLength(1);
-    expect(s.seen.startVideo[0].content.filter((c) => c.type === 'video_url')[0].video_url.url).toBe('asset://asset-P1 blockout');
-  });
-  test('a dry run draws nothing and adds nothing to the Asset Library', async () => {
-    const s = server({ reason: async () => say(FULL) });
-    await s.tools.call('save_scene', { project: PROJECT, scene: SCENE });
-    s.seen.posts.length = 0; s.seen.saves.length = 0;
-    const out = await s.tools.call('previz_video', { project: PROJECT, plan: 'P1', dry_run: true });
-    expect(out.prompt).toContain('Shot 1 (8 s)');
-    expect(drawn(s)).toEqual([]);
-    expect(s.seen.saves).toHaveLength(0);
-  });
-  test('a prompt that fails renders nothing and saves nothing, whatever was being drawn', async () => {
-    const unhandled = jest.fn();
-    process.on('unhandledRejection', unhandled);
-    const s = server({ reason: async () => say('Shot 1 (8 s): the red figure walks.'), frames: async (body) => { if (body.plan) return { url: 'plan.png', width: 1600, height: 1000 }; throw new Error('the drawing failed'); } });
-    await s.tools.call('save_scene', { project: PROJECT, scene: SCENE });
-    s.seen.posts.length = 0; s.seen.saves.length = 0;
-    await expect(s.tools.call('previz_video', { project: PROJECT, plan: 'P1' })).rejects.toThrow(/The previz prompt left out/);
-    await tick();
-    process.off('unhandledRejection', unhandled);
-    expect(unhandled).not.toHaveBeenCalled();
-    expect(s.seen.startVideo).toHaveLength(0);
-    expect(s.seen.saves).toHaveLength(0);
-    expect(s.seen.posts).not.toContain('/api/film/preserve');
-  });
-  test('inputs that failed already are refused before anything is drawn for a written prompt', async () => {
-    const s = server({ reason: async () => say(FULL) });
-    await s.tools.call('save_scene', { project: PROJECT, scene: SCENE });
-    const { prompt } = await s.tools.call('previz_video', { project: PROJECT, plan: 'P1', dry_run: true });
-    s.client.startVideo.mockImplementationOnce(async () => { throw new Error('refused'); });
-    expect((await s.tools.call('previz_video', { project: PROJECT, plan: 'P1', prompt })).status).toBe('failed');
-    s.seen.posts.length = 0;
-    await expect(s.tools.call('previz_video', { project: PROJECT, plan: 'P1', prompt })).rejects.toThrow(/T1 failed on exactly these inputs: refused/);
-    expect(drawn(s)).toEqual([]);
   });
 });
 

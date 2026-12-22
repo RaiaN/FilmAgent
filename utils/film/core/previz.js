@@ -1,9 +1,6 @@
 import { getModel, getRuntime, keyframeImageSize, defaultImageModelKey, defaultVideoModelKey, imageModelKeyOf, maxShotSeconds, requireDraftMode } from '../suiteConfig';
 import { promptStep } from '../skills';
-import { blockMark, blockName, blockToken, factsText } from '../scene/geometry';
-import { PLATED } from '../scene/format';
 import { parseJson } from './director';
-import { composeShotAction } from './shot';
 
 // PREVIZ — block the scene, then see it move:
 //   1. plan      (reasoner) — the set, the actors, who moves where, the cameras, the timing
@@ -12,7 +9,7 @@ import { composeShotAction } from './shot';
 // The SCHEMATIC is the source of truth once drawn: an edit changes the drawing, and the
 // animatic follows the drawing. The plan text is the label set it was drawn from.
 
-// The model an animatic, a previz and its look pass render on: the film's video model.
+// The model an animatic and a previz render on: the film's video model.
 export const animaticModel = () => defaultVideoModelKey();
 // The same model for a render: an animatic and a previz are drafts, so it must have a draft mode.
 export const previzRenderModel = () => requireDraftMode(animaticModel());
@@ -139,82 +136,4 @@ export const previzCutPrompt = async ({ videoUrl = '', plan, config } = {}, ctx)
   const text = String((parseJson(content) || {}).prompt || '').trim();
   if (!text) throw new Error('The animatic description came back empty — try again.');
   return [await P('cut-ref'), text].join('\n');
-};
-
-// Whether a text carries a mark as whole words, in any letter case: never as part of a longer word.
-const carries = (text, mark) => new RegExp(`(?<![\\p{L}\\p{N}])${String(mark).trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+')}(?![\\p{L}\\p{N}])`, 'iu').test(text);
-
-// What a scene's prompt must carry, checked in code: every shot's heading in cut order, every subject
-// in frame by its mark (a person's or a preset thing's colour form, any other thing's own name), and
-// every mover's mark inside the shot it moves in.
-export const sceneGaps = (prompt, facts) => {
-  const text = String(prompt || '');
-  const low = text.toLowerCase();
-  const gaps = [];
-  let at = 0;
-  const heads = facts.map((shot, i) => {
-    const mark = low.indexOf(`shot ${i + 1} (${shot.camera.seconds} s)`, at);
-    if (mark < 0) { gaps.push(`the heading "Shot ${i + 1} (${shot.camera.seconds} s)", in its place in the cut`); return -1; }
-    at = mark;
-    return mark;
-  });
-  const seen = new Map(facts.flatMap((shot) => [...shot.start, ...shot.end].map((x) => [blockName(x), blockMark(x)])));
-  seen.forEach((mark, name) => { if (!carries(text, mark)) gaps.push(name); });
-  // a shot's own words run from its heading to the next; with a heading missing, the whole text stands in
-  const cut = heads.every((h) => h >= 0);
-  facts.forEach((shot, i) => {
-    const part = cut ? text.slice(heads[i], i + 1 < heads.length ? heads[i + 1] : undefined) : text;
-    shot.moves.forEach((m) => {
-      const mover = { ...m, type: 'character' };
-      if (!carries(part, blockMark(mover))) gaps.push(`${blockName(mover)} ${m.action}, in Shot ${i + 1}`);
-    });
-  });
-  return [...new Set(gaps)];
-};
-
-// THE LOOK PASS BRIEF: a previz take and the layout it came from → what its edit changes, every shape
-// by its colour form (a thing that goes by its own name is "<colour> shape"): one with a plate becomes
-// that picture, cited by name (@C1); one without is named.
-// Returns the brief and the plates in citation order.
-export const lookPassBrief = async ({ scene, source }) => {
-  const shapes = scene.elements.filter((e) => PLATED.includes(e.type));
-  const plated = shapes.filter((e) => e.plate);
-  const plates = [...new Set(plated.map((e) => String(e.plate).replace(/^@/, '')))];
-  const lines = async (step, list, extra) => (await Promise.all(list.map(async (e) => (await promptStep('filmjam-previz', step, { shape: blockToken(e) || `${e.color} shape`, name: e.name, ...extra(e) })).trim()))).join('\n');
-  const brief = await promptStep('filmjam-previz', 'look-pass', {
-    source: `@${source}`,
-    plated: await lines('plated-line', plated, (e) => ({ plate: `@${String(e.plate).replace(/^@/, '')}` })),
-    named: await lines('named-line', shapes.filter((e) => !e.plate), () => ({})),
-    place: scene.title ? (await promptStep('filmjam-previz', 'place-line', { title: scene.title })).trim() : '',
-  });
-  return { brief: brief.replace(/\n{3,}/g, '\n\n').trim(), plates, plated };
-};
-
-// THE PREVIZ VIDEO PROMPT: a FilmJam layout's computed facts → the brief (the filmjam-previz file) → the
-// prompt, written by the shared video writer under the model's own prompt skill, like every video
-// prompt. The facts are computed, so the writer is told they rule (that file's facts-authority
-// step). With `blockout`, the blockout video goes with it as @Video1 and the prompt opens with its role.
-// One corrective ask for anything left out, then an error naming it.
-export const scenePrompt = async ({ facts, blockout = false, modelKey = animaticModel(), config } = {}, ctx) => {
-  const SLOT = '@@FACTS@@';
-  const reference = await promptStep('filmjam-previz', blockout ? 'with-blockout' : 'without-blockout', {});
-  const brief = (await promptStep('filmjam-previz', 'brief', { reference, facts: SLOT })).split(SLOT).join(factsText(facts));
-  const style = await promptStep('filmjam-previz', 'look', {});
-  const authority = await promptStep('filmjam-previz', 'facts-authority', {});
-  // the brief is computed facts, not a script: a quoted run in it is a name or a move, never a spoken line
-  const run = async (extra) => {
-    const out = await composeShotAction({ text: brief + extra, references: [], roster: [], modelKey, style, authority, derive: false, dialogue: false, config }, ctx);
-    return String(out.action || '').trim();
-  };
-  let prompt = await run('');
-  let gaps = sceneGaps(prompt, facts);
-  if (!prompt || gaps.length) {
-    const G = '@@GAPS@@';
-    prompt = await run(`\n\n${(await promptStep('filmjam-previz', 'left-out', { gaps: G })).split(G).join(gaps.join('; ') || await promptStep('filmjam-previz', 'left-out-all', {}))}`);
-    gaps = sceneGaps(prompt, facts);
-  }
-  if (!prompt) throw new Error('The previz prompt came back empty.');
-  if (gaps.length) throw new Error(`The previz prompt left out ${gaps.join('; ')}. Nothing was rendered.`);
-  // the blockout's role opens the prompt, word for word from the skill, so the video is always cited
-  return blockout ? `${await promptStep('filmjam-previz', 'blockout-role', {})}\n\n${prompt}` : prompt;
 };

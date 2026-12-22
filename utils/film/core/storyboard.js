@@ -532,34 +532,44 @@ export const boardLabels = (holds) => {
   return out;
 };
 
-// A BOARD FRAME: one frame rendered from a shot's FilmJam layout, drawn again as a storyboard frame
+// A BOARD FRAME: one frame rendered from a shot's blockout, drawn again as a storyboard frame
 // in the director's look (a marker thumbnail when none is named), keeping the frame's camera and staging.
-// `references` are the plates; each of `shapes` is { color, shape, name, ref }: its colour, the
-// layout's form for it ('' for a thing that goes by its own name), and the number of its plate in
-// `references` from 1, or 0 for none. `place` is { title, ref } the same way. `action` is the text of
+// `references` are the plates; each of `shapes` is { color, figure, name, ref }: its colour, whether it is a
+// person's figure or another shape, the number of its plate in `references` from 1, or 0 for none, and for a
+// figure the `side` it shows. They are everyone in the frame. `place` is { title, ref } the same way. `action` is the text of
 // the frame's beat: the people take its poses.
 export const boardFrame = async ({ frame, shapes = [], place = {}, action = '', references = [], style = '', note = '', imageModel = defaultImageModelKey(), config } = {}, ctx) => {
   if (!frame) throw new Error('A board frame needs its rendered frame.');
   const step = async (name, vars, own) => (await stepWords('storyboard', name, vars, own)).trim();
   const image = (ref) => String(ref + 1);
   const shapeLines = await Promise.all(shapes.map(async (x) => {
-    const shape = x.shape || await step('frame-thing', { color: x.color }, {});
-    return x.ref ? step('frame-shape-plated', { n: image(x.ref) }, { shape, name: x.name }) : step('frame-shape-named', {}, { shape, name: x.name });
+    const shape = await step(x.figure ? 'frame-figure' : 'frame-thing', { color: x.color }, {});
+    const line = await (x.ref ? step('frame-shape-plated', { n: image(x.ref) }, { shape, name: x.name }) : step('frame-shape-named', {}, { shape, name: x.name }));
+    return x.figure && x.side ? `${line} ${await step(`frame-side-${x.side}`, {}, { name: x.name })}` : line;
   }));
+  const figures = shapes.filter((x) => x.figure).map((x) => x.name);
+  // what happens is told of the figures themselves, so nobody is drawn a second time by name
+  let doing = String(action || '').trim();
+  for (const x of shapes.filter((y) => y.figure)) {
+    // eslint-disable-next-line no-await-in-loop
+    const it = `the ${await step('frame-figure', { color: x.color }, {})}`;
+    doing = doing.replace(new RegExp(`(?<![\\p{L}\\p{N}])${x.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu'), it);
+  }
+  const crowd = figures.length ? await step('frame-people', { count: String(figures.length) }, { names: figures.join(', ') }) : await step('frame-nobody', {}, {});
   const title = String(place.title || '').trim();
   const placeLine = !title ? '' : place.ref ? await step('frame-place-plated', { n: image(place.ref) }, { title }) : await step('frame-place-named', {}, { title });
   const look = String(style || '').trim() ? `${await step('frame-style', {}, { style: String(style).trim() })}.` : await step('frame-pencil', {}, {});
   const instruction = (await step('frame-look', {}, {
     look,
-    shapes: shapeLines.join(' '),
+    shapes: [...shapeLines, crowd].filter(Boolean).join(' '),
     place: placeLine,
-    action: String(action || '').trim() ? await step('frame-action', {}, { action: String(action).trim() }) : '',
+    action: doing ? await step('frame-action', {}, { action: doing }) : '',
     note: String(note || '').trim() ? await step('frame-note', {}, { note: String(note).trim() }) : '',
   })).replace(/ {2,}/g, ' ');
   return plateEdit({ instruction, refs: fitList([frame, ...references], imageRefCap(imageModel), 'pictures for a board frame'), imageModel, config }, ctx);
 };
 
-// A BOARD FRAME FROM THE SHOT'S TEXT: one beat of a shot that has no layout yet, drawn as a storyboard
+// A BOARD FRAME FROM THE SHOT'S TEXT: one beat of a shot that has no blockout yet, drawn as a storyboard
 // frame from the shot list's words: where its view's camera stands (`from`), who is seen, what they do
 // and what their eyes are on. `people` are { name, ref } with ref the number of the person's plate in
 // `references` from 1, or 0 for none; `place` is { title, ref } the same way.

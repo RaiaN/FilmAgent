@@ -11,10 +11,10 @@ export const ASSET_GROUPS = [
   { key: 'cut', label: 'Cuts' },
   { key: 'sound', label: 'Sounds' },
   { key: 'upload', label: 'Uploads' },
-  { key: 'plan', label: 'Plans' },
+  { key: 'plan', label: 'Blockouts' },
   { key: 'picture', label: 'Pictures' },
 ];
-const ONE = { frame: 'Frame', cast: 'Cast', place: 'Place', prop: 'Prop', take: 'Take', cut: 'Cut', upload: 'Upload', picture: 'Picture', plan: 'Plan', sound: 'Sound' };
+const ONE = { frame: 'Frame', cast: 'Cast', place: 'Place', prop: 'Prop', take: 'Take', cut: 'Cut', upload: 'Upload', picture: 'Picture', plan: 'Blockout', sound: 'Sound' };
 const ELEMENT_GROUP = { character: 'cast', location: 'place', prop: 'prop' };
 
 // A name as one word for an @: apostrophes go, anything else that is not a letter or digit becomes a hyphen.

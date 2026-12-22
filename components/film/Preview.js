@@ -42,7 +42,7 @@ const useTicking = (on) => {
 
 // The player holds something to watch; a tall empty frame would only push the results out of sight.
 const Screen = ({ r, big }) => {
-  // a layout from FilmJam has its plan picture; a plan from words is text
+  // a plan with a picture shows it; a plan from words is text
   if (r?.type === 'plan' && r.url) return <img src={thumbOf(r.url, 1600)} alt={r.text || r.name} decoding="async" style={{ width: '100%', borderRadius: 12, display: 'block' }} />;
   if (r?.type === 'plan') return <div style={{ width: '100%', borderRadius: 12, background: '#08090b', padding: '18px 20px', boxSizing: 'border-box', whiteSpace: 'pre-wrap', fontSize: 14, lineHeight: 1.6, color: C.text, fontFamily: MONO }}>{r.text || (r.status === 'running' ? 'Planning…' : r.error || 'No plan.')}</div>;
   return <PictureScreen r={r} big={big} />;
@@ -131,7 +131,7 @@ const Organise = ({ r, onLabel, allTags, shots }) => {
 const DONE = { done: 1, review: 1, picked: 1, kept: 1 };
 
 // `shots` are the film's shots in order, each { code, title }: Shot then shows one shot's results.
-// A FilmJam layout is not shown: it opens in FilmJam. A take made from one still says so.
+// A blockout is not shown: it opens in FilmBlock. A take made from one still says so.
 export const Preview = ({ results: all, onLabel, onEdit, onFinal, onArchive = null, shots = [], focus = null, kindFocus = null, loading = false }) => {
   const results = useMemo(() => all.filter((r) => r.type !== 'plan'), [all]);
   const [chosen, setChosen] = useState(null);

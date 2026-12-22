@@ -86,7 +86,7 @@ allowlist.
 
 ## Runtime requirements
 
-- Node 18+ (Next.js app; any VM or container host).
+- Node 22.19 or newer (Next.js app and the agent process it starts; any VM or container host that keeps running, not serverless functions).
 - ffmpeg is **bundled** (`ffmpeg-static`, installed by `npm install`) — no system
   install. It powers frame/poster extraction, audio extraction and Stitch.
 - Writable disk for the media cache (`~/.modelark-starter-kit/media`); the TOS mirror

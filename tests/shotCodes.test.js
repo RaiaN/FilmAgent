@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-// A SHOT IS A CODE on what was made for it. Takes and layouts made from scratch open the next free
+// A SHOT IS A CODE on what was made for it. Takes and blockouts made from scratch open the next free
 // one, what is made from them stays in it, pictures have none, and the director can move anything.
 // The shots of a film are the planned codes and the carried ones, in order; a shot's cut uses its
 // picked take, else its newest.
@@ -12,6 +12,7 @@ const { asCode, betweenCode, compareCodes, nextCode, shotsOf, stampCodes, takeOf
 const { applyShotList } = require('../utils/film/studio/layout');
 const { mergeStudio, withRemovals } = require('../utils/film/studio/sync');
 const { filmStateLines } = require('../utils/film/agentRules.mjs');
+const { formOf, memoryFiles } = require('./blockoutFixture');
 
 jest.mock('../utils/film/skills', () => ({
   ...jest.requireActual('../utils/film/skills'),
@@ -20,9 +21,8 @@ jest.mock('../utils/film/skills', () => ({
 
 applyDeployModels(Object.fromEntries(Object.keys(MODEL_ENV_VARS).map((k) => [k, `test-${k}`])));
 
-const WALK = require('../tools/scene_test/scenes/a_one_walk.json');
-const PREVIZ = { content: JSON.stringify({ action: 'Shot 1 (8 s): the red figure walks from left of frame to the blue car at right; the green tree and the white building stand behind. Silent grey blockout.', audio: '', dropped: [], toCamera: [] }) };
-const LOOK = { content: JSON.stringify({ action: 'Edit @video1: replace the red figure with the person in [Image 1]; the blue car, the white building and the green tree become real. Keep every path, camera move and cut.', audio: '' }) };
+const FILES = memoryFiles();
+const PROMPT = { content: JSON.stringify({ action: 'Something happens', audio: '', dropped: [], toCamera: [] }) };
 
 const setup = ({ studio = emptyStudio() } = {}) => {
   const cloud = { project: { id: 'film', title: 'Film', studio }, revision: 'r0' };
@@ -47,22 +47,22 @@ const setup = ({ studio = emptyStudio() } = {}) => {
       if (route === '/api/film/imagine') return { url: 'x', cacheUrl: 'gen.png' };
       if (route === '/api/film/stitch') { seen.stitch = body; return { cacheUrl: 'cut.mp4' }; }
       if (route === '/api/film/frames') return { frames: body.timestamps.map((t) => ({ t, url: `frame-${t}.png` })) };
-      if (route === '/api/film/scene-frames' && body?.plan) return { url: 'plan.png', width: 1600, height: 1000 };
-      if (route === '/api/film/scene-frames' && body?.blockout) return { url: 'blockout.mp4', seconds: 8 };
       throw new Error(`unexpected ${route}`);
     },
   };
   let task = 0;
   const client = {
-    reason: jest.fn(async () => PREVIZ),
+    reason: jest.fn(async () => PROMPT),
     generateImage: jest.fn(async () => ({ url: 'x', cacheUrl: 'edited.png' })),
     startVideo: jest.fn(async () => { task += 1; return { taskId: `task-${task}` }; }),
   };
-  const tools = createFilmTools({ api, client, probe: async (url) => (/\.mp4|\.mov/.test(url) ? { type: 'video', seconds: 8 } : { type: 'image', width: 8, height: 8 }), skills: async () => [], sleep: async () => {} });
+  const tools = createFilmTools({ api, client, files: FILES, probe: async (url) => (/\.mp4|\.mov/.test(url) ? { type: 'video', seconds: 8 } : { type: 'image', width: 8, height: 8 }), skills: async () => [], sleep: async () => {} });
   const call = (name, args = {}) => tools.call(name, { project: 'film', ...args });
   const video = (args = {}) => call('generate_video', { prompt: 'Something happens', seconds: 6, quality: 'draft', ...args });
+  const keep = async (args = {}) => call('save_blockout', { scene: await formOf(FILES), ...args });
+  const clip = (name) => call('save_blockout_video', { name, url: 'clip.mp4', seconds: 7.5 });
   const rows = async () => Object.fromEntries((await call('results')).results.map((r) => [r.name, r.shot]));
-  return { call, video, rows, client, seen, film: () => cloud.project.studio, cloud };
+  return { call, video, keep, clip, rows, client, seen, film: () => cloud.project.studio, cloud };
 };
 const take = (id, name, at, extra = {}) => ({ id, name, kind: 'take', status: 'review', url: `https://x/${name}.mp4`, seconds: 8, at, ...extra });
 const picture = (id, name, at, extra = {}) => ({ id, name, kind: 'plate', status: 'kept', url: `${name}.png`, assetId: `asset-${name}`, at, ...extra });
@@ -97,34 +97,31 @@ describe('the code helpers', () => {
 });
 
 describe('who gets a code', () => {
-  test('a take and a layout made from scratch open the next free shot, each its own even when asked together', async () => {
+  test('a take and a blockout made from scratch open the next free shot, each its own even when asked together', async () => {
     const s = setup();
     expect((await s.video()).shot).toBe('010');
-    expect(await s.call('save_scene', { scene: WALK })).toEqual({ name: 'P1', shot: '020' });
-    expect(await s.call('save_scene', { scene: WALK })).toEqual({ name: 'P2', shot: '030' });
-    expect(await s.call('previz_video', { plan: 'P2' })).toMatchObject({ name: 'T2', scene: 'P2', shot: '030' });
+    expect(await s.keep()).toEqual({ name: 'P1', shot: '020' });
+    expect(await s.keep()).toEqual({ name: 'P2', shot: '030' });
+    expect(await s.clip('P2')).toMatchObject({ name: 'T2', shot: '030' });
     const pair = await Promise.all([s.video({ prompt: 'One' }), s.video({ prompt: 'Two' })]);
     expect(pair.map((o) => o.shot).sort()).toEqual(['040', '050']);
     expect(await s.rows()).toMatchObject({ T1: '010', P1: '020', P2: '030', T2: '030' });
   });
 
-  test('what is made from a coded thing stays in its shot: previz, look pass, edit, final, rework, frame', async () => {
-    const plated = { ...WALK, elements: WALK.elements.map((e) => (e.id === 'mara' ? { ...e, plate: 'R1' } : e)) };
-    const s = setup({ studio: { ...emptyStudio(), names: { R: 1 }, unplaced: { versions: [picture('v-r1', 'R1', 1)], picked: null } } });
+  test('what is made from a coded thing stays in its shot: the clip of a blockout, an edit, a final, a rework, a changed blockout, a frame', async () => {
+    const s = setup();
     await s.video({ prompt: 'An earlier shot' });
-    await s.call('save_scene', { scene: plated });
-    expect(await s.call('previz_video', { plan: 'P1' })).toMatchObject({ name: 'T2', shot: '020' });
-    await s.call('wait', { names: ['T2'] });
-    s.client.reason.mockImplementation(async () => LOOK);
-    expect(await s.call('look_pass', { source: 'T2' })).toMatchObject({ name: 'T3', shot: '020' });
+    await s.keep();
+    expect(await s.clip('P1')).toMatchObject({ name: 'T2', shot: '020' });
+    expect(await s.video({ prompt: 'As in @T2', video_refs: ['T2'], parent: 'P1' })).toMatchObject({ name: 'T3', shot: '020' });
     await s.call('wait', { names: ['T3'] });
     expect(await s.call('edit_video', { source: 'T3', prompt: 'Edit @T3: make it dusk' })).toMatchObject({ name: 'T4', shot: '020' });
-    expect(await s.call('finish', { name: 'T2' })).toMatchObject({ name: 'T5', shot: '020' });
-    expect(await s.video({ prompt: 'Again', parent: 'T2' })).toMatchObject({ name: 'T6', shot: '020' });
-    expect(await s.call('save_scene', { scene: plated, from: 'P1' })).toEqual({ name: 'P2', shot: '020' });
-    expect(await s.call('grab_frame', { name: 'T2', last: true })).toMatchObject({ name: 'R2', shot: '020' });
-    expect(await s.call('edit_image', { source: 'R2', instruction: 'brighter' })).toMatchObject({ name: 'R3', shot: '020' });
-    expect(await s.rows()).toEqual({ R1: '', T1: '010', P1: '020', T2: '020', T3: '020', T4: '020', T5: '020', T6: '020', P2: '020', R2: '020', R3: '020' });
+    expect(await s.call('finish', { name: 'T3' })).toMatchObject({ name: 'T5', shot: '020' });
+    expect(await s.video({ prompt: 'Again', parent: 'T3' })).toMatchObject({ name: 'T6', shot: '020' });
+    expect(await s.keep({ name: 'P1' })).toEqual({ name: 'P2', shot: '020' });
+    expect(await s.call('grab_frame', { name: 'T3', last: true })).toMatchObject({ name: 'R1', shot: '020' });
+    expect(await s.call('edit_image', { source: 'R1', instruction: 'brighter' })).toMatchObject({ name: 'R2', shot: '020' });
+    expect(await s.rows()).toEqual({ T1: '010', P1: '020', T2: '020', T3: '020', T4: '020', T5: '020', T6: '020', P2: '020', R1: '020', R2: '020' });
   });
 
   test('pictures, and what the director brings in, are in no shot', async () => {
@@ -142,15 +139,15 @@ describe('who gets a code', () => {
     expect((await s.call('edit_video', { source: 'T1', prompt: 'Edit @T1: make it dusk' })).shot).toBe('010');
   });
 
-  test('a shot the call names is the shot: on takes and layouts, and a planned one keeps its takes on its record', async () => {
+  test('a shot the call names is the shot: on takes and blockouts, and a planned one keeps its takes on its record', async () => {
     const s = setup();
     const added = await s.call('add_shot', { title: 'First' });
     expect((await s.video({ shot: added.shot })).place).toMatch(/First/);
     expect((await s.video({ prompt: 'Elsewhere', shot: 'A12' })).shot).toBe('A12');
-    expect(await s.call('save_scene', { scene: WALK, shot: 40 })).toEqual({ name: 'P1', shot: '040' });
-    expect(await s.call('previz_video', { plan: 'P1', shot: '050' })).toMatchObject({ name: 'T3', shot: '050' });
-    expect(await s.call('save_scene', { scene: WALK, shot: '060' })).toEqual({ name: 'P2', shot: '060' });
-    expect(await s.call('previz_video', { plan: 'P2' })).toMatchObject({ name: 'T4', scene: 'P2', shot: '060' });
+    expect(await s.keep({ shot: 40 })).toEqual({ name: 'P1', shot: '040' });
+    expect(await s.video({ prompt: 'Elsewhere again', parent: 'P1', shot: '050' })).toMatchObject({ name: 'T3', shot: '050' });
+    expect(await s.keep({ shot: '060' })).toEqual({ name: 'P2', shot: '060' });
+    expect(await s.clip('P2')).toMatchObject({ name: 'T4', shot: '060' });
     expect(await s.rows()).toEqual({ T1: '010', T2: 'A12', P1: '040', T3: '050', P2: '060', T4: '060' });
     expect(s.film().scenes[0].shots[0].takes.versions.map((v) => v.name)).toEqual(['T1']);
     expect((await s.video({ prompt: 'From scratch' })).shot).toBe('070');
@@ -165,7 +162,7 @@ describe('the director moves things between shots', () => {
     await s.call('generate_image', { prompt: 'A plate' });
     const set = await s.call('label', { names: ['T1', 'T2', 'R1'], shot: '25' });
     expect(set.results.map((r) => r.shot)).toEqual(['025', '025', '025']);
-    expect((await s.call('results')).shots).toEqual([{ code: '025', title: '', planned: false, sheet: false, text: '' }]);
+    expect((await s.call('results')).shots).toEqual([{ code: '025', title: '', planned: false, seconds: 0, sheet: false, text: '' }]);
     const cleared = await s.call('label', { names: ['T2', 'R1'], shot: '' });
     expect(cleared.results.map((r) => r.shot)).toEqual([undefined, undefined]);
     expect(await s.rows()).toEqual({ T1: '025', T2: '', R1: '' });
@@ -249,13 +246,13 @@ describe('a film from before shots had codes', () => {
     const one = record('One');
     const two = record('Two');
     one.shots[0].takes = { versions: [take('v1', 'T1', 1, { status: 'picked' })], picked: 'v1' };
-    const plan = { id: 'v-p1', name: 'P1', kind: 'plan', status: 'review', url: 'plan.png', scene: WALK, shotId: two.shots[0].id, at: 2 };
-    const later = { id: 'v-p2', name: 'P2', kind: 'plan', status: 'review', url: 'plan.png', scene: WALK, parent: 'v-p1', at: 3 };
-    const previz = take('v2', 'T2', 4, { parent: 'v-p2' });
+    const plan = { id: 'v-p1', name: 'P1', kind: 'plan', status: 'review', url: 'plan.png', form: 'scene.json', shotId: two.shots[0].id, at: 2 };
+    const later = { id: 'v-p2', name: 'P2', kind: 'plan', status: 'review', url: 'plan.png', form: 'scene.json', parent: 'v-p1', at: 3 };
+    const made = take('v2', 'T2', 4, { parent: 'v-p2' });
     const frame = picture('v-r1', 'R1', 5, { parent: 'v2' });
     const loose = take('v3', 'T3', 6);
-    const gone = { id: 'v-p3', name: 'P3', kind: 'plan', status: 'review', url: 'plan.png', scene: WALK, shotId: 'sh-gone', at: 7 };
-    return { ...emptyStudio(), scenes: [one, two], unplaced: { versions: [plan, later, previz, frame, loose, gone], picked: null } };
+    const gone = { id: 'v-p3', name: 'P3', kind: 'plan', status: 'review', url: 'plan.png', form: 'scene.json', shotId: 'sh-gone', at: 7 };
+    return { ...emptyStudio(), scenes: [one, two], unplaced: { versions: [plan, later, made, frame, loose, gone], picked: null } };
   };
   test('reads with derived codes, the same every time, and nothing is saved by reading', async () => {
     const s = setup({ studio: old() });
@@ -296,11 +293,11 @@ describe('the shots list', () => {
     await s.call('add_shot', { title: 'By hand', shot: '5' });
     const out = await s.call('results');
     expect(out.shots).toEqual([
-      { code: '005', title: 'By hand', planned: true, sheet: false, text: '' },
-      { code: '010', title: 'Flat · Day', planned: true, sheet: true, text: 'Words of the script.' },
-      { code: '025', title: '', planned: false, sheet: false, text: '' },
-      { code: '100', title: '', planned: false, sheet: false, text: '' },
-      { code: 'A12', title: '', planned: false, sheet: false, text: '' },
+      { code: '005', title: 'By hand', planned: true, seconds: 8, sheet: false, text: '' },
+      { code: '010', title: 'Flat · Day', planned: true, seconds: 8, sheet: true, text: 'Words of the script.' },
+      { code: '025', title: '', planned: false, seconds: 0, sheet: false, text: '' },
+      { code: '100', title: '', planned: false, seconds: 0, sheet: false, text: '' },
+      { code: 'A12', title: '', planned: false, seconds: 0, sheet: false, text: '' },
     ]);
     expect(out.results.every((r) => typeof r.shot === 'string' && !('shot_id' in r))).toBe(true);
     expect(out.archived.map((r) => r.shot)).toEqual(['200']);
@@ -373,18 +370,18 @@ describe('the cut', () => {
 });
 
 describe("the film's state lists its shots by code", () => {
-  test('one line a shot: planned ones with title, length, sheet and newest layout, and the take each uses', async () => {
+  test('one line a shot: planned ones with title, length, sheet and newest blockout, and the take each uses', async () => {
     const planned = applyShotList(emptyStudio(), listOf('Flat'));
-    const s = setup({ studio: { ...planned, unplaced: { versions: [take('v1', 'T1', 1, { shot: '010' }), take('v2', 'T2', 2, { shot: '025', status: 'picked' }), { id: 'v-p1', name: 'P1', kind: 'plan', status: 'review', url: 'plan.png', scene: WALK, shot: '010', at: 3 }], picked: null } } });
+    const s = setup({ studio: { ...planned, unplaced: { versions: [take('v1', 'T1', 1, { shot: '010' }), take('v2', 'T2', 2, { shot: '025', status: 'picked' }), { id: 'v-p1', name: 'P1', kind: 'plan', status: 'review', url: 'plan.png', form: 'scene.json', shot: '010', at: 3 }], picked: null } } });
     await s.call('add_shot', { title: 'By hand', seconds: 6 });
     const lines = filmStateLines(await s.call('list_project'));
     expect(lines.slice(lines.indexOf('shots: 3'), lines.indexOf('shots: 3') + 4)).toEqual([
       'shots: 3',
-      '- 010 | Flat · Day | 8 s | sheet yes | layout P1 | take T1 newest',
+      '- 010 | Flat · Day | 8 s | sheet yes | blockout P1 | take T1 newest',
       '- 025 | take T2 picked',
       '- 030 | By hand | 6 s | sheet no | take none',
     ]);
-    expect(lines).toContain('- plan: P1 (010)');
+    expect(lines).toContain('- blockout: P1 (010)');
     expect(lines.join('\n')).not.toMatch(/shot_id|scene_id/);
   });
 });

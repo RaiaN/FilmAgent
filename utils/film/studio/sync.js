@@ -17,6 +17,9 @@ const mergeVersion = (a, b) => {
   // A shot set or cleared, and a take picked or un-picked, go by when: the later one stands.
   const coded = (a.shotAt || 0) > (b.shotAt || 0) ? a : b;
   if (coded.shotAt) Object.assign(out, { shot: coded.shot, shotAt: coded.shotAt });
+  // A blockout is the scene saved last, with the pictures and facts of that scene.
+  const drawn = (a.formAt || 0) > (b.formAt || 0) ? a : b;
+  if (drawn.formAt) ['form', 'formAt', 'frames', 'url', 'people', 'seconds', 'text'].forEach((k) => { out[k] = drawn[k]; });
   const chosen = (a.pickAt || 0) > (b.pickAt || 0) ? a : b;
   if (chosen.pickAt && rank(a) === rank(b)) Object.assign(out, { status: chosen.status, pickAt: chosen.pickAt });
   out.name = a.name || b.name || out.name;
@@ -87,6 +90,8 @@ export const mergeStudio = (server, local) => {
     names,
     threads,
     archivedMedia: later(server.archivedMedia, local.archivedMedia),
+    // the plan is saved whole, by what runs it: the later one stands
+    ...(server.plan || local.plan ? { plan: (server.plan?.at || 0) > (local.plan?.at || 0) ? server.plan : local.plan || server.plan } : {}),
     brief: mergeContainer(server.brief, local.brief, removed),
     cut: mergeContainer(server.cut, local.cut, removed),
     unplaced: mergeContainer(server.unplaced, local.unplaced, removed, true),

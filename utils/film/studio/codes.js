@@ -1,5 +1,5 @@
 // SHOT CODES — a shot is a code carried by what was made for it ("020"). A shot record of the shot
-// list carries one (`shot.code`), and so does any picture, layout or take (`version.shot`). The
+// list carries one (`shot.code`), and so does any picture, blockout or take (`version.shot`). The
 // shots of a film are the codes in order: the planned ones and the ones anything carries.
 // Pure functions only.
 import { allVersions, patchVersion, pickVersion, updateContainer } from './model';
@@ -43,7 +43,7 @@ export const codesOf = (s) => [...new Set([...recordsOf(s).map(({ sh }) => sh.co
 
 // THE FILM WITH ITS CODES WRITTEN DOWN. A shot record without one gets it by its position: between
 // the shots around it, or the next free code when it is last. A version without one of its own reads
-// as the shot whose record holds it, or the shot its layout or its parent was for. A version whose
+// as the shot whose record holds it, or the shot its parent was for. A version whose
 // code was cleared (an empty one) stays cleared. The same film always gets the same codes.
 export const stampCodes = (s) => {
   if (!s || !Array.isArray(s.scenes)) return s;
@@ -107,7 +107,7 @@ export const shotsOf = (given) => {
   });
 };
 
-const STANDS = (v) => isTake(v) && !v.archived && !['running', 'failed', 'rejected'].includes(v.status);
+const STANDS = (v) => isTake(v) && !v.blockout && !v.archived && !['running', 'failed', 'rejected'].includes(v.status);
 const takesOfCode = (s, code) => allVersions(s).filter((x) => x.v.shot === code && STANDS(x.v));
 const containerAt = (s, ref) => {
   if (ref.at === 'unplaced') return s.unplaced;

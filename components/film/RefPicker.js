@@ -6,7 +6,7 @@ import RefDrawer from './canvas/RefDrawer';
 import { ASSET_GROUPS } from '../../utils/film/studio/assets';
 
 // PICKING A REFERENCE in FilmAgent: one list and one drawer wherever something in the film is chosen —
-// @ in the session, a picture for a mark in Edit, a plate for a shape in FilmJam. The list is grouped by
+// @ in the session, a picture for a mark in Edit, a reference for the agent in FilmBlock. The list is grouped by
 // type, a row shows the picture, its title and detail and its short name; "Browse everything" opens the
 // drawer with the film and its Library. What a pick gives is the word @ puts in a message: the
 // element's name when it has one (its current plate), else the result's short name.
@@ -47,15 +47,10 @@ export const drawerItemsOf = (results, library = [], { archived = [], archivedMe
   ];
 };
 
-// The session is dark; FilmJam is a light board.
-export const TONES = {
-  dark: { panel: C.raised, line: C.lineHi, rule: C.line, hover: C.hover, ink: C.ink, text: C.text, muted: C.muted, well: '#08090b', spin: C.work, shadow: '0 12px 30px rgba(0,0,0,0.45)' },
-  light: { panel: '#ffffff', line: '#e6e6e3', rule: '#efefec', hover: '#f0f0ee', ink: '#1e1e1e', text: '#4b4b4b', muted: '#8a8a86', well: '#efefec', spin: '#0d99ff', shadow: '0 8px 24px rgba(0,0,0,0.14)' },
-};
+const T = { panel: C.raised, line: C.lineHi, rule: C.line, hover: C.hover, ink: C.ink, text: C.text, muted: C.muted, well: '#08090b', spin: C.work, shadow: '0 12px 30px rgba(0,0,0,0.45)' };
 
 // THE LIST: rows grouped by type, the active one lit; a press picks (mouse down, so a text box keeps focus).
-export const RefList = ({ options, active = -1, onActive = () => {}, onChoose, onBrowse, empty, tone = 'dark' }) => {
-  const T = TONES[tone];
+export const RefList = ({ options, active = -1, onActive = () => {}, onChoose, onBrowse, empty }) => {
   return (
     <div role="listbox" aria-label="Results" style={{ display: 'grid', gap: 1 }}>
       {!options.length && <div style={{ padding: '8px 10px', fontSize: 13.5, color: T.muted }}>{empty}</div>}
@@ -101,8 +96,7 @@ export const PickDrawer = ({ results, library = [], kinds, onPick, onUseLibrary,
 
 // A FIELD that holds one reference: it shows the pick; a click opens the same list as @, searchable
 // by typing, with Browse everything below it.
-export const RefField = ({ value, onChange, results = [], kinds, library = [], onBrowse = () => {}, onUseLibrary, placeholder = 'Pick a reference', tone = 'dark', ariaLabel }) => {
-  const T = TONES[tone];
+export const RefField = ({ value, onChange, results = [], kinds, library = [], onBrowse = () => {}, onUseLibrary, placeholder = 'Pick a reference', ariaLabel }) => {
   const [open, setOpen] = useState(false);
   const [browsing, setBrowsing] = useState(false);
   const [q, setQ] = useState('');
@@ -142,7 +136,7 @@ export const RefField = ({ value, onChange, results = [], kinds, library = [], o
         // on the field's, and inside the window
         <div style={{ position: 'fixed', top: at.bottom + 4, width: Math.max(at.width, 340), left: Math.max(8, Math.min(at.right, window.innerWidth - 8) - Math.max(at.width, 340)), background: T.panel, border: `1px solid ${T.line}`, borderRadius: 12, padding: 5, zIndex: 1000, boxShadow: T.shadow, display: 'grid', gap: 4 }}>
           <Input size="small" autoFocus allowClear placeholder="Type a name" value={q} onChange={(v) => { setQ(v); setActive(0); }} onKeyDown={keys} />
-          <RefList tone={tone} options={options} active={active} onActive={setActive} onChoose={choose} onBrowse={() => { setOpen(false); setBrowsing(true); onBrowse(); }} empty={pool.length ? 'Nothing matches.' : 'Nothing to pick in this film yet.'} />
+          <RefList options={options} active={active} onActive={setActive} onChoose={choose} onBrowse={() => { setOpen(false); setBrowsing(true); onBrowse(); }} empty={pool.length ? 'Nothing matches.' : 'Nothing to pick in this film yet.'} />
         </div>
       )}
       {browsing && <PickDrawer results={results} library={library} kinds={kinds} onPick={onChange} onUseLibrary={onUseLibrary} onClose={() => setBrowsing(false)} />}

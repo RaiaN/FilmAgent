@@ -2,6 +2,7 @@
 // shows, sorts, filters, tags and labels. It has no way to make or change a result.
 import { createRoot } from 'react-dom/client';
 import React, { act } from 'react';
+import { Steps } from '../components/film/Steps';
 import { Session, threadOf, stepText, mentionAt, matchMentions, putMention, matchCommands, parseCommand } from '../components/film/Session';
 import { belongsTo, filmAssets, usesOf } from '../utils/film/libraryMatch';
 import { Preview, arrange } from '../components/film/Preview';
@@ -11,9 +12,7 @@ import { DRAWER_TABS, RefField, drawerItemsOf, resultOf } from '../components/fi
 import RefDrawer from '../components/film/canvas/RefDrawer';
 import { ScriptView } from '../components/film/ScriptView';
 import { labelled } from '../components/film/FilmAgentPlayground';
-import { sameLayout } from '../components/film/SceneBoard';
 import { FILM_TOOLS } from '../utils/film/tools';
-import { normalizeScene } from '../utils/film/scene/format';
 import { applyShotList } from '../utils/film/studio/layout';
 import { emptyStudio, scriptHash } from '../utils/film/studio/model';
 
@@ -105,9 +104,9 @@ describe('the preview', () => {
       expect(labelled(row, { label: 'x' })).toEqual({ ...row, label: 'x' });
     });
   });
-  test('a FilmJam layout is not listed; a take made from it still says so', async () => {
+  test('a blockout is not listed; a take made from it still says so', async () => {
     const made = [
-      { name: 'P1', type: 'plan', by: 'generated', status: 'review', url: 'p.png', scene: {}, at: 9, tags: [] },
+      { name: 'P1', type: 'plan', by: 'generated', status: 'review', url: 'p.png', form: 'scene.json', at: 9, tags: [] },
       { name: 'T1', type: 'video', by: 'generated', status: 'done', url: 'b.mp4', format: 'mp4', parent: 'P1', at: 2, tags: [] },
     ];
     const { box } = await mount(<Preview results={made} onLabel={() => {}} />);
@@ -400,6 +399,44 @@ describe('the session', () => {
     expect(t[2]).toMatchObject({ state: 'error', error: 'T1 is 3 s.' });
     expect(stepText(t[1])).toBe('Renders a 8 s draft take');
   });
+  const PROPOSED = [
+    { n: 0, type: 'you', text: 'Draw a jar, then film it' },
+    { n: 1, type: 'step', id: 'a', tool: 'plan', args: {} },
+    { n: 2, type: 'step_end', id: 'a', error: 'Step 2: generate_video needs seconds.' },
+    { n: 3, type: 'step', id: 'b', tool: 'plan', args: { action: 'propose' } },
+    { n: 4, type: 'step_end', id: 'b' },
+    { n: 5, type: 'text', text: 'It is 16:9.' },
+  ];
+  const TASK = { id: 'plan-1', title: 'A jar', going: true, steps: [
+    { n: 1, key: 's1', tool: 'generate_image', args: { brief: 'a jar', count: 2 }, needs: [], on: true, state: 'review', results: ['R1', 'R2'], started: 0, ended: 9000 },
+    { n: 2, key: 's2', tool: 'generate_video', args: { brief: 'the jar @$1', refs: ['$1'], seconds: 5, quality: 'draft' }, needs: [1], on: true, state: 'waiting' },
+  ] };
+  const JARS = ['R1', 'R2'].map((name, i) => ({ name, type: 'image', status: 'review', url: `${name}.png`, at: i, tags: [], step: 's1' }));
+  test('steps the check refused, and the agent planned again, are not in the conversation', () => {
+    expect(threadOf(PROPOSED).map((m) => [m.kind, m.state])).toEqual([['you', undefined], ['step', 'done'], ['text', undefined]]);
+    expect(threadOf(PROPOSED.slice(0, 3)).map((m) => m.state)).toEqual([undefined, 'error']);
+  });
+  test('the steps of a task stand where they were proposed, and one Stop ends the work', async () => {
+    const stop = jest.fn();
+    const { box } = await mount(<Session events={PROPOSED} busy={false} canStop say={async () => {}} stop={stop} steps={<i data-steps />} />);
+    expect(box.querySelector('[data-steps]').parentElement.nextElementSibling.textContent).toBe('It is 16:9.');
+    expect(box.textContent).not.toContain('Plans the steps');
+    await act(async () => { box.querySelector('[aria-label="Stop"]').click(); });
+    expect(stop).toHaveBeenCalled();
+  });
+  test('a finished step is reviewed on the step itself: one of several is picked, and nothing in the list is a step for the director', async () => {
+    const onPlan = jest.fn(async () => {});
+    const { box } = await mount(<Steps plan={TASK} plates={{}} results={JARS} onPlan={onPlan} show={() => {}} openScript={() => {}} />);
+    expect([...box.querySelectorAll('[data-title]')].map((x) => x.textContent)).toEqual(['Make 2 pictures', 'Render a draft, 5 s']);
+    expect(box.querySelector('[data-approve]')).toBe(null);
+    await act(async () => { box.querySelector('[data-pick="R2"]').click(); });
+    expect(onPlan).toHaveBeenCalledWith('run', { step: 1, picked: ['R2'] });
+    // the rest can be dropped from here
+    await act(async () => { box.querySelector('[data-close]').click(); });
+    expect(onPlan).toHaveBeenLastCalledWith('close');
+    // a finished step has no switch, the next one has
+    expect([...box.querySelectorAll('[role="switch"]')].map((x) => x.getAttribute('aria-label'))).toEqual(['Step 2']);
+  });
   test('words go out through the session', async () => {
     const say = jest.fn(async () => {});
     const { box } = await mount(<Session events={[]} busy={false} say={say} stop={() => {}} />);
@@ -512,7 +549,7 @@ describe('the script tab', () => {
     jest.useRealTimers();
   });
   describe('its shots', () => {
-    // 010 planned with a sheet, two layouts and takes; 020 planned with a sheet and a picked take;
+    // 010 planned with a sheet, two blockouts and takes; 020 planned with a sheet and a picked take;
     // 025 not planned, one take; 030 planned with a sheet and nothing made; 040 planned, no sheet
     const SHOTS = [
       { code: '010', title: 'First title', planned: true, sheet: true, text: 'She opens the door.' },
@@ -523,8 +560,8 @@ describe('the script tab', () => {
     ];
     const film = { ...emptyStudio(), script: 'INT. ROOM – DAY' };
     const results = [
-      { name: 'P1', type: 'plan', status: 'review', scene: {}, url: 'p1.png', shot: '010', at: 2 },
-      { name: 'P2', type: 'plan', status: 'review', scene: {}, url: 'p2.png', shot: '010', at: 3 },
+      { name: 'P1', type: 'plan', status: 'review', form: 'scene.json', url: 'p1.png', shot: '010', at: 2 },
+      { name: 'P2', type: 'plan', status: 'review', form: 'scene.json', url: 'p2.png', shot: '010', at: 3 },
       { name: 'T1', type: 'video', status: 'review', poster: 't1.jpg', shot: '010', at: 4 },
       { name: 'T2', type: 'video', status: 'failed', poster: 't2.jpg', shot: '010', at: 5 },
       { name: 'T3', type: 'video', status: 'picked', poster: 'old.jpg', shot: '020', at: 1 },
@@ -550,32 +587,32 @@ describe('the script tab', () => {
       expect(box.querySelector('textarea')).not.toBeNull();
       expect((await open(emptyStudio(), [])).box.querySelector('[data-way]')).toBeNull();
     });
-    test('a film with no script but with shots lists them, each with its design tile', async () => {
+    test('a film with no script but with shots lists them, each with its Block out tile', async () => {
       const { box, to } = await open(emptyStudio(), [SHOTS[2]]);
       await to('Shots');
       expect(rowsOf(box)).toEqual([['025', '']]);
-      expect(box.querySelector('[data-shot="025"] [data-design]').textContent).toBe('Design shot');
+      expect(box.querySelector('[data-shot="025"] [data-blockout]').textContent).toBe('Block out');
       expect(box.querySelector('button')).toBeNull();
     });
-    test('a row shows its newest finished layout and nothing else: no take, no storyboard', async () => {
+    test('a row shows its newest finished blockout and nothing else: no take, no storyboard', async () => {
       const extra = [
-        { name: 'P7', type: 'plan', status: 'review', scene: {}, url: 'p7.png', shot: '040', at: 8 },
+        { name: 'P7', type: 'plan', status: 'review', form: 'scene.json', url: 'p7.png', shot: '040', at: 8 },
         { name: 'R9', type: 'image', status: 'review', url: 'board.png', shot: '010', tags: ['storyboard'], at: 11 },
       ];
       const { box, to } = await open(film, SHOTS, [...results, ...extra]);
       await to('Shots');
       const picture = (code) => box.querySelector(`[data-shot="${code}"] img`)?.getAttribute('src') || '';
       expect(['010', '020', '025', '030', '040'].map(picture)).toEqual(['p2.png', '', '', '', 'p7.png']);
-      expect(box.querySelectorAll('[data-design]').length).toBe(3);
+      expect(box.querySelectorAll('[data-blockout]').length).toBe(3);
     });
-    test('a click opens the shot’s newest layout in FilmJam, or asks the agent to design the shot', async () => {
+    test('a click opens the shot’s newest blockout in FilmBlock, or asks the agent to block out the shot', async () => {
       const { box, to, said, shown } = await open();
       await to('Shots');
-      for (const code of ['010', '020', '025', '030', '040']) await act(async () => { box.querySelector(`[data-shot="${code}"] [data-design-tile]`).click(); });
+      for (const code of ['010', '020', '025', '030', '040']) await act(async () => { box.querySelector(`[data-shot="${code}"] [data-blockout-tile]`).click(); });
       expect(shown).toEqual(['P2']);
-      expect(said).toEqual(['Design shot 020', 'Design shot 025', 'Design shot 030', 'Design shot 040']);
+      expect(said).toEqual(['Block out shot 020', 'Block out shot 025', 'Block out shot 030', 'Block out shot 040']);
     });
-    test('a planned shot shows its text; Edit opens it in a box, which designs nothing, and the words are kept as they leave the box', async () => {
+    test('a planned shot shows its text; Edit opens it in a box, which builds nothing, and the words are kept as they leave the box', async () => {
       const { box, to, said, texts } = await open();
       await to('Shots');
       expect(box.querySelector('[data-shot="010"] [data-text]').textContent).toBe('She opens the door.');
@@ -591,7 +628,7 @@ describe('the script tab', () => {
       expect(texts).toEqual([['010', 'She kicks the door open.']]);
       expect(box.querySelector('[data-shot="010"] textarea')).toBeNull();
     });
-    test('Clear on a designed shot archives its layouts, and Clear all designs archives every one, the shots staying', async () => {
+    test('Clear on a blocked out shot archives its blockouts, and Clear all blockouts archives every one, the shots staying', async () => {
       const { box, to, cleared } = await open();
       await to('Shots');
       await act(async () => { box.querySelector('[data-shot="010"] [data-clear]').click(); });
@@ -630,21 +667,11 @@ describe('the script tab', () => {
   });
 });
 
-describe('FilmJam', () => {
-  const SCENE = require('../tools/scene_test/scenes/a_one_walk.json');
-  test('an unchanged board is the plan it came from; one change is a new layout', () => {
-    const plan = { name: 'P1', scene: JSON.parse(JSON.stringify(normalizeScene(SCENE))) };
-    expect(sameLayout(SCENE, plan)).toBe(true);
-    expect(sameLayout({ ...SCENE, elements: SCENE.elements.map((e, i) => (i === 0 ? { ...e, x: e.x + 1 } : e)) }, plan)).toBe(false);
-    expect(sameLayout(SCENE, null)).toBe(false);
-  });
-});
-
 describe('session lines', () => {
   test('every tool the agent calls reads as plain words', () => {
-    const internal = ['settle_renders', 'results', 'read_transcript', 'save_transcript', 'merge_film', 'archive', 'forget_media', 'write_screenplay', 'set_script'];
+    const internal = ['settle_renders', 'results', 'read_transcript', 'save_transcript', 'merge_film', 'archive', 'forget_media', 'write_screenplay', 'set_script', 'save_blockout', 'save_blockout_video', 'set_plan'];
     const raw = FILM_TOOLS.map((t) => t.name).filter((n) => !internal.includes(n)).filter((n) => stepText({ tool: n, args: {} }) === n);
     expect(raw).toEqual([]);
-    expect(stepText({ tool: 'look_pass', args: { source: 'T4' } })).toBe('Renders T4 with looks');
+    expect(stepText({ tool: 'render_blockout', args: { name: 'P3' } })).toBe('Films the blockout P3');
   });
 });

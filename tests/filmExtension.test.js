@@ -24,7 +24,7 @@ describe('the extension', () => {
   test('registers the film tools and runs them through the harness', async () => {
     const execute = jest.fn(async () => [{ type: 'text', text: 'ok' }]);
     const { pi } = setup(undefined, execute);
-    expect(pi.tools.map((t) => t.name)).toEqual(['look', 'open_edit', 'open_scene']);
+    expect(pi.tools.map((t) => t.name)).toEqual(['look', 'open_edit', 'render_blockout']);
     expect(await pi.tools[0].execute('id', { name: 'T1' })).toEqual({ content: [{ type: 'text', text: 'ok' }], details: undefined });
     expect(execute).toHaveBeenCalledWith(expect.objectContaining({ name: 'look' }), { name: 'T1' });
   });
@@ -71,14 +71,23 @@ describe('the extension', () => {
   test('the listed commands are reset only', () => {
     expect(FILM_COMMANDS.map((c) => c.name)).toEqual(['reset']);
   });
-  test('the agent opens FilmJam, and nothing waits on it', async () => {
+  test('a blockout the agent makes opens in FilmBlock; one that failed opens nothing', async () => {
     const pi = fakePi();
-    const openScene = jest.fn();
-    filmAgentExtension({ tools: [], execute: async () => [], openEdit: async () => ({}), onError: () => {}, say, openScene })(pi);
-    const out = await pi.tools.find((t) => t.name === 'open_scene').execute('id', {});
-    expect(openScene).toHaveBeenCalledTimes(1);
-    expect(out.content[0].text).toMatch(/Render previz/);
-    expect(pi.sendUserMessage).not.toHaveBeenCalled();
+    const openBlockout = jest.fn();
+    const answers = [{ name: 'P3', shot: '020' }, { error: 'no camera' }];
+    filmAgentExtension({ tools: [{ name: 'blockout', description: '', parameters: {} }], execute: async () => [{ type: 'text', text: JSON.stringify(answers.shift()) }], openEdit: async () => ({}), onError: () => {}, say, openBlockout })(pi);
+    const tool = pi.tools.find((t) => t.name === 'blockout');
+    await tool.execute('id', {});
+    await tool.execute('id', {});
+    expect(openBlockout.mock.calls).toEqual([['P3']]);
+  });
+  test('the agent has FilmBlock film a blockout, and gets the clip', async () => {
+    const pi = fakePi();
+    const renderBlockout = jest.fn(async () => ({ name: 'T4', shot: '020' }));
+    filmAgentExtension({ tools: [], execute: async () => [], openEdit: async () => ({}), onError: () => {}, say, renderBlockout })(pi);
+    const out = await pi.tools.find((t) => t.name === 'render_blockout').execute('id', { name: 'P3' });
+    expect(renderBlockout).toHaveBeenCalledWith('P3', '');
+    expect(JSON.parse(out.content[0].text)).toEqual({ name: 'T4', shot: '020' });
   });
   test('the agent can open it too, and waits for the answer', async () => {
     const { pi } = setup(async () => ({ name: 'R1', words: 'red', marked: null }));

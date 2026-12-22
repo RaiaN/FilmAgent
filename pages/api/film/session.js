@@ -2,6 +2,7 @@ import { spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { arkKey, assertArkKeyCovers } from '../../../utils/server/cloudKeys';
+import { selfOf } from '../../../utils/server/self';
 import { AGENT_EFFORT, AGENT_PLANNER, REASONER_OPTIONS, getModel } from '../../../utils/film/suiteConfig';
 import '../../../utils/server/longCalls';
 
@@ -17,8 +18,8 @@ export const config = {
 const sessions = globalThis.filmAgentSessions || new Map();
 globalThis.filmAgentSessions = sessions;
 
-const toolsOf = (req) => async (tool, args) => {
-  const res = await fetch(`http://${req.headers.host}/api/film/tools`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool, args }) });
+const toolsOf = (self) => async (tool, args) => {
+  const res = await fetch(`${self}/api/film/tools`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tool, args }) });
   const out = await res.json();
   if (!res.ok) throw new Error(out.error || `${tool} answered ${res.status}`);
   return out;
@@ -62,8 +63,8 @@ const open = async (project, tools) => {
 // The session runs on the film's planner and its effort from Project settings, as they are when
 // the agent starts. A film that has picked neither, or a planner
 // that is no longer offered, runs on FilmAgent's own, AGENT_PLANNER at AGENT_EFFORT.
-const plannerOf = async (host, project) => {
-  const res = await fetch(`http://${host}/api/film/cloud?action=load&id=${encodeURIComponent(project)}`);
+const plannerOf = async (self, project) => {
+  const res = await fetch(`${self}/api/film/cloud?action=load&id=${encodeURIComponent(project)}`);
   const out = await res.json().catch(() => ({}));
   if (!res.ok && !/No cloud save/.test(out.error || '')) throw new Error(out.error || `Could not read the film's settings (HTTP ${res.status}).`);
   const p = out.project || {};
@@ -74,15 +75,15 @@ const plannerOf = async (host, project) => {
 };
 
 // What the agent process prints is the session: one JSON event a line.
-const start = (s, tools, host) => {
-  s.starting = s.starting || plannerOf(host, s.project).then((planner) => launch(s, tools, planner)).catch((e) => {
+const start = (s, tools, self) => {
+  s.starting = s.starting || plannerOf(self, s.project).then((planner) => launch(s, tools, planner, self)).catch((e) => {
     s.stopped = true;
     add(s, { type: 'error', text: `The agent did not start: ${e.message}` });
   }).finally(() => { s.starting = null; });
   return s.starting;
 };
-const launch = (s, tools, planner) => {
-  const child = spawn(process.execPath, [path.join(process.cwd(), 'scripts', 'film-agent.mjs'), '--serve', '--project', s.project], { cwd: process.cwd(), env: { ...process.env, FILM_AGENT_KEY: planner.key, FILM_AGENT_MODEL: planner.model, FILM_AGENT_THINKING: planner.thinking }, stdio: ['pipe', 'pipe', 'pipe'] });
+const launch = (s, tools, planner, self) => {
+  const child = spawn(process.execPath, [path.join(process.cwd(), 'scripts', 'film-agent.mjs'), '--serve', '--project', s.project], { cwd: process.cwd(), env: { ...process.env, FILM_TOOLS_URL: self, FILM_AGENT_KEY: planner.key, FILM_AGENT_MODEL: planner.model, FILM_AGENT_THINKING: planner.thinking }, stdio: ['pipe', 'pipe', 'pipe'] });
   s.child = child;
   s.startedAt = Date.now();
   // What came before a reset is gone: only the session since then is kept.
@@ -116,7 +117,8 @@ const launch = (s, tools, planner) => {
 };
 
 export default async function handler(req, res) {
-  const tools = toolsOf(req);
+  const self = selfOf(req);
+  const tools = toolsOf(self);
   try {
     if (req.method === 'GET') {
       const { project, after } = req.query;
@@ -124,7 +126,7 @@ export default async function handler(req, res) {
       const s = await open(String(project), tools);
       // The agent starts with the film, so what can be typed is known before the first message.
       // One that stopped by itself waits for your next message, so it can't restart in a loop.
-      if (!s.child && !s.stopped && !s.starting) start(s, tools, req.headers.host);
+      if (!s.child && !s.stopped && !s.starting) start(s, tools, self);
       return res.status(200).json({ busy: s.busy, commands: s.commands, events: s.events.slice(Number(after) || 0) });
     }
     if (req.method !== 'POST') {
@@ -143,6 +145,8 @@ export default async function handler(req, res) {
       const { id, words, marked, name: picture, mention, cancelled, reason, kind, marks = [], map } = req.body;
       if (!s.child) return res.status(400).json({ error: 'The agent that asked has stopped. Open it again.' });
       if (cancelled) { s.child.stdin.write(`${JSON.stringify({ type: 'answer', id, value: { cancelled: true, ...(reason ? { reason: String(reason) } : {}) } })}\n`); return res.status(200).json({ ok: true }); }
+      // FilmBlock filmed a blockout for the agent, or says why it could not.
+      if (kind === 'blockout') { s.child.stdin.write(`${JSON.stringify({ type: 'answer', id, value: req.body.made ? { made: req.body.made } : { error: String(req.body.error || 'The blockout could not be filmed.') } })}\n`); return res.status(200).json({ ok: true }); }
       // A video's marks come as one region map, each colour one change, and a note for each colour.
       if (kind === 'video') {
         if (!map || !marks.length) return res.status(400).json({ error: 'Paint a mark and say what it becomes.' });
@@ -182,7 +186,7 @@ export default async function handler(req, res) {
       old.stdin.end();
       old.kill();
     }
-    if (!s.child) await start(s, tools, req.headers.host);
+    if (!s.child) await start(s, tools, self);
     if (!s.child) { s.busy = false; throw new Error('The agent did not start.'); }
     s.busy = true;
     s.child.stdin.write(`${JSON.stringify({ type: 'say', text: String(text || '').trim(), attached: added.map((a) => `${a.name} (${a.file})`) })}\n`);

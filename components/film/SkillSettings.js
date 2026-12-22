@@ -22,7 +22,7 @@ const CollapseItem = Collapse.Item;
 const GROUPS = [
   ['models', 'Model Skills', 'Best practice prompt writing for Models'],
   ['agent', 'FilmAgent', "FilmAgent System Prompt"],
-  ['tools', 'FilmAgent tools', 'what its tools and FilmJam send to a model'],
+  ['tools', 'FilmAgent tools', 'what its tools and FilmBlock send to a model'],
   ['canvas', 'Studio and Canvas only', 'not read by FilmAgent'],
   ['yours', 'Custom skills', 'added here, kept in this browser'],
 ];

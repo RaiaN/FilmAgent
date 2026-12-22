@@ -6,6 +6,7 @@ import { emptyStudio } from '../../utils/film/studio/model';
 import { phaseOf, planEffects, platesOf } from '../../utils/film/plan/plan';
 import { hydrateSkills } from '../../utils/film/skills';
 import { deleteFromLibrary, listLibrary } from '../../utils/film/libraryStore';
+import { UpdateNotice } from './UpdateNotice';
 import { Session } from './Session';
 import { Preview } from './Preview';
 import { ScriptView } from './ScriptView';
@@ -340,6 +341,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
                 {label}{k === 'preview' && running.length > 0 && <span className="st-pulse" style={{ fontFamily: MONO, fontSize: 12.5, color: C.work }}>{running.length}</span>}
               </span>
             ))}
+            <UpdateNotice color={C.work} />
           </div>
           <div style={{ minHeight: 0, minWidth: 0, overflow: 'hidden', display: 'grid' }}>
             {workbench && workbench.type === 'video' && <EditVideo key={open.id} result={workbench} words={open.words} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onCancel={cancelEdit} onUse={useVideoEdit} />}

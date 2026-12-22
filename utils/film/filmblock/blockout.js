@@ -21,7 +21,7 @@ const paint=(doc,root,color)=>{const ids=subtree(doc,root.id),parts=doc.objects.
 export async function planBlockout({scene,isNew=true,direction,people=[],cast=people,cameras=0,refs=[],words,ask}){
   const tx=new SceneTransactions();tx.reset(scene);const base=tx.scene,stage=new Stage(),session={selection:null,frame:base.start};
   // in a new scene a camera is aimed at where its subject is halfway through what it films
-  const aims=new Map(),colours=coloursFor(people,cast),services={bakeCamera,orientCamera,bake:editablePrimitive,aimed:(camera,aim)=>aims.set(camera,aim),...(isNew?{aimFrame:(d,o)=>{const s=stretches(d).find(x=>x.camera===o.id);return s?Math.round((s.from+s.to)/2):base.start;}}:{})};let left=[],hidden=[],floating=[],leftOut=[],fewer=null;
+  const aims=new Map(),turned=new Set(),colours=coloursFor(people,cast),services={bakeCamera,orientCamera,bake:editablePrimitive,aimed:(camera,aim)=>aims.set(camera,aim),turned:camera=>turned.add(camera),...(isNew?{aimFrame:(d,o)=>{const s=stretches(d).find(x=>x.camera===o.id);return s?Math.round((s.from+s.to)/2):base.start;}}:{})};let left=[],hidden=[],floating=[],leftOut=[],fewer=null;
   // the names of people the film never has in its picture, looking through the camera that films
   const outOfPicture=(doc,parts=stretches(doc))=>{const at=[...new Set(parts.flatMap(s=>LOOK_AT.map(k=>Math.round(s.from+k*(s.to-s.from)))))];
     const seen=new Set();for(const f of at){stage.sync(doc,null,f);for(const name of people){const p=stage.inPicture(cameraAt(doc,f),doc.objects.find(x=>same(x.name,name)).id,[0,0,1.2]);if(p.ahead&&p.x>0&&p.x<1&&p.y>0&&p.y<1)seen.add(name);}}
@@ -30,10 +30,11 @@ export async function planBlockout({scene,isNew=true,direction,people=[],cast=pe
   const filmed=(doc,camera)=>{const figures=doc.objects.filter(o=>o.kind==='Human figure'),out=new Set();
     for(const s of stretches(doc).filter(x=>x.camera===camera))for(const k of LOOK_AT){stage.sync(doc,null,Math.round(s.from+k*(s.to-s.from)));for(const o of figures)if(!out.has(o)&&stage.shows(camera,o.id))out.add(o);}
     return [...out];};
-  const unaimed=o=>o.kind==='Camera'&&!o.cameraMove&&!o.parent&&o.r.every(v=>v===0)&&!['rx','ry','rz'].some(c=>o.keys[c]?.length);
+  // A camera that looks straight down has no rotation at all, so only one the answer never turned counts.
+  const unaimed=o=>o.kind==='Camera'&&!turned.has(o.id)&&!o.cameraMove&&!o.parent&&o.r.every(v=>v===0)&&!['rx','ry','rz'].some(c=>o.keys[c]?.length);
   const accept=async(answer,last)=>{
     if(!answer.ops.length)throw Error(answer.message||await words('nothing-built'));
-    aims.clear();leftOut=[];fewer=null;
+    aims.clear();turned.clear();leftOut=[];fewer=null;
     const edit=tx.propose(d=>{editScene(d,structuredClone(answer.ops),base.start,{...services,loose:true,...(last?{leaveOut:line=>leftOut.push(line)}:{})});
       if(!isNew)return;
       // the place of a group written again on something inside it is the group's place, not a second step

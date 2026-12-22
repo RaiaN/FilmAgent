@@ -93,7 +93,7 @@ export function editScene(d,ops,now,services={}){
           if(!Array.isArray(screen)||screen.length!==2||!screen.every(x=>Number.isFinite(x)&&x>=0&&x<=1))fail('A place in the picture is two numbers from 0 to 1.');
           const target=lookup(op.aim.target),offset=pointOf(target,op.aim.localOffset);if(subtree(d,o.id).has(target.id))fail('A camera cannot aim at itself.');config.aim={target:target.id,localOffset:offset,screenPosition:screen};services.aimed?.(o.id,config.aim);}
         else{config.panDegrees=num(op.panDegrees);config.tiltDegrees=num(op.tiltDegrees,-90,90);}
-        const euler=services.orientCamera(o,new Map(d.objects.map(x=>[x.id,x])),frame,config);['rx','ry','rz'].forEach((c,i)=>setValue(o,c,frame,euler[i]));break;}
+        const euler=services.orientCamera(o,new Map(d.objects.map(x=>[x.id,x])),frame,config);['rx','ry','rz'].forEach((c,i)=>setValue(o,c,frame,euler[i]));services.turned?.(o.id);break;}
       case 'cameraMove':{shape(op,['op','camera','frames','move','aim','requireVisible','rollDegrees']);const o=lookup(op.camera);
         if(o.kind!=='Camera')fail('Choose a film camera.');shape(op.aim,['target','localOffset','screenPosition']);
         const type=op.move?.type,key=type==='truck'?'rightMetres':type==='dolly'?'forwardMetres':null;

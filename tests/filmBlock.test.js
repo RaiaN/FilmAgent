@@ -206,6 +206,14 @@ describe('a blockout that cuts', () => {
     expect((await plan([answer(mara)], { people: ['Dan', 'Mara'] })).out.not_in_picture).toEqual(['Mara']);
     expect((await plan([answer([...mara, { op: 'cut', camera: '@Far', frame: 97 }])], { people: ['Dan', 'Mara'] })).out.not_in_picture).toEqual([]);
   });
+  test('a camera aimed straight down is aimed', async () => {
+    const above = (aim) => [...OPS, { op: 'create', ref: '@Above', kind: 'Camera', name: 'Above', set: { pz: 30, lens: 28 } }, { op: 'orientCamera', camera: '@Above', ...aim }, { op: 'cut', camera: '@Above', frame: 97 }];
+    for (const aim of [{ panDegrees: 0, tiltDegrees: -90 }, { aim: { target: '@Dan', localOffset: [0, 0, 1] } }]) {
+      const { asked, out } = await plan([answer(above(aim))]);
+      expect([asked.length, out.error]).toEqual([1, undefined]);
+      expect(out.scene.objects.find((o) => o.name === 'Above').r.map((v) => Math.abs(Math.round(v * 1000)))).toEqual([0, 0, 0]);
+    }
+  });
   test('a camera placed and never aimed goes back with whatever else is wrong, in one ask', async () => {
     const { asked, out } = await plan([answer([...OPS, { op: 'create', ref: '@b', kind: 'Camera', name: 'Second', set: { px: 3, py: -3, pz: 1.5 } }])], { people: ['Dan', 'Mara'] });
     expect(asked).toHaveLength(2);

@@ -3,12 +3,11 @@ import { IconFullscreen, IconFullscreenExit, IconMute, IconPause, IconPlayArrowF
 import { C, MONO, thumbOf } from '../../studio/ui';
 import { clock, ENDING, MOTION, TRANSITION } from '../../../utils/film/teaser/timeline';
 import { reasonOf, tintOf, unmade } from '../../../utils/film/teaser/model';
-import { DISPLAY, plain, wash } from './look';
+import { ahead, DISPLAY, plain, STILL_WIDTH, wash } from './look';
 
 // THE STAGE: one beat at a time, the whole of the frame. A beat's layer is new each time it is
 // entered, so its move always starts clean; the layer before it stays beneath for a dissolve.
 
-const STILL_WIDTH = 1280;
 const SWIPE_PX = 50;
 
 // Keyframes on an element, kept in step with the clock: at its place, running only while the reel runs.
@@ -111,7 +110,7 @@ export const ReelStage = ({ reel, player, full = false, small = false, onFull, d
   // Every still is in the browser before its cut comes.
   const stills = reel.beats.map((b) => b.imageUrl || '').join('\n');
   useEffect(() => {
-    const held = stills.split('\n').filter(Boolean).map((u) => { const i = new Image(); i.src = thumbOf(u, STILL_WIDTH); i.decode?.().catch(() => {}); return i; });
+    const held = stills.split('\n').filter(Boolean).map((u) => ahead(u, STILL_WIDTH));
     return () => { held.length = 0; };
   }, [stills]);
 

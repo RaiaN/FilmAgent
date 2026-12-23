@@ -1,10 +1,14 @@
-import { C, MONO } from '../../studio/ui';
+import { C, MONO, thumbOf } from '../../studio/ui';
 
 // The teaser's own type and motion, over Studio's colours.
 export const DISPLAY = 'ui-serif, "New York", "Iowan Old Style", "Songti SC", Georgia, serif';
 export const mono = { fontFamily: MONO, fontSize: 12 };
 export const chip = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 11px', borderRadius: 999, border: `1px solid ${C.line}`, background: 'transparent', color: C.text, fontSize: 13, lineHeight: 1.4, cursor: 'pointer', fontFamily: 'inherit' };
 export const plain = { background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textAlign: 'inherit' };
+// How wide a still is on the stage, and a picture fetched and read before it is shown.
+export const STILL_WIDTH = 1280;
+export const ahead = (url, width) => { if (!url) return null; const i = new Image(); i.src = thumbOf(url, width); i.decode?.().catch(() => {}); return i; };
+
 export const TEASER_CSS = `
 .tr-stage .tr-over { opacity: 0; transition: opacity .18s; }
 .tr-stage:hover .tr-over, .tr-stage:focus-within .tr-over, .tr-stage[data-paused] .tr-over { opacity: 1; }

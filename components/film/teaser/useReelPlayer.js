@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createSound } from '../../../utils/film/teaser/sound';
 import { advance, ENDING, keepPlace, timelineOf } from '../../../utils/film/teaser/timeline';
 
@@ -82,8 +82,10 @@ export const useReelPlayer = ({ reel, voice = false, start = true, make = create
   }, [hear]);
 
   // An edit: the same beat, as far into it as before; the bed follows a changed phase at once.
+  // Settled before anything is painted, and already true in the drawing that brings the new line.
   const was = useRef(line);
-  useEffect(() => {
+  const here = was.current === line ? cut : { ...cut, id: line.segments[keepPlace(was.current, line, at.current).index]?.id };
+  useLayoutEffect(() => {
     if (was.current === line) return;
     const before = was.current.segments[at.current.index]?.id;
     at.current = keepPlace(was.current, line, at.current);
@@ -101,5 +103,5 @@ export const useReelPlayer = ({ reel, voice = false, start = true, make = create
     return () => { document.removeEventListener('visibilitychange', hide); engine.dispose(); };
   }, []);
 
-  return { line, playing, ended, loop, setLoop, muted, setSound, cut, at, onFrame, seek, jumpTo, step, replay, toggle, pause: () => setPlaying(false), atEnding: cut.id === ENDING };
+  return { line, playing, ended, loop, setLoop, muted, setSound, cut: here, at, onFrame, seek, jumpTo, step, replay, toggle, pause: () => setPlaying(false), atEnding: here.id === ENDING };
 };

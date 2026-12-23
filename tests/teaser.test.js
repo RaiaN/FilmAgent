@@ -8,6 +8,7 @@ import { applyDeployModels, defaultImageModelKey, MODEL_ENV_VARS } from '../util
 import { primeSkills, requireSkillLine } from '../utils/film/skills';
 import { readSkillsFromDisk } from '../utils/film/server/skillsDisk';
 import { createSound, voiceIn } from '../utils/film/teaser/sound';
+import { seated } from '../components/film/teaser/Directions';
 import { wallOf } from '../utils/film/teaser/wall';
 import { finished, readCut, readPlan, readRows } from '../utils/film/teaser/lines';
 import { cutReel, editTurn, teaserSkills } from '../utils/film/teaser/editor';
@@ -596,6 +597,18 @@ describe('the edit bay', () => {
     await act(async () => { box.querySelector('[data-direction="A"]').click(); });
     await act(async () => { box.querySelector('[data-direction="B"]').click(); });
     expect(pictures).toHaveLength(20);
+    // two directions swap seats: the ones that stay beside show the same moment all along, never another
+    const still = [...box.querySelectorAll('[data-direction]')].slice(1).map((x) => x.dataset.direction);
+    const flashes = [];
+    const watch = new MutationObserver((all) => all.forEach((m) => flashes.push(m.target.dataset.twin)));
+    [...box.querySelectorAll('[data-direction]')].slice(1).forEach((x) => watch.observe(x, { attributes: true, attributeFilter: ['data-twin'] }));
+    const onStage = hold.t.bay.takeId;
+    await act(async () => { box.querySelector('[data-direction]').click(); });
+    watch.takeRecords().forEach((m) => flashes.push(m.target.dataset.twin));
+    expect(flashes).toEqual([]);
+    expect([...box.querySelectorAll('[data-direction]')].slice(1).map((x) => x.dataset.direction)).toEqual(still);
+    await act(async () => { hold.t.open(onStage); });
+    watch.disconnect();
     // what it brings into the film is seen first: who and what comes back, each place empty, its key pictures
     await press('Use B in the film');
     await tick();
@@ -611,9 +624,9 @@ describe('the edit bay', () => {
     expect(used[0].style).toBe(hold.t.carry.style);
     expect(used[0].items.map((x) => x.kind).sort()).toEqual(['character', 'location', 'picture', 'picture', 'picture']);
     expect(used[0].items.find((x) => x.kind === 'location')).toMatchObject({ name: 'Farm yard', url: 'empty1.png' });
-    expect(box.querySelector('[data-into-film]').textContent).toBe('The film uses B');
+    expect(box.querySelector('[data-into-film]').getAttribute('aria-pressed')).toBe('true');
     // opened again it is as it was left: nothing is looked for or drawn twice
-    await press('The film uses B');
+    await press('Use B in the film');
     expect([hold.t.carry.open, placed.length, empty.length]).toEqual([true, 1, 1]);
     await act(async () => { hold.t.closeCarry(); });
     // opened from the list of takes it is drawn to the end just the same
@@ -852,6 +865,21 @@ describe('the wall', () => {
     })));
     expect(wallOf({ width: 1000, height: 420, ratio: 16 / 9, others: 3 }).stage.h).toBe(420);
     expect(wallOf({ width: 0, height: 0, ratio: 1 })).toBeNull();
+  });
+  test('a few pixels move nothing, and only the two that swap change seats', () => {
+    // the arrangement flips somewhere between a low and a tall room: near it, the one on screen stays
+    const at = (height, kept) => wallOf({ width: 1000, height, ratio: 16 / 9, others: 3, kept });
+    const flip = Array.from({ length: 600 }, (_, i) => 300 + i).find((h) => at(h).side !== at(h - 1).side);
+    expect(flip).toBeDefined();
+    expect(at(flip, at(flip - 1)).side).toBe(at(flip - 1).side);
+    expect(at(flip - 1, at(flip)).side).toBe(at(flip).side);
+    expect(at(300, at(899)).side).toBe(at(300).side);
+    const keys = (all) => all.map((x) => x.key).join('');
+    const of = (all) => [...all].map((key) => ({ key }));
+    expect(keys(seated(of('BCD')))).toBe('BCD');
+    expect(keys(seated(of('ABD'), ['B', 'C', 'D']))).toBe('BAD');
+    expect(keys(seated(of('ABDE'), ['B', 'A', 'D']))).toBe('BADE');
+    expect(keys(seated(of('AB'), ['B', 'A', 'D']))).toBe('BA');
   });
 });
 

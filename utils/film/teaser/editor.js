@@ -336,8 +336,8 @@ export const planPlaces = async ({ reel, known = [] }, { client }) => {
 // A place on its own, with nobody in it, from the still that shows it.
 export const drawPlace = async ({ beat, words }, ctx) => picture({ prompt: await say('place', { words }), references: [beat.imageUrl], ratio: [16, 9] }, ctx);
 
-// A spoken line, by Seed Audio.
-export const speakLine = async (line, { client }) => (await client.generateSpeech({ text: await say('voice', { line }) })).url;
+// A beat's spoken line, by Seed Audio.
+export const speakLine = async (beat, { client }) => (await client.generateSpeech({ text: await say('voice', { line: beat.voiceLine, moment: [beat.imagePrompt, beat.subtext].filter(Boolean).join(' ') }) })).url;
 
 // A still brought to life by Seedance: started here, followed by its task id, so a page that reloads
 // can go on waiting for it. The still goes as an Asset Library picture, which takes people.

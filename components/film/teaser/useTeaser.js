@@ -175,7 +175,7 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
       const key = `${b.id}:${b.voiceLine}`;
       if (speaking.current.has(key)) return;
       speaking.current.add(key);
-      speakLine(b.voiceLine, { client })
+      speakLine(b, { client })
         .then((url) => { if (film.current === of) put((x) => landVoice(x, { id: b.id, line: b.voiceLine }, url)); }, (e) => { if (film.current === of) setVoiceProblem(e.message || String(e)); })
         .finally(() => speaking.current.delete(key));
     });

@@ -1,9 +1,10 @@
+import { useEffect } from 'react';
 import { Switch } from '@arco-design/web-react';
 import { IconRefresh } from '@arco-design/web-react/icon';
 import { C, thumbOf } from '../../studio/ui';
 import { LOOKS, MORE, stripsOf, twinOf } from '../../../utils/film/teaser/directions';
 import { WALL_GAP } from '../../../utils/film/teaser/wall';
-import { mono, plain, wash } from './look';
+import { ahead, mono, plain, STILL_WIDTH, wash } from './look';
 
 // THE OTHER DIRECTIONS: what may differ between them, chosen on the script page, and each of them
 // beside the stage, at the moment that is on it.
@@ -50,6 +51,14 @@ export const othersOf = (bay, varying) => {
   return { others, mine, coming: mine?.planning ? Math.max(0, MORE - others.length) : 0 };
 };
 
+// Each direction keeps its seat: the one that leaves the stage takes the seat of the one that went there,
+// and nothing else moves. `seats` are the keys as they sat. → the strips in their seats
+export const seated = (others, seats = []) => {
+  const byKey = new Map(others.map((s) => [s.key, s]));
+  const fresh = others.filter((s) => !seats.includes(s.key));
+  return [...seats.map((k) => byKey.get(k) || fresh.shift()).filter(Boolean), ...fresh];
+};
+
 // The moment on the stage as another direction has it; while that picture is not drawn, the last one
 // before it that is.
 export const momentIn = (reel, beat) => {
@@ -59,15 +68,21 @@ export const momentIn = (reel, beat) => {
 };
 
 const label = { position: 'absolute', left: 0, right: 0, bottom: 4, padding: '20px 6px 5px', background: 'linear-gradient(transparent, rgba(0,0,0,.78))', display: 'flex', alignItems: 'center', gap: 7, color: '#fff', fontSize: 13, lineHeight: 1.25, textShadow: '0 1px 3px #000, 0 0 2px #000', pointerEvents: 'none' };
-const Other = ({ strip, beat, writing, failed, open, onRetry }) => {
+const TILE_WIDTH = 640;
+const Other = ({ strip, beat, next, writing, failed, open, onRetry }) => {
   const { reel, key, takeId } = strip;
   const { shown } = momentIn(reel, beat);
+  // the picture of the beat that comes next is in the browser before its cut
+  const coming = next && momentIn(reel, next).shown?.imageUrl;
+  useEffect(() => { ahead(coming, TILE_WIDTH); }, [coming]);
+  // and both pictures of a swap before the click
+  const soon = () => { ahead(shown?.imageUrl, STILL_WIDTH); ahead(beat?.imageUrl, TILE_WIDTH); };
   const busy = writing || (!shown && reel.beats.some((b) => ['queued', 'generating'].includes(b.status)));
   const total = reel.beats.reduce((t, b) => t + b.durationMs, 0) || 1;
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%', borderRadius: 10, overflow: 'hidden', background: '#000' }}>
-      <button type="button" data-direction={key} data-twin={shown?.id || ''} className={`tr-other${busy ? ' st-pulse' : ''}`} aria-label={`Watch ${key}, ${reel.direction.name}`} title={toldBy(reel)} onClick={() => open(takeId)} style={{ ...plain, display: 'block', width: '100%', height: '100%', background: wash(reel.colorArc.find((p) => p.id === (beat && momentIn(reel, beat).beat?.phaseId))?.paletteHex || reel.colorArc[0]?.paletteHex) }}>
-        {shown && <img src={thumbOf(shown.imageUrl, 640)} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
+      <button type="button" data-direction={key} data-twin={shown?.id || ''} className={`tr-other${busy ? ' st-pulse' : ''}`} aria-label={`Watch ${key}, ${reel.direction.name}`} title={toldBy(reel)} onPointerEnter={soon} onFocus={soon} onClick={() => open(takeId)} style={{ ...plain, display: 'block', width: '100%', height: '100%', background: wash(reel.colorArc.find((p) => p.id === (beat && momentIn(reel, beat).beat?.phaseId))?.paletteHex || reel.colorArc[0]?.paletteHex) }}>
+        {shown && <img src={thumbOf(shown.imageUrl, TILE_WIDTH)} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
       </button>
       <span style={label}><span style={{ ...mono, flex: '0 0 auto', width: 22, height: 22, borderRadius: 6, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,.6)', fontWeight: 700, textShadow: 'none' }}>{key}</span><span style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>{reel.direction.name}</span></span>
       {/* its whole run of colour */}
@@ -78,9 +93,9 @@ const Other = ({ strip, beat, writing, failed, open, onRetry }) => {
 };
 
 // The other directions at the moment that is on the stage. A click puts one there.
-export const Others = ({ others, mine, coming, beat, tile, columns, open, onRetryWords }) => (
+export const Others = ({ others, mine, coming, beat, next, tile, columns, open, onRetryWords }) => (
   <div data-others style={{ display: 'grid', gridTemplateColumns: `repeat(${columns || 1}, ${tile ? `${tile.w}px` : 'minmax(0, 1fr)'})`, gridAutoRows: tile ? `${tile.h}px` : 'minmax(76px, auto)', gap: WALL_GAP, alignContent: 'center', justifyContent: 'center' }}>
-    {others.map((s) => <Other key={s.key} strip={s} beat={beat} writing={!!mine?.writing[s.key]} failed={mine?.failed[s.key]} open={open} onRetry={() => onRetryWords(mine.set, s.key, mine.failed[s.key].looks)} />)}
+    {others.map((s) => <Other key={s.key} strip={s} beat={beat} next={next} writing={!!mine?.writing[s.key]} failed={mine?.failed[s.key]} open={open} onRetry={() => onRetryWords(mine.set, s.key, mine.failed[s.key].looks)} />)}
     {Array.from({ length: coming }, (_, i) => <div key={`coming-${i}`} data-planning className="st-pulse" style={{ borderRadius: 10, background: C.raised, display: 'grid', placeItems: 'center', padding: 8, textAlign: 'center', color: C.work, fontSize: 13 }}>{i ? '' : coming === 1 ? 'Finding another direction…' : `Finding ${coming} other directions…`}</div>)}
   </div>
 );

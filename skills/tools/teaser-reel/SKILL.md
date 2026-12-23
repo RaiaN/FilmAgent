@@ -47,7 +47,7 @@ Each `## step:` section is the text of one call. `{name}` placeholders are fille
 | frame-tall | how a 9:16 picture is framed | |
 | frame-wide | how a 16:9 picture is framed | |
 | avoid | the line of what a picture must not show | {avoid} |
-| voice | a spoken line, for Seed Audio | {line} |
+| voice | a spoken line, for Seed Audio | {moment} {line} |
 | animate | a still brought to life, for Seedance | {still} {prompt} |
 
 ## step: teaser-skills
@@ -88,7 +88,7 @@ How an `imagePrompt` is written, every time you write one. The picture model get
 
 - The picture is on screen for about a second. In that second a stranger knows where this is, who or what it is, and what is happening. One place, one moment, one thing going on.
 - Short plain sentences in this order. First the shot scale in full words and a colon. Then the place, so that someone who never read the script could build it: what kind of place, inside or outside, the time of day, what stands in it; with nobody in it, it is deserted. Then who or what is in it, what they do with their body and hands, where they are in the picture and how large beside what is around them.
-- Whole things: a face comes with its head and shoulders, a hand with its arm and what it holds, a machine with enough of it to be known. Never a list of body parts, never half a face, never a scrap that could belong to anything.
+- Whole things: a face comes with its head and shoulders, a hand with its arm and what it holds, a thing with enough of it to be known. Never a list of body parts, never half a face, never a scrap that could belong to anything.
 - Everyday names, in full every time: the model has not seen the beat where a thing was introduced. A word only this script knows, or a trade's name for a thing, is said as what a camera sees: its shape, its size, and how it is worn, held or used.
 - The model draws every noun it reads. What is out of the picture, blurred away, hidden or only hinted at is not named.
 - Things that cannot be together are not together: what is seen, the hour and the weather agree with the place.
@@ -121,7 +121,7 @@ ending: text | durationMs
 next: note | note | note
 
 - In this order: thesis, question, length, a line for each phase (the `colorArc`), a line for each of the `characterAnchors`, a line for each beat, ending, next. The ids are your own: p1, p2 for phases, c1, c2 for anchors.
-- visualThesis: the angle on this film in one sentence, not its plot. hookQuestion: the silent question beat 1 opens. targetDurationMs: a number, {reelMs}. label: 2 to 4 words. lightingQuality: the light alone, where it comes from, how hard, how bright and how warm it is; it is laid over every picture of its phase, inside and outside, so it names no thing, no dust, no place. The colours are those of the phase's own places in that light, so a phase of days has no night in it.
+- visualThesis: the angle on this film in one sentence, not its plot. hookQuestion: the silent question beat 1 opens. targetDurationMs: a number, {reelMs}. label: 2 to 4 words. lightingQuality: the light alone, where it comes from, how hard, how bright and how warm it is; it is laid over every picture of its phase, inside and outside, so it names no thing and no place. The colours are those of the phase's own places, at their own hours, in that light.
 - A beat has its {rowParts} parts, always in this order, with no quotation marks around any of them. sceneRef is the script's own heading; subtext is why this beat, not what happens, at most 12 words.
 - `next`: 2 or 3 notes the director could give on this very cut, of at most 5 words each.
 - The director watches this being written and waits for the first beat: everything before the first beat is short. At most: visualThesis 18 words, hookQuestion 10, lightingQuality 12, castingEnergy 8, wardrobeTexture 12, keyVisualCue 8; {colourCount} colours a phase.
@@ -134,11 +134,11 @@ next: note | note | note
 - `audioMood`: {moods}. Neighbouring phases have different ones.
 - `shot`, `place` and `imagePrompt` are one picture, joined in this order for the picture model: what a camera sees, as one photograph from a finished film. `shot`: the shot scale, spelled out. `place`: 8 to 16 words, in every beat, also when it is the place of the beat before: what kind of place, what stands in it, the hour; one with nobody in it is called deserted. `imagePrompt`: 25 to 45 words: who or what is there, what they do, where in the picture and how large. Compose them for the format given. The lower quarter carries captions: keep faces and what matters above it. Name people by how they look, never by name. No lettering, captions or logos in the picture.
 - `shows`: the ids of every one of the `characterAnchors` in the picture, even far away or only a part of it, or where `place` only names it: a thing seen from outside in the distance, behind somebody or beside them is in the picture. Then the picture is written with them in it, and the ids never stand in its words. The picture model gets a picture of each: one left out comes back as somebody or something else. The ids with a space between them, or - when there is none.
-- `characterAnchors` holds every person, and every thing that could stand in a photo studio for its portrait, a vehicle or a tower too, that the reel comes back to. A landscape, a room or the sky is none: the pictures that show it say it in the same words. `kind`: {kinds}; anyone alive is a person. The `name` of a thing is two or three everyday words, one of them its material or colour, and `place` and `imagePrompt` call it by this whole name in every beat where it is seen from outside. castingEnergy says first who or what it is: for a person whether a man, a woman, a boy or a girl, then age, build and presence; for a thing its everyday name, then its size and age. A thing has its material and colours as wardrobeTexture. What a person wears or carries is said with where it sits on the body. keyVisualCue is the one mark it is known by, exact enough that two painters would paint the same one. Every garment and surface has its colour. At most 4, only those seen in two beats or more.
+- `characterAnchors` holds every person, and every thing that can be shown whole on its own, small or huge, that the reel comes back to. A place is none: the pictures that show it say it in the same words. `kind`: {kinds}; whoever acts in the story is a person, human or not. A person's `name` is the one the script gives, in the script's own writing. The `name` of a thing is two or three everyday English words that say what it is, one of them its material or colour, and `place` and `imagePrompt` call it by this whole name in every beat where it is seen from outside. castingEnergy says first who or what it is, so that someone who never read the script would draw the right one: for a human the sex, for any other its kind; then age, build and presence, or for a thing its size and age. A thing has its material and colours as wardrobeTexture. What a person wears or carries is said with where it sits on the body; one who wears nothing has the skin, coat or surface there. keyVisualCue is the one mark it is known by, exact enough that two painters would paint the same one. Every garment and surface has its colour. At most 4, only those seen in two beats or more.
 - `captionText` and `voiceLine` are lines the script speaks, quoted exactly or cut short; `voiceLine` at most {voiceWords} words and only where a voice makes the cut stronger, on 3 beats at most. A beat is long enough to read or hear its line.
 - Most people watch without sound: 3 to 6 beats carry a caption, and a beat with a voiceLine carries its words as captionText too.
 - The ending is the last thing the audience reads: at most {endingWords} words, unresolved, and how long they stay. `ending: -` only when any words at all would weaken the last picture.
-- Write thesis, question, labels, subtext, captions and the ending card in the script's language, `shot`, `place` and `imagePrompt` in English.
+- Two languages. The audience and the director read the script's language: thesis, question, labels, subtext, captions, voice lines, ending card and `next`. The picture model reads English, whatever language the script is in: lightingQuality, castingEnergy, wardrobeTexture, keyVisualCue, `shot`, `place` and `imagePrompt`.
 
 ## step: cut-user
 
@@ -149,6 +149,8 @@ The director's note: {note}
 The script:
 
 {script}
+
+Your lines now. The fields for the picture model, lightingQuality, castingEnergy, wardrobeTexture, keyVisualCue, `shot`, `place` and `imagePrompt`, are in English even when the script is not.
 
 ## step: no-note
 
@@ -187,7 +189,7 @@ The script:
 
 ## step: vary-character
 
-- character: who plays it and what they wear. The line names the casting: the kind of faces, bodies and clothes, never how they are filmed. The same people in the story, their age and their part unchanged, cast and dressed as another film would. One `person` line for each of the `characterAnchors`, in their order: castingEnergy (kind first, then face, build and presence, at most 14 words), wardrobeTexture (each garment with its colour, at most 14 words), keyVisualCue (at most 8 words). For a thing or a place that is not a person the line is `person: same`.
+- character: who plays it and what they wear. The line names the casting: the kind of faces, bodies and clothes, never how they are filmed. The same people in the story, their age and their part unchanged, cast and dressed as another film would. One `person` line for each of the `characterAnchors`, in their order: castingEnergy (who or what it is first, then face, build and presence, at most 14 words), wardrobeTexture (each garment with its colour, at most 14 words), keyVisualCue (at most 8 words). For a thing or a place that is not a person the line is `person: same`.
 
 ## step: vary-light
 
@@ -426,7 +428,7 @@ place: NAME | NUMBER | WORDS
 
 - NAME: what the script calls the place, 1 to 4 words, without the hour. The same place at another hour or from another side is one place, and a room is a place of its own. A place the film has already keeps the name it has there: {known}.
 - NUMBER: only the digits, of the still that shows most of this place with the fewest people in it.
-- WORDS: 25 to 45 words, in English, written as an `imagePrompt` is: a wide shot of that place with nobody in it, inside or outside, the hour of that still, what stands where, what it is made of. A vehicle or a thing that is only visiting is left out.
+- WORDS: 25 to 45 words, in English, written as an `imagePrompt` is: a wide shot of that place with nobody in it, inside or outside, the hour of that still, what stands where, what it is made of. What belongs to the place is in it; what only stops or passes there is left out.
 
 ## step: places-user
 
@@ -498,7 +500,9 @@ Not in the picture: {avoid}
 
 ## step: voice
 
-One voice, close to the microphone, quiet and held back, says this line once and nothing else. No music, no other sound. The line: "{line}"
+One voice, close to the microphone, says one line of a film once and nothing else, as whoever says it would in this moment, as loud or as soft as the moment is. No music, no other sound.
+The moment, never spoken: {moment}
+The line: "{line}"
 
 ## step: animate
 

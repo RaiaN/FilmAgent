@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Drawer, Dropdown, Menu, Radio, Switch } from '@arco-design/web-react';
 import { IconDown } from '@arco-design/web-react/icon';
@@ -9,7 +9,7 @@ import { WALL_GAP, wallOf } from '../../../utils/film/teaser/wall';
 import { AgentRail } from './AgentRail';
 import { BeatEditor } from './BeatEditor';
 import { BeatStrip } from './BeatStrip';
-import { Others, othersOf, PlanFailed } from './Directions';
+import { Others, othersOf, PlanFailed, seated } from './Directions';
 import { Gallery } from './Gallery';
 import { chip, DISPLAY, plain, TEASER_CSS } from './look';
 import { IntoFilm } from './IntoFilm';
@@ -68,14 +68,19 @@ const EditBay = ({ teaser, kept, onSave, narrow, look, title }) => {
   useEffect(() => { if (view === 'gallery') pause(); }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   // a new cut from the drawer shows itself being made
   useEffect(() => { if (writing) { setDrawer(false); setEditing(null); } }, [writing]);
-  const { others, mine, coming } = useMemo(() => othersOf(bay, varying), [bay, varying]);
+  const { others: strangers, mine, coming } = useMemo(() => othersOf(bay, varying), [bay, varying]);
+  const seats = useRef([]);
+  const others = seated(strangers, seats.current);
   const [wall, room] = useRoom();
+  const placed = useRef(null);
   const [w, h] = reel.format.split(':').map(Number);
-  const place = wallOf({ ...room, ratio: w / h, others: others.length + coming });
+  const place = wallOf({ ...room, ratio: w / h, others: others.length + coming, kept: placed.current });
+  useLayoutEffect(() => { seats.current = others.map((s) => s.key); placed.current = place; });
   const beat = reel.beats.find((b) => b.id === editing);
   const take = bay.takes.find((k) => k.id === bay.takeId);
   const cropped = reel.beats.filter((b) => b.imageUrl && b.drawnFor !== reel.format && b.status === 'ready');
   const missing = reel.beats.filter(unmade);
+  const onStage = reel.beats.findIndex((b) => b.id === player.cut.id);
   const failed = missing.filter((b) => b.status === 'error').length;
   const whole = !writing && reel.beats.every((b) => b.imageUrl && b.status === 'ready');
   const saving = video && video.done !== null;
@@ -99,7 +104,7 @@ const EditBay = ({ teaser, kept, onSave, narrow, look, title }) => {
           {reel.beats.some((b) => b.voiceLine) && <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}><Switch size="small" checked={bay.voice} onChange={setVoice} /> Voice</label>}
           {cropped.length > 0 && <button type="button" data-redraw className="st-chip" onClick={() => change([{ type: 'redraw_format' }])} style={{ ...chip, color: C.accent }}>Render {cropped.length} for {reel.format}</button>}
           {missing.length > 1 && <button type="button" data-missing className="st-chip" onClick={() => draw(missing)} style={{ ...chip, color: C.accent }}>{failed === missing.length ? `Retry ${failed} failed beats` : `Render ${missing.length} missing pictures`}</button>}
-          <button type="button" data-into-film className="st-chip" title={words && look === words ? `The film's look is this one:\n${words}` : 'Choose what goes into the film: the look, the cast, the places, the pictures'} onClick={() => { pause(); openCarry(); }} style={{ ...chip, color: words && look === words ? C.accent : C.text }}>{words && look === words ? `The film uses ${reel.direction.key}` : reel.direction ? `Use ${reel.direction.key} in the film` : 'Use in the film'}</button>
+          <button type="button" data-into-film aria-pressed={!!words && look === words} className="st-chip" title={words && look === words ? `The film's look is this one:\n${words}` : 'Choose what goes into the film: the look, the cast, the places, the pictures'} onClick={() => { pause(); openCarry(); }} style={{ ...chip, color: words && look === words ? C.accent : C.text }}>{reel.direction ? `Use ${reel.direction.key} in the film` : 'Use in the film'}</button>
           <button type="button" data-video disabled={!whole && !saving} className={`st-chip${saving ? ' st-pulse' : ''}`} title={saving ? 'Click to stop' : whole ? 'An MP4 with the motion, captions and sound, downloaded and kept in Generations' : 'Every beat needs its picture first'} onClick={saving ? stopVideo : () => { pause(); toVideo([title, 'teaser', reel.direction?.key].filter(Boolean).join(' ')); }} style={{ ...chip, color: saving ? C.work : C.text, cursor: whole || saving ? 'pointer' : 'default', opacity: whole || saving ? 1 : 0.55 }}>{saving ? `Saving ${video.done}%` : 'Save as video'}</button>
           {trouble && <span style={{ color: C.warn }}>{trouble}</span>}
         </div>}
@@ -113,7 +118,7 @@ const EditBay = ({ teaser, kept, onSave, narrow, look, title }) => {
                 {making && <Making reel={reel} writing={writing} since={reel.direction && reel.direction.key !== 'A' ? null : asked?.at} onStop={stopCut} from={PLAYS_FROM} />}
                 {!making && !full && <ReelStage reel={playable} player={player} small={narrow} onFull={() => setFull(true)} draw={draw} onEdit={narrow ? undefined : (beatId) => { pause(); setEditing(beatId); }} />}
               </div>
-              {others.length + coming > 0 && <Others others={others} mine={mine} coming={coming} beat={reel.beats.find((b) => b.id === player.cut.id)} tile={place?.tile} columns={place?.columns} open={openAt} onRetryWords={writeStrip} />}
+              {others.length + coming > 0 && <Others others={others} mine={mine} coming={coming} beat={reel.beats[onStage]} next={reel.beats[onStage + 1] || reel.beats[0]} tile={place?.tile} columns={place?.columns} open={openAt} onRetryWords={writeStrip} />}
             </div>
             <BeatStrip writing={writing} reel={reel} player={player} selected={selected} touched={touched} pick={pick} pickPhase={pickPhase} change={change} draw={draw} bringToLife={bringToLife} onEdit={setEditing} narrow={narrow} />
             <PlanFailed varying={mine} onRetry={vary} />

@@ -6,9 +6,12 @@ const GAP = 10;
 // less), and the most one may be of the stage
 const LEAST = 76;
 const MOST = 0.5;
+// an arrangement stays while its stage is nearly as large as the best one's: a few pixels move nothing
+const STAYS = 0.92;
 
+// `kept` is the arrangement on screen.
 // → { side: beside (true) or under it, stage: { w, h }, tile: { w, h }, columns }, or null with no room known
-export const wallOf = ({ width, height, ratio, others = 0 }) => {
+export const wallOf = ({ width, height, ratio, others = 0, kept = null }) => {
   if (!(width > 0 && height > 0)) return null;
   const fit = (w, h) => { const by = Math.max(0, Math.min(w, h * ratio)); return { w: Math.floor(by), h: Math.floor(by / ratio) }; };
   if (!others) return { side: true, stage: fit(width, height), tile: { w: 0, h: 0 }, columns: 0 };
@@ -28,6 +31,8 @@ export const wallOf = ({ width, height, ratio, others = 0 }) => {
     add(false, fit(width, height - GAP - rows * least.h - down));
   }
   // the larger stage; of two alike, the larger pictures beside it
-  return layouts.sort((a, b) => (b.stage.w - a.stage.w) || (b.tile.w - a.tile.w))[0];
+  const best = layouts.sort((a, b) => (b.stage.w - a.stage.w) || (b.tile.w - a.tile.w))[0];
+  const same = kept && layouts.find((x) => x.side === kept.side && x.columns === kept.columns);
+  return same && same.stage.w >= best.stage.w * STAYS ? same : best;
 };
 export const WALL_GAP = GAP;

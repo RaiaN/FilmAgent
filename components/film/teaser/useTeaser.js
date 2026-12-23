@@ -429,7 +429,7 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, saveLook, plate
   mend.current = async (off) => turn({}, { note: await mendNote(off), shown: 'Tidied the first cut.', quiet: true });
 
   // A take comes back with the media it had: nothing is made.
-  const restore = useCallback((takeId) => put((b) => restoreTake(b, takeId, live.current)), [put]);
+  const restore = useCallback((takeId) => { put((b) => restoreTake(b, takeId, live.current)); drawNew(takeId); }, [put, drawNew]);
 
   // Click one beat, or Shift+click several; a beat clicked again lets go.
   const pick = useCallback((beatId, many = false) => setSelected((s) => {

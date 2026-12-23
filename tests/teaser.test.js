@@ -504,6 +504,10 @@ describe('the edit bay', () => {
     expect(pictures).toHaveLength(20);
     await act(async () => { [...box.querySelectorAll('button')].find((x) => x.textContent === 'Use look B for the film').click(); });
     expect(box.querySelector('[data-look-kept]').textContent).toBe("The film's look: B");
+    // opened from the list of takes it is drawn to the end just the same
+    await act(async () => { hold.t.restore(stripsOf(hold.t.bay)[2].takeId); });
+    expect(hold.t.bay.reel.direction.key).toBe('C');
+    expect(pictures).toHaveLength(28);
   });
   test('with only the light varied each picture starts from the same framing; with only the sound no picture is made', async () => {
     const light = await open({ saved: cast(), answers: [planned(['light'])] });

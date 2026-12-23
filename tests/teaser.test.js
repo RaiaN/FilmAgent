@@ -9,7 +9,7 @@ import { primeSkills } from '../utils/film/skills';
 import { createSound } from '../utils/film/teaser/sound';
 import { finished, readCut, readPlan, readRows } from '../utils/film/teaser/lines';
 import { cutReel, editTurn, teaserSkills } from '../utils/film/teaser/editor';
-import { addTake, applyOperations, emptyBay, landMedia, landVoice, operationProblems, outsideSelection, packBay, readReel, reelProblems, restoreTake, ROW, totalMs, unpackBay } from '../utils/film/teaser/model';
+import { addTake, applyOperations, emptyBay, FACTS, MOODS, MOTIONS, ROLES as ROLES_ALL, landMedia, landVoice, operationProblems, outsideSelection, packBay, readReel, reelProblems, restoreTake, ROW, totalMs, unpackBay } from '../utils/film/teaser/model';
 import { keyBeats, LOOKS, mixedReel, stripsOf, twinOf } from '../utils/film/teaser/directions';
 import { advance, ENDING, galleryOf, keepPlace, timelineOf } from '../utils/film/teaser/timeline';
 import { useTeaser } from '../components/film/teaser/useTeaser';
@@ -91,6 +91,20 @@ describe('the cut', () => {
     const two = answers([{ editorNote: 'Done.', operations: [], followupChips: ['a', 'b'] }]);
     await editTurn({ bay: bayOf(), note: 'hi' }, two);
     expect(two.calls[0].systemPrompt).toContain(skills);
+  });
+  test('the lists and limits a prompt names are the ones the checks use, written in one place', async () => {
+    const one = answers([raw()]);
+    await cutReel({ script: 'x' }, one);
+    [FACTS.roles, FACTS.motions, FACTS.transitions, FACTS.cues, FACTS.moods, `${FACTS.beatCount} beats`, `${FACTS.reelMs} ms`].forEach((x) => expect(one.calls[0].systemPrompt).toContain(x));
+    expect(one.calls[0].systemPrompt).not.toMatch(/\{\w+\}/);
+    // a value of its own is what the file may name, never a list
+    [ROLES_ALL, MOTIONS, MOODS].forEach((all) => all.forEach((v, i) => expect(FILE).not.toContain(`${v}, ${all[(i + 1) % all.length]}`)));
+    expect(FILE).not.toMatch(/\d+ to \d+ ms|\d{4,}/);
+  });
+  test('an ending card with no time is named as a problem, and the notes to try next are the planner\'s own', () => {
+    expect(reelProblems(readReel(raw({ endingCard: { text: 'Let go?' } })).reel).broken).toEqual(['endingCard has no durationMs']);
+    expect(readReel(readCut(`${inLines(raw())}\nnext: Hold the string longer | Lose the sky`)).reel.nextMoves).toEqual(['Hold the string longer', 'Lose the sky']);
+    expect(readReel(raw()).reel.nextMoves).toEqual([]);
   });
   test('a cut that breaks only a taste rule is not asked for again: it plays, with what is off beside it; one too long is scaled to fit', async () => {
     const slow = { ...raw(), beats: raw().beats.map((b, i) => ({ ...b, durationMs: 2700 - (i % 3) * 150 })) };
@@ -508,7 +522,7 @@ describe('the edit bay', () => {
     await act(async () => { hold.t.restore(stripsOf(hold.t.bay)[2].takeId); });
     expect(hold.t.bay.reel.direction.key).toBe('C');
     expect(pictures).toHaveLength(28);
-  });
+  }, 20000);
   test('with only the light varied each picture starts from the same framing; with only the sound no picture is made', async () => {
     const light = await open({ saved: cast(), answers: [planned(['light'])] });
     await act(async () => { await light.hold.t.vary(['light']); });

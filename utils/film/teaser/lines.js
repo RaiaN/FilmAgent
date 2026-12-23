@@ -22,6 +22,7 @@ export const readCut = (text) => {
     phase: (x) => { const [id, label, ...rest] = cells(x); raw.colorArc.push({ id, label, paletteHex: palette(rest, 2), lightingQuality: rest[rest.length - 2] || '', audioMood: rest[rest.length - 1] || '' }); },
     anchor: (x) => { const [id, name, castingEnergy, wardrobeTexture, keyVisualCue] = cells(x); raw.characterAnchors.push({ id, name, castingEnergy, wardrobeTexture, keyVisualCue }); },
     beat: (x) => { const row = cells(x); row[ROW.indexOf('shows')] = words(row[ROW.indexOf('shows')]); raw.beats.push(row); },
+    next: (x) => { raw.nextMoves = cells(x).filter(Boolean); },
     ending: (x) => { const [said, ms] = cells(x); raw.endingCard = said ? { text: said, durationMs: parseInt(ms, 10) || 0 } : null; },
   };
   let any = false;

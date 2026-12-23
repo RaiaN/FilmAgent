@@ -8,8 +8,6 @@ import { chip, mono, plain } from './look';
 // THE AGENT beside the reel: a note goes in, and what it changed comes back. The box is always
 // open; notes sent while one is being answered wait their turn.
 
-const NUDGES = ['Stronger hook', 'Faster middle', 'Add silence drop', 'More contrast', 'Less literal', 'New visual thesis'];
-
 export const AgentRail = ({ teaser, head = null }) => {
   const { bay, working, selected, say, pick, pickPhase, letGo } = teaser;
   const [draft, setDraft] = useState('');
@@ -27,7 +25,7 @@ export const AgentRail = ({ teaser, head = null }) => {
     letGo();
   };
   const last = chat[chat.length - 1];
-  const next = last?.who === 'editor' && last.chips?.length ? last.chips : NUDGES;
+  const next = last?.who === 'editor' && last.chips?.length ? last.chips : reel.nextMoves || [];
   return (
     <div data-rail style={{ height: '100%', minHeight: 0, display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr) auto', background: C.panel }}>
       <div style={{ padding: '14px 16px', borderBottom: `1px solid ${C.line}` }}>{head}</div>
@@ -46,7 +44,7 @@ export const AgentRail = ({ teaser, head = null }) => {
         <span ref={end} />
       </div>
       <div style={{ padding: 12, display: 'grid', gap: 10, borderTop: `1px solid ${C.line}` }}>
-        <div data-nudges style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{next.map((n) => <button key={n} type="button" className="st-chip" onClick={() => send(n)} style={chip}>{n}</button>)}</div>
+        {next.length > 0 && <div data-nudges style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{next.map((n) => <button key={n} type="button" className="st-chip" onClick={() => send(n)} style={chip}>{n}</button>)}</div>}
         {about.length > 0 && <div data-about style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{about.map((a) => <span key={a.key} style={{ ...chip, cursor: 'default', borderColor: C.accent, color: C.accent, background: C.accentSoft }}>{a.label}<button type="button" aria-label={`Leave out ${a.label}`} onClick={a.off} style={{ ...plain, fontSize: 12, display: 'inline-flex' }}><IconClose /></button></span>)}</div>}
         <Input.TextArea aria-label="Note to the Agent" value={draft} onChange={setDraft} autoSize={{ minRows: 2, maxRows: 8 }} placeholder={about.length ? 'What should change here?' : 'What should change?'} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent?.isComposing) { e.preventDefault(); send(draft); } }} />
       </div>

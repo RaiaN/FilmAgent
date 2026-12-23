@@ -10,7 +10,7 @@
 //   videoTask?, clipError?, audioUrl?, status: 'idle'|'queued'|'generating'|'ready'|'error', error?, version: number }} TeaserBeat
 // @typedef {{ id, sourceScript, directorNote?, format: '9:16'|'16:9', visualThesis, hookQuestion,
 //   targetDurationMs, colorArc: ColorPhase[], characterAnchors: CharacterAnchor[], beats: TeaserBeat[],
-//   endingCard: { text, durationMs }|null, updatedAt }} TeaserReel
+//   endingCard: { text, durationMs }|null, nextMoves: string[] (notes the planner suggests), updatedAt }} TeaserReel
 // @typedef {{ id, label, note, reel: TeaserReel, createdAt }} TakeSnapshot
 // @typedef {{ reel: TeaserReel, takes: TakeSnapshot[], takeId, takeCount, on, chat: object[], seq, voice, at }} Bay
 //   `on` is the take each direction was last seen as, by its key (directions.js)
@@ -33,11 +33,20 @@ export const REACH_MS = [300, 4000];
 export const CAPTION_WORDS = 8;
 export const VOICE_WORDS = 10;
 const ENDING_WORDS = 6;
+export const COLOURS = [3, 5];
 export const HOOK_MS = 2000;
 const HOOK_CUES = ['sub_hit', 'sharp_tick'];
 const HERO_BEATS = 3;
 const SAME_MS = 100;
 const TAKES_KEPT = 40;
+// Every list and limit above as the prompt file names it (`{motions}`): it is written here alone.
+const range = ([lo, hi]) => `${lo} to ${hi}`;
+const oneOf = (all) => `${all.slice(0, -1).join(', ')} or ${all[all.length - 1]}`;
+export const FACTS = {
+  roles: oneOf(ROLES), motions: oneOf(MOTIONS), transitions: oneOf(TRANSITIONS), cues: oneOf(CUES), moods: oneOf(MOODS), hookCues: oneOf(HOOK_CUES),
+  beatCount: range(BEATS), phaseCount: range(PHASES), colourCount: range(COLOURS), reelMs: range(TOTAL_MS), reelSeconds: range(TOTAL_MS.map((x) => x / 1000)), beatMs: range(BEAT_MS),
+  hookMs: HOOK_MS, hookSeconds: HOOK_MS / 1000, sameMs: SAME_MS, heroBeats: HERO_BEATS, captionWords: CAPTION_WORDS, voiceWords: VOICE_WORDS, endingWords: ENDING_WORDS,
+};
 const OPERATIONS = ['update_thesis', 'update_tempo', 'update_phase', 'update_beat', 'add_beat', 'remove_beat', 'reorder_beats', 'set_ending', 'full_recut'];
 const PHASE_FIELDS = ['label', 'paletteHex', 'lightingQuality', 'audioMood'];
 const BEAT_FIELDS = ['phaseId', 'role', 'durationMs', 'motion', 'transitionIn', 'soundCue', 'sceneRef', 'subtext', 'captionText', 'voiceLine', 'idea', 'imagePrompt', 'negativeAvoidance', 'shows'];
@@ -60,7 +69,7 @@ const line = (x) => str(x).replace(/^["'“”«„]+(?=\S)(.*?)["'“”»]+$/s
 const LINES = ['captionText', 'voiceLine'];
 const readField = (k, v) => (LINES.includes(k) ? line(v) : ['paletteHex', 'shows'].includes(k) ? list(v).map(str) : k === 'durationMs' ? ms(v) : str(v));
 const readFields = (x, fields) => Object.fromEntries(fields.map((k) => [k, readField(k, x?.[k])]));
-const readEnding = (x) => (str(x?.text) ? { text: line(x.text), durationMs: within(ms(x.durationMs) || 1800, REACH_MS) } : null);
+const readEnding = (x) => (str(x?.text) ? { text: line(x.text), durationMs: ms(x.durationMs) && within(ms(x.durationMs), REACH_MS) } : null);
 
 // The first cut writes a beat as a row, in this order: field names alone would double its length.
 export const ROW = ['phaseId', 'role', 'durationMs', 'motion', 'transitionIn', 'soundCue', 'sceneRef', 'subtext', 'captionText', 'voiceLine', 'imagePrompt', 'shows'];
@@ -82,7 +91,7 @@ export const readReel = (raw, seq = 0) => {
     const id = next('b');
     return { id, order: i + 1, ...fields, phaseId: ids.get(fields.phaseId) || '', shows: [...new Set(fields.shows.map((x) => ids.get(x) || ids.get(x.toLowerCase())).filter(Boolean))], status: 'idle', version: n };
   });
-  return { reel: { visualThesis: str(raw?.visualThesis), hookQuestion: str(raw?.hookQuestion), targetDurationMs: ms(raw?.targetDurationMs), colorArc, characterAnchors, beats, endingCard: readEnding(raw?.endingCard) }, seq: n };
+  return { reel: { visualThesis: str(raw?.visualThesis), hookQuestion: str(raw?.hookQuestion), targetDurationMs: ms(raw?.targetDurationMs), colorArc, characterAnchors, beats, endingCard: readEnding(raw?.endingCard), nextMoves: list(raw?.nextMoves).map(str).filter(Boolean) }, seq: n };
 };
 
 // A picture's words without the ones the picture model should not get.
@@ -150,7 +159,7 @@ const saysWord = (text, w) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,
 const phaseProblems = (p, tag) => {
   const out = [];
   if (!p.label || !p.lightingQuality) out.push(`${tag} needs label and lightingQuality`);
-  if (p.paletteHex.length < 3 || p.paletteHex.length > 5 || !p.paletteHex.every((h) => HEX.test(h))) out.push(`${tag}: paletteHex must be 3 to 5 colours written #rrggbb`);
+  if (p.paletteHex.length < COLOURS[0] || p.paletteHex.length > COLOURS[1] || !p.paletteHex.every((h) => HEX.test(h))) out.push(`${tag}: paletteHex must be ${range(COLOURS)} colours written #rrggbb`);
   if (!MOODS.includes(p.audioMood)) out.push(`${tag}: audioMood must be one of ${MOODS.join(', ')}`);
   return out;
 };
@@ -172,6 +181,7 @@ export const reelProblems = (r, banned = []) => {
   const off = [];
   const phaseIds = new Set(r.colorArc.map((p) => p.id));
   if (!r.visualThesis) broken.push('visualThesis is empty');
+  if (r.endingCard && !r.endingCard.durationMs) broken.push('endingCard has no durationMs');
   if (r.colorArc.length < PHASES[0] || r.colorArc.length > PHASES[1]) broken.push(`colorArc has ${r.colorArc.length} phases, not ${PHASES[0]} to ${PHASES[1]}`);
   r.colorArc.forEach((p) => broken.push(...phaseProblems(p, `phase ${p.order}`)));
   if (r.beats.length < BEATS[0] || r.beats.length > BEATS[1]) broken.push(`there are ${r.beats.length} beats, not ${BEATS[0]} to ${BEATS[1]}`);
@@ -183,7 +193,7 @@ export const reelProblems = (r, banned = []) => {
   r.colorArc.forEach((p, i) => {
     if (!r.beats.some((b) => b.phaseId === p.id)) off.push(`phase ${p.order} has no beat`);
     const before = r.colorArc[i - 1];
-    if (before && paletteDistance(before.paletteHex, p.paletteHex) < SAME_LOOK) off.push(`phases ${before.order} and ${p.order} have palettes that look the same: shift temperature, brightness or hue`);
+    if (before && paletteDistance(before.paletteHex, p.paletteHex) < SAME_LOOK) off.push(`phases ${before.order} and ${p.order} have palettes that look the same`);
   });
   const orderOf = new Map(r.colorArc.map((p) => [p.id, p.order]));
   if (r.beats.some((b, i) => i && orderOf.get(b.phaseId) < orderOf.get(r.beats[i - 1].phaseId))) off.push("the beats are not grouped by phase, in the phases' order");
@@ -203,7 +213,7 @@ export const reelProblems = (r, banned = []) => {
   const heroes = r.beats.filter((b) => b.role === 'hero_concept').length;
   if (heroes < HERO_BEATS) off.push(`there are ${heroes} hero_concept beats, at least ${HERO_BEATS}`);
   const flat = flatAt(r.beats);
-  if (flat >= 0) off.push(`beats ${flat - 1} to ${flat + 1} last the same: vary durationMs by more than ${SAME_MS} ms`);
+  if (flat >= 0) off.push(`beats ${flat - 1} to ${flat + 1} last the same, within ${SAME_MS} ms`);
   const moved = threeAlike(r.beats, (a, b) => a.motion === b.motion);
   if (moved >= 0) off.push(`beats ${moved - 1} to ${moved + 1} share the motion ${r.beats[moved].motion}`);
   return { broken, off };

@@ -17,12 +17,18 @@ const DEFAULT_BINDING = {
   'sd25-pe': ['seedance25', 'seedance25Flash'],
 };
 
-// Disk skills, fetched once per session (and again when a call asks for a step the
-// session copy lacks — the files change while the app is open). Empty until hydrate() lands
+// Disk skills, fetched once per session, and again when a call asks for a step the session copy
+// lacks. On a dev server the code of an open page is replaced whenever its files change, and what a
+// prompt asks for must match the code that reads the answer: there a copy serves the calls of one
+// moment only (COPY_MS). Empty until hydrate() lands
 // — a verb that runs before then simply sends no skill line, exactly like a model with no
 // skill bound.
 let diskSkills = [];
 let hydrated = false;
+const COPY_MS = 2000;
+let readAt = 0;
+let reading = null;
+const outdated = () => process.env.NODE_ENV === 'development' && Date.now() - readAt > COPY_MS;
 
 const readStore = () => {
   if (typeof window === 'undefined') return { overrides: {}, models: {}, custom: [] };
@@ -44,12 +50,17 @@ export const setSkillsBase = (base) => { skillsBase = base; };
 // A read that fails says so and is tried again next time: an unread library is not an empty one.
 export const hydrateSkills = async ({ fresh = false } = {}) => {
   if (hydrated && !fresh) return diskSkills;
-  const r = await fetch(`${skillsBase}/api/film/skills`);
-  if (!r.ok) throw new Error(`Could not read the skills: /api/film/skills answered ${r.status}.`);
-  const j = await r.json();
-  diskSkills = Array.isArray(j.skills) ? j.skills : [];
-  hydrated = true;
-  return diskSkills;
+  // calls made side by side share one read
+  reading = reading || (async () => {
+    const r = await fetch(`${skillsBase}/api/film/skills`);
+    if (!r.ok) throw new Error(`Could not read the skills: /api/film/skills answered ${r.status}.`);
+    const j = await r.json();
+    diskSkills = Array.isArray(j.skills) ? j.skills : [];
+    hydrated = true;
+    readAt = Date.now();
+    return diskSkills;
+  })().finally(() => { reading = null; });
+  return reading;
 };
 
 // Every skill the library holds: disk first (in folder order), then the user's own.
@@ -182,7 +193,7 @@ const stepText = (skillId, step) => {
 // The files, read; and read again when this page's copy lacks the step asked for, which a file
 // may have gained since.
 const readFor = async (skillId, step) => {
-  await hydrateSkills();
+  await hydrateSkills({ fresh: outdated() });
   if (!stepOf(skillById(skillId)?.text, step)) await hydrateSkills({ fresh: true });
 };
 export const promptStep = async (skillId, step, vars = {}) => {
@@ -196,4 +207,4 @@ export const promptStepNow = (skillId, step, vars = {}) => {
   return filled(stepText(skillId, step), vars);
 };
 // The files handed over directly, by code that already holds them (the server's own disk, tests).
-export const primeSkills = (list) => { diskSkills = [...list]; hydrated = true; };
+export const primeSkills = (list) => { diskSkills = [...list]; hydrated = true; readAt = Infinity; };

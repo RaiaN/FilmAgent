@@ -9,7 +9,7 @@ import { parseJson } from '../core/director';
 import { animate } from '../core/operations';
 import { keyBeats, LOOKS, MORE, stripsOf } from './directions';
 import { finished, readCut, readPlan, readRows } from './lines';
-import { applyOperations, bannedIn, clean, fitLength, flatAt, HEX, MOODS, operationProblems, outsideSelection, pad, readReel, reelProblems, tidy, totalMs } from './model';
+import { applyOperations, bannedIn, clean, COLOURS, FACTS, fitLength, flatAt, HEX, MOODS, operationProblems, outsideSelection, pad, readReel, reelProblems, tidy, totalMs, TOTAL_MS } from './model';
 
 const FILE = 'teaser-reel';
 const SCRIPT_LIMIT = 400000;
@@ -18,7 +18,7 @@ const TALK_KEPT = 8;
 // A step with the director's words, the script or an answer in it: they go in once, after the step
 // is read, so nothing in them is ever taken for a placeholder.
 const say = async (step, words = {}) => {
-  const text = await promptStep(FILE, step, Object.fromEntries(Object.keys(words).map((k) => [k, `@@${k}@@`])));
+  const text = await promptStep(FILE, step, { ...FACTS, ...Object.fromEntries(Object.keys(words).map((k) => [k, `@@${k}@@`])) });
   return text.replace(/@@(\w+)@@/g, (whole, k) => (k in words ? String(words[k]) : whole));
 };
 export const bannedWords = async () => (await say('banned')).split(',').map((w) => w.trim()).filter(Boolean);
@@ -124,7 +124,7 @@ export const planDirections = async ({ reel, looks }, { client, onPlan = () => {
       });
       if (out.light) {
         out.light.phases = d.phases;
-        if (d.phases.length !== phases || !d.phases.every((p) => p.label && p.lightingQuality && p.paletteHex.length >= 3 && p.paletteHex.length <= 5 && p.paletteHex.every((h) => HEX.test(h)))) broken.push(`${tag} needs ${phases} phase lines, each with a label, 3 or 4 colours written #rrggbb and the light`);
+        if (d.phases.length !== phases || !d.phases.every((p) => p.label && p.lightingQuality && p.paletteHex.length >= COLOURS[0] && p.paletteHex.length <= COLOURS[1] && p.paletteHex.every((h) => HEX.test(h)))) broken.push(`${tag} needs ${phases} phase lines, each with a label, ${FACTS.colourCount} colours written #rrggbb and the light`);
       }
       if (out.sound) {
         out.sound.moods = d.moods;
@@ -176,6 +176,8 @@ export const writeDirection = async ({ reel, looks }, { client, onRows = () => {
     ...(pictures ? { imagePrompt: [x.framing, x.imagePrompt].filter(Boolean).join(': ') } : {}),
   }]));
   const { direction } = reel;
+  // what the beats together may last beside the ending card
+  const sum = TOTAL_MS.map((x) => x - (reel.endingCard?.durationMs || 0)).join(' to ');
   // what is written anew is left out of what it starts from, or it comes back as it was
   const beat = (b) => {
     const as = { motion: b.motion, durationMs: b.durationMs, transitionIn: b.transitionIn, soundCue: b.soundCue };
@@ -189,7 +191,7 @@ export const writeDirection = async ({ reel, looks }, { client, onRows = () => {
     effort: quickEffort(),
     parse: read,
     onText: (text) => { const rows = read(finished(text)); if (rows.size > had) { had = rows.size; onRows(rows); } },
-    system: await say('words', { columns: columns.join(' | '), rules: (await Promise.all(rules.map((x) => say(x)))).join('\n') }),
+    system: await say('words', { columns: columns.join(' | '), rules: (await Promise.all(rules.map((x) => say(x, { sum })))).join('\n') }),
     prompt: await say('words-user', {
       direction: [`${direction.name}. ${direction.line}`, ...looks.map((k) => direction.looks[k] && `${k}: ${direction.looks[k]}`), `format: ${reel.format}`].filter(Boolean).join('\n'),
       anchors: reel.characterAnchors.map((a) => `${a.id}: ${a.castingEnergy}; ${a.wardrobeTexture}; ${a.keyVisualCue}`).join('\n'),
@@ -203,7 +205,7 @@ export const writeDirection = async ({ reel, looks }, { client, onRows = () => {
       const missing = reel.beats.filter((b) => lacks(b).some((k) => !listed.includes(k)));
       const strange = reel.beats.filter((b) => rows.has(b.id) && lacks(b).some((k) => listed.includes(k)));
       const flat = looks.includes('sound') && !missing.length ? flatAt(reel.beats.map((b) => rows.get(b.id))) : -1;
-      return { broken: missing.map((b) => `beat ${b.order} lacks ${lacks(b).join(', ')}`), off: [...strange.map((b) => `beat ${b.order}: ${lacks(b).join(', ')} not from the list`), ...(flat < 0 ? [] : [`beats ${flat - 1} to ${flat + 1} last the same: give the whole direction a rhythm that is not even`])], value: rows };
+      return { broken: missing.map((b) => `beat ${b.order} lacks ${lacks(b).join(', ')}`), off: [...strange.map((b) => `beat ${b.order}: ${lacks(b).join(', ')} not from the list`), ...(flat < 0 ? [] : [`beats ${flat - 1} to ${flat + 1} last the same, within ${FACTS.sameMs} ms`])], value: rows };
     },
   });
   onRows(value);

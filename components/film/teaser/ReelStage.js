@@ -56,11 +56,6 @@ const Layer = ({ segment, palette, at, playing, jumped, top }) => {
         {!beat.videoUrl && beat.imageUrl && <img src={thumbOf(beat.imageUrl, STILL_WIDTH)} alt="" draggable={false} style={{ ...fill, objectFit: 'cover' }} />}
         {!beat.videoUrl && !beat.imageUrl && <div style={{ ...fill, background: wash(palette) }} />}
       </div>
-      {!beat.imageUrl && !unmade(beat) && (
-        <span className="st-pulse" style={{ position: 'absolute', left: 0, right: 0, top: '46%', textAlign: 'center', fontFamily: MONO, fontSize: 13, color: '#fff', textShadow: '0 1px 6px #000' }}>
-          {`Rendering beat ${beat.order}`}
-        </span>
-      )}
       {arrival?.veil && <div ref={veil} style={{ ...fill, background: arrival.veil.color, opacity: 0, pointerEvents: 'none' }} />}
     </div>
   );
@@ -105,7 +100,7 @@ const Counter = ({ onFrame }) => {
 
 const Tool = ({ label, on, onClick, children }) => <button type="button" aria-label={label} title={label} aria-pressed={on} onClick={(e) => { e.stopPropagation(); onClick(); }} style={{ ...plain, display: 'inline-grid', placeItems: 'center', width: 34, height: 34, borderRadius: 17, fontSize: 18, color: on === false ? 'rgba(255,255,255,.55)' : '#fff' }}>{children}</button>;
 
-export const ReelStage = ({ reel, player, full = false, small = false, onFull, draw, onEdit }) => {
+export const ReelStage = ({ reel, player, full = false, small = false, onFull, draw, onEdit, strips = [], open }) => {
   const { line, playing, ended, loop, setLoop, muted, setSound, cut, at, onFrame, jumpTo, step, replay, toggle } = player;
   const phases = new Map(reel.colorArc.map((p) => [p.id, p]));
   const tint = useCallback((id) => tintOf(reel.colorArc.find((p) => p.id === id)?.paletteHex), [reel.colorArc]);
@@ -178,6 +173,7 @@ export const ReelStage = ({ reel, player, full = false, small = false, onFull, d
           {!small && <Tool label="Back to the start" onClick={replay}><IconSkipPrevious /></Tool>}
           <Counter onFrame={onFrame} />
           <span style={{ flex: 1 }} />
+          {strips.length > 1 && strips.map((s) => { const on = s.key === reel.direction.key; return <button key={s.key} type="button" data-to={s.key} aria-pressed={on} title={s.reel.direction.name} onClick={(e) => { e.stopPropagation(); open(s.takeId); }} style={{ ...plain, width: 28, height: 28, borderRadius: 7, textAlign: 'center', fontFamily: MONO, fontSize: 13, fontWeight: 700, background: on ? C.accent : 'rgba(255,255,255,.16)', color: on ? '#000' : '#fff' }}>{s.key}</button>; })}
           {!small && <button type="button" aria-pressed={loop} title={loop ? 'The reel starts again when it ends' : 'The reel stops when it ends'} onClick={(e) => { e.stopPropagation(); setLoop(!loop); }} style={{ ...plain, padding: '5px 10px', fontSize: 13, color: loop ? '#fff' : 'rgba(255,255,255,.6)' }}>{loop ? 'Loop on' : 'Loop off'}</button>}
           {onFull && <Tool label={full ? 'Leave full screen' : 'Full screen'} onClick={onFull}>{full ? <IconFullscreenExit /> : <IconFullscreen />}</Tool>}
         </div>

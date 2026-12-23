@@ -330,7 +330,9 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
   };
   // each name in Cast & World with the picture picked for it
   const plates = Object.fromEntries(studio.elements.filter((e) => !e.viewOf).map((e) => [e.name, e.versions?.find((v) => v.id === e.picked)]).filter(([, v]) => v?.cacheUrl || v?.url).map(([name, v]) => [name, v.cacheUrl || v.url]));
-  const teaser = useTeaser({ id, saved: studio.teaser, loaded, saveScript, plates, save: (film, kept) => tool('save_teaser', { project: film, teaser: kept }) });
+  // the look the director picked in the teaser is the film's from then on
+  const saveLook = async (kept, style) => { await tool('save_teaser', { project: id, teaser: kept, style }); await refresh(); };
+  const teaser = useTeaser({ id, saved: studio.teaser, loaded, saveScript, saveLook, plates, save: (film, kept) => tool('save_teaser', { project: film, teaser: kept }) });
   const narrow = useNarrow();
   // In the edit bay the reel's own Agent takes the chat's place; the chat goes on underneath.
   const editing = view === 'script' && !workbench && !!teaser.bay.reel;
@@ -357,7 +359,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
           <div style={{ minHeight: 0, minWidth: 0, overflow: 'hidden', display: 'grid' }}>
             {workbench && workbench.type === 'video' && <EditVideo key={open.id} result={workbench} words={open.words} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onCancel={cancelEdit} onUse={useVideoEdit} />}
             {workbench && workbench.type !== 'video' && <EditImage key={open.id} result={workbench} words={open.words} onCancel={cancelEdit} onUse={useEdit} />}
-            {!workbench && view === 'script' && <TeaserView key={id || 'none'} teaser={teaser} kept={String(studio.script || '')} onSave={saveScript} loading={!!id && !loaded} narrow={narrow} head={<Head project={project} />} />}
+            {!workbench && view === 'script' && <TeaserView key={id || 'none'} teaser={teaser} look={studio.style} kept={String(studio.script || '')} onSave={saveScript} loading={!!id && !loaded} narrow={narrow} head={<Head project={project} />} />}
             {!workbench && view === 'preview' && <Preview results={results} onLabel={onLabel} onEdit={(name) => say(`/edit @${name}`)} onFinal={(name) => say(`Make @${name} final`)} onArchive={(r) => archive({ id: r.id }, true)} shots={shots} focus={focus} kindFocus={kindFocus} loading={!!id && !loaded} />}
             {/* FilmBlock stays mounted once opened, so its scene survives a look at another view */}
             {blockOpen.current && <div style={{ display: !workbench && view === 'filmblock' ? 'grid' : 'none', minHeight: 0, minWidth: 0 }}><FilmBlock key={id || 'none'} project={id} blockouts={results.filter((r) => r.form)} shots={shots} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} say={ask} show={show} tool={tool} ensure={() => tool('ensure_project', { project: id, name: project?.title || '' })} open={blockout} render={render} onRendered={onRendered} /></div>}

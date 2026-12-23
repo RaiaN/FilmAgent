@@ -6,13 +6,14 @@
 // @typedef {{ id, name, castingEnergy, wardrobeTexture, keyVisualCue, imageUrl? }} CharacterAnchor, a person or a
 //   thing the reel comes back to; its picture goes with every beat that `shows` it
 // @typedef {{ id, order, phaseId, role, durationMs, motion, transitionIn, soundCue, sceneRef, subtext,
-//   captionText, voiceLine?, idea (the picture in a line), imagePrompt (its full description, written after the cut), negativeAvoidance, shows: string[], imageUrl?, drawnFor?: '9:16'|'16:9', videoUrl?,
+//   captionText, voiceLine?, idea? (a new picture in a line), imagePrompt (its full description, written from the idea when there is one), negativeAvoidance, shows: string[], imageUrl?, drawnFor?: '9:16'|'16:9', videoUrl?,
 //   videoTask?, clipError?, audioUrl?, status: 'idle'|'queued'|'generating'|'ready'|'error', error?, version: number }} TeaserBeat
 // @typedef {{ id, sourceScript, directorNote?, format: '9:16'|'16:9', visualThesis, hookQuestion,
 //   targetDurationMs, colorArc: ColorPhase[], characterAnchors: CharacterAnchor[], beats: TeaserBeat[],
 //   endingCard: { text, durationMs }|null, updatedAt }} TeaserReel
 // @typedef {{ id, label, note, reel: TeaserReel, createdAt }} TakeSnapshot
-// @typedef {{ reel: TeaserReel, takes: TakeSnapshot[], takeId, takeCount, chat: object[], seq, voice, at }} Bay
+// @typedef {{ reel: TeaserReel, takes: TakeSnapshot[], takeId, takeCount, on, chat: object[], seq, voice, at }} Bay
+//   `on` is the take each direction was last seen as, by its key (directions.js)
 //
 // `seq` only counts up. Ids and versions come from it, so a version is never used twice, in any take:
 // a picture that comes back lands only where its beat still has the version it was asked for.
@@ -32,7 +33,7 @@ export const REACH_MS = [300, 4000];
 export const CAPTION_WORDS = 8;
 export const VOICE_WORDS = 10;
 const ENDING_WORDS = 6;
-const HOOK_MS = 2000;
+export const HOOK_MS = 2000;
 const HOOK_CUES = ['sub_hit', 'sharp_tick'];
 const HERO_BEATS = 3;
 const SAME_MS = 100;
@@ -44,22 +45,25 @@ const BEAT_FIELDS = ['phaseId', 'role', 'durationMs', 'motion', 'transitionIn', 
 const str = (x) => (typeof x === 'string' ? x.trim() : '');
 const list = (x) => (Array.isArray(x) ? x : []);
 const ms = (x) => Math.round(Number(x)) || 0;
-const within = (x, [lo, hi]) => Math.min(hi, Math.max(lo, x));
+export const within = (x, [lo, hi]) => Math.min(hi, Math.max(lo, x));
 export const wordCount = (text) => (str(text) ? str(text).split(/\s+/).length : 0);
 export const pad = (n) => String(n).padStart(2, '0');
-const HEX = /^#[0-9a-f]{6}$/i;
+export const HEX = /^#[0-9a-f]{6}$/i;
 
-export const emptyBay = () => ({ reel: null, takes: [], takeId: null, takeCount: 0, chat: [], seq: 0, voice: false, at: 0 });
+export const emptyBay = () => ({ reel: null, takes: [], takeId: null, takeCount: 0, on: {}, chat: [], seq: 0, voice: false, at: 0 });
 export const totalMs = (reel) => reel.beats.reduce((t, b) => t + b.durationMs, 0) + (reel.endingCard?.durationMs || 0);
 
 // ---- reading what the planner wrote ---------------------------------------------------------
 
-const readField = (k, v) => (['paletteHex', 'shows'].includes(k) ? list(v).map(str) : k === 'durationMs' ? ms(v) : str(v));
+// Words shown or spoken come without the quotation marks they were quoted in.
+const line = (x) => str(x).replace(/^["'“”«„]+(?=\S)(.*?)["'“”»]+$/su, '$1').trim();
+const LINES = ['captionText', 'voiceLine'];
+const readField = (k, v) => (LINES.includes(k) ? line(v) : ['paletteHex', 'shows'].includes(k) ? list(v).map(str) : k === 'durationMs' ? ms(v) : str(v));
 const readFields = (x, fields) => Object.fromEntries(fields.map((k) => [k, readField(k, x?.[k])]));
-const readEnding = (x) => (str(x?.text) ? { text: str(x.text), durationMs: within(ms(x.durationMs) || 1800, REACH_MS) } : null);
+const readEnding = (x) => (str(x?.text) ? { text: line(x.text), durationMs: within(ms(x.durationMs) || 1800, REACH_MS) } : null);
 
 // The first cut writes a beat as a row, in this order: field names alone would double its length.
-export const ROW = ['phaseId', 'role', 'durationMs', 'motion', 'transitionIn', 'soundCue', 'sceneRef', 'subtext', 'captionText', 'voiceLine', 'idea'];
+export const ROW = ['phaseId', 'role', 'durationMs', 'motion', 'transitionIn', 'soundCue', 'sceneRef', 'subtext', 'captionText', 'voiceLine', 'imagePrompt', 'shows'];
 const readRow = (x) => (Array.isArray(x) ? Object.fromEntries(ROW.map((k, i) => [k, x[i]])) : x);
 
 // A whole reel as the planner answered it, under ids of our own. → { reel, seq }
@@ -72,13 +76,33 @@ export const readReel = (raw, seq = 0) => {
     ids.set(str(x?.id), id);
     return { id, order: i + 1, ...readFields(x, PHASE_FIELDS) };
   });
-  const characterAnchors = list(raw?.characterAnchors).map((x) => ({ id: next('c'), name: str(x?.name), castingEnergy: str(x?.castingEnergy), wardrobeTexture: str(x?.wardrobeTexture), keyVisualCue: str(x?.keyVisualCue) }));
+  const characterAnchors = list(raw?.characterAnchors).map((x) => { const id = next('c'); ids.set(str(x?.id), id); ids.set(str(x?.name).toLowerCase(), id); return { id, name: str(x?.name), castingEnergy: str(x?.castingEnergy), wardrobeTexture: str(x?.wardrobeTexture), keyVisualCue: str(x?.keyVisualCue) }; });
   const beats = list(raw?.beats).map((x, i) => {
     const fields = readFields(readRow(x), BEAT_FIELDS);
     const id = next('b');
-    return { id, order: i + 1, ...fields, phaseId: ids.get(fields.phaseId) || '', status: 'idle', version: n };
+    return { id, order: i + 1, ...fields, phaseId: ids.get(fields.phaseId) || '', shows: [...new Set(fields.shows.map((x) => ids.get(x) || ids.get(x.toLowerCase())).filter(Boolean))], status: 'idle', version: n };
   });
   return { reel: { visualThesis: str(raw?.visualThesis), hookQuestion: str(raw?.hookQuestion), targetDurationMs: ms(raw?.targetDurationMs), colorArc, characterAnchors, beats, endingCard: readEnding(raw?.endingCard) }, seq: n };
+};
+
+// A picture's words without the ones the picture model should not get.
+export const clean = (text, banned = []) => banned.reduce((t, w) => t.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${w}(?![\\p{L}\\p{N}]),?\\s*`, 'giu'), '$1'), str(text)).trim();
+// What code puts right by itself in a new cut: a time out of reach, a banned word.
+export const tidy = (reel, banned = []) => ({ ...reel, beats: reel.beats.map((b, i) => ({ ...b, durationMs: b.durationMs ? within(b.durationMs, i ? BEAT_MS : [BEAT_MS[0], HOOK_MS]) : 0, imagePrompt: clean(b.imagePrompt, banned) })) });
+
+// A reel with nothing in it yet, and the reel as more of it is read. A beat that is there keeps its own
+// media; one that is new comes in waiting for its picture.
+export const blankReel = (more) => ({ visualThesis: '', hookQuestion: '', targetDurationMs: 0, colorArc: [], characterAnchors: [], beats: [], endingCard: null, ...more });
+export const grown = (reel, next) => {
+  const anchor = new Map(reel.characterAnchors.map((a) => [a.id, a]));
+  const beat = new Map(reel.beats.map((b) => [b.id, b]));
+  const media = ({ status, imageUrl, drawnFor, error, audioUrl }) => ({ status, ...(imageUrl ? { imageUrl, drawnFor } : {}), ...(error ? { error } : {}), ...(audioUrl ? { audioUrl } : {}) });
+  return {
+    ...reel,
+    ...next,
+    characterAnchors: next.characterAnchors.map((a) => ({ ...a, ...(anchor.get(a.id)?.imageUrl ? { imageUrl: anchor.get(a.id).imageUrl } : {}) })),
+    beats: next.beats.map((b) => ({ ...b, ...(beat.has(b.id) ? media(beat.get(b.id)) : { status: 'queued' }) })),
+  };
 };
 
 // A cut that runs over or under is scaled to fit, its tempo kept.
@@ -118,6 +142,8 @@ export const tintOf = (palette = []) => {
 
 // The third of three neighbours that are alike, or -1.
 const threeAlike = (beats, alike) => beats.findIndex((b, i) => i >= 2 && alike(b, beats[i - 1]) && alike(b, beats[i - 2]) && alike(beats[i - 1], beats[i - 2]));
+// The third of three beats in a row that last the same, or -1.
+export const flatAt = (beats) => threeAlike(beats, (a, b) => Math.abs(a.durationMs - b.durationMs) <= SAME_MS);
 // A banned word counts as itself, not as a part of a longer one.
 const saysWord = (text, w) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${w.toLowerCase()} `);
 
@@ -176,7 +202,7 @@ export const reelProblems = (r, banned = []) => {
   });
   const heroes = r.beats.filter((b) => b.role === 'hero_concept').length;
   if (heroes < HERO_BEATS) off.push(`there are ${heroes} hero_concept beats, at least ${HERO_BEATS}`);
-  const flat = threeAlike(r.beats, (a, b) => Math.abs(a.durationMs - b.durationMs) <= SAME_MS);
+  const flat = flatAt(r.beats);
   if (flat >= 0) off.push(`beats ${flat - 1} to ${flat + 1} last the same: vary durationMs by more than ${SAME_MS} ms`);
   const moved = threeAlike(r.beats, (a, b) => a.motion === b.motion);
   if (moved >= 0) off.push(`beats ${moved - 1} to ${moved + 1} share the motion ${r.beats[moved].motion}`);
@@ -365,7 +391,7 @@ export const outsideSelection = (r, operations, { beatIds = [], phaseId = '' } =
 export const jobKey = ({ id, version }) => `${id}:${version}`;
 
 // Media news (a field set to undefined goes), wherever `is` finds its beat: in the reel on screen and in every take that holds it.
-const land = (bay, is, patch) => {
+export const land = (bay, is, patch) => {
   const into = (r) => (r?.beats.some(is) ? { ...r, beats: r.beats.map((b) => { if (!is(b)) return b; const { error: _old, ...rest } = b; return { ...rest, ...patch }; }) } : r);
   return { ...bay, reel: into(bay.reel), takes: bay.takes.map((k) => { const reel = into(k.reel); return reel === k.reel ? k : { ...k, reel }; }) };
 };
@@ -390,7 +416,20 @@ export const addTake = (bay, note, { at = Date.now(), merge = '' } = {}) => {
   if (merge && last?.merge === merge && last.id === bay.takeId) return { ...bay, takes: [...bay.takes.slice(0, -1), { ...last, note, reel: bay.reel, createdAt: at }] };
   const n = bay.takeCount + 1;
   const take = { id: `t${n}`, label: `Take ${n}`, note, reel: bay.reel, createdAt: at, ...(merge ? { merge } : {}) };
-  return { ...bay, takeCount: n, takeId: take.id, takes: [...bay.takes, take].slice(-TAKES_KEPT) };
+  return kept({ ...bay, takeCount: n, takeId: take.id, on: seenAs(bay, take), takes: [...bay.takes, take] });
+};
+const seenAs = (bay, take) => { const key = take.reel.direction?.key; return key ? { ...bay.on, [key]: take.id } : bay.on; };
+// The oldest takes go first, never one that a direction is seen as.
+const kept = (bay) => {
+  let over = bay.takes.length - TAKES_KEPT;
+  const held = [bay.takeId, ...Object.values(bay.on || {})];
+  return over > 0 ? { ...bay, takes: bay.takes.filter((k) => held.includes(k.id) || (over -= 1) < 0) } : bay;
+};
+// A take that waits beside the reel on screen.
+export const addBeside = (bay, reel, note, at = Date.now()) => {
+  const n = bay.takeCount + 1;
+  const take = { id: `t${n}`, label: `Take ${n}`, note, reel, createdAt: at };
+  return kept({ ...bay, takeCount: n, on: seenAs(bay, take), takes: [...bay.takes, take] });
 };
 
 // Beats whose picture nobody is drawing any more wait to be asked for. `live` holds the job keys at work.
@@ -398,7 +437,7 @@ export const settled = (reel, live = new Set()) => (reel ? { ...reel, beats: ree
 
 export const restoreTake = (bay, takeId, live) => {
   const take = bay.takes.find((k) => k.id === takeId);
-  return take ? { ...bay, takeId, reel: settled(take.reel, live) } : bay;
+  return take ? { ...bay, takeId, on: seenAs(bay, take), reel: settled(take.reel, live) } : bay;
 };
 
 // Saved, a script and a beat are written once however many takes hold them.
@@ -414,5 +453,5 @@ export const unpackBay = (saved) => {
   if (!saved?.reel) return { ...emptyBay(), at: saved?.at || 0 };
   const { scripts, beats, ...bay } = saved;
   const unpack = (r) => ({ ...r, sourceScript: scripts[r.sourceScript], beats: r.beats.map((n) => beats[n]) });
-  return { ...emptyBay(), ...bay, reel: settled(unpack(bay.reel)), takes: bay.takes.map((k) => ({ ...k, reel: unpack(k.reel) })) };
+  return { ...emptyBay(), ...bay, reel: settled(unpack(bay.reel)), takes: bay.takes.map((k) => ({ ...k, reel: settled(unpack(k.reel)) })) };
 };

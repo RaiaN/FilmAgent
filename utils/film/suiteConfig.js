@@ -104,6 +104,9 @@ const filmRuntime = () => {
   return { runtime: { ...(planner ? { reasonerSlot: planner } : {}), ...(effort ? { reasoningEffort: effort } : {}) } };
 };
 
+// For an answer the director is watching: no long thinking first, unless the film has picked an effort.
+export const quickEffort = () => film().effort || 'minimal';
+
 // Resolve the effective config: ROOT ← deployment (env / hydrated) ← the film ← per-call.
 export const resolveConfig = (perCall = {}) => deepMerge(deepMerge(deepMerge(ROOT_CONFIG, { models: deployModelLayer() }), filmRuntime()), perCall || {});
 
@@ -121,7 +124,8 @@ export const REASONER_OPTIONS = [
   { key: 'reasonerDeepseek', label: 'DeepSeek V4.1 Flash', effort: true },
 ];
 // The deep-reasoning effort levels offered for planner calls (the API also takes
-// none/minimal/xhigh). 'minimal' turns reasoning OFF; only the AI Analysis tab offers it.
+// none/minimal/xhigh). 'minimal' turns reasoning OFF: offered by the AI Analysis tab, and used where
+// the director waits on the answer (`quickEffort`).
 // FilmAgent's session runs on this planner, at this effort, when the film has picked none in Project
 // settings. The tools' planner calls run at runtime.reasoningEffort.
 export const AGENT_PLANNER = 'reasonerDeepseek';

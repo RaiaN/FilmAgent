@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { CONFIG, getEndpointUrl, ARK_KEY_MISSING } from '../../../utils/config';
 import { arkKey } from '../../../utils/server/cloudKeys';
 import { getModel, defaultImageModelKey, sizeForAspect, imageSlotOfId, imageTraits } from '../../../utils/film/suiteConfig';
@@ -31,12 +32,7 @@ const fetchWithTimeout = async (url, opts = {}, ms = 120000) => {
   }
 };
 
-export default async function imagineHandler(req, res) {
-  if (req.method !== 'POST') {
-    res.setHeader('Allow', ['POST']);
-    return res.status(405).end(`Method ${req.method} Not Allowed`);
-  }
-
+async function imagine(req, res) {
   const {
     prompt,
     referenceImage,        // single URL/base64, or...
@@ -174,4 +170,39 @@ export default async function imagineHandler(req, res) {
     console.error('[film/imagine] crashed —', error?.message, '::', (error?.stack || '').split('\n').slice(1, 3).join(' '));
     return res.status(500).json({ error: error?.message || 'Image generation crashed' });
   }
+}
+
+// MANY AT ONCE. A browser keeps about six connections to this server, so a page that wants a dozen
+// pictures asks with `later: true`: each POST answers at once with a job, the picture is made here,
+// and one GET ?jobs=a,b waits for whichever is ready first.
+const jobs = globalThis.filmImageJobs || (globalThis.filmImageJobs = new Map());
+const WAIT_MS = 2500;
+const LOOK_MS = 150;
+const KEPT_MS = 15 * 60 * 1000;
+
+const start = (body) => {
+  const id = randomUUID();
+  const job = { answer: null };
+  jobs.set(id, job);
+  const res = { code: 200, status(code) { this.code = code; return this; }, json(answer) { job.answer = { status: this.code, answer }; setTimeout(() => jobs.delete(id), KEPT_MS).unref?.(); } };
+  imagine({ body }, res);
+  return id;
+};
+const ready = async (ids) => {
+  const until = Date.now() + WAIT_MS;
+  for (;;) {
+    const done = ids.filter((id) => !jobs.has(id) || jobs.get(id).answer);
+    if (done.length || Date.now() > until) return Object.fromEntries(done.map((id) => [id, jobs.get(id)?.answer || { status: 410, answer: { error: 'The server restarted while this picture was being made.' } }]));
+    await new Promise((r) => setTimeout(r, LOOK_MS)); // eslint-disable-line no-await-in-loop
+  }
+};
+
+export default async function imagineHandler(req, res) {
+  if (req.method === 'GET') return res.status(200).json({ done: await ready(String(req.query.jobs || '').split(',').filter(Boolean)) });
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', ['GET', 'POST']);
+    return res.status(405).end(`Method ${req.method} Not Allowed`);
+  }
+  if (req.body?.later) return res.status(202).json({ job: start(req.body) });
+  return imagine(req, res);
 }

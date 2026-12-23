@@ -42,7 +42,7 @@ export const AgentRail = ({ teaser, head = null }) => {
           </div>
         ))}
         {working === 'turn' && <span className="st-pulse" style={{ color: C.work }}>Recutting…</span>}
-        {working === 'cut' && <span className="st-pulse" style={{ color: C.work }}>Cutting a new teaser…</span>}
+        {working === 'cut' && <span className="st-pulse" style={{ color: C.work }}>Cutting the teaser. Notes you send now wait for it.</span>}
         <span ref={end} />
       </div>
       <div style={{ padding: 12, display: 'grid', gap: 10, borderTop: `1px solid ${C.line}` }}>

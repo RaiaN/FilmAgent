@@ -15,13 +15,54 @@ export const config = {
   },
 };
 
+// THE ANSWER AS IT IS WRITTEN (`stream: true`), a JSON object a line: { text } for each piece, then
+// { done: true }, or { error }. A reader that leaves stops the model too.
+const answerLive = async ({ endpoint, token, body, textOf, failureOf, isEnd }, res) => {
+  const stop = new AbortController();
+  res.on('close', () => stop.abort());
+  const upstream = await fetch(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ ...body, stream: true }), signal: stop.signal });
+  if (!upstream.ok) {
+    const words = await upstream.text();
+    let message = '';
+    try { const data = JSON.parse(words); message = data?.error?.message || data?.message || ''; } catch { message = words.slice(0, 300); }
+    return res.status(upstream.status).json({ error: message || `Seed API error (${upstream.status})` });
+  }
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no' });
+  const send = (line) => { res.write(`${JSON.stringify(line)}\n`); res.flush?.(); };
+  let ended = false;
+  const read = (line) => {
+    if (!line.startsWith('data:')) return;
+    const data = line.slice(5).trim();
+    if (!data || ended) return;
+    if (data === '[DONE]') { ended = true; send({ done: true }); return; }
+    const event = JSON.parse(data);
+    const failure = failureOf(event);
+    if (failure) { ended = true; send({ error: failure }); return; }
+    const text = textOf(event);
+    if (text) send({ text });
+    if (isEnd(event)) { ended = true; send({ done: true }); }
+  };
+  try {
+    const decoder = new TextDecoder();
+    let rest = '';
+    for await (const chunk of upstream.body) {
+      const lines = (rest + decoder.decode(chunk, { stream: true })).split('\n');
+      rest = lines.pop();
+      lines.forEach(read);
+    }
+    read(rest);
+    if (!ended) send({ error: 'The answer stopped before its end.' });
+  } catch (e) { if (!stop.signal.aborted) { console.error('[seed] stream failed:', e.message); send({ error: e.message }); } }
+  return res.end();
+};
+
 async function seedHandler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', ['POST']);
     return res.status(405).end(`Method ${req.method} Not Allowed`);
   }
 
-  const { prompt, modelId, systemPrompt, images, video, reasoningEffort } = req.body;
+  const { prompt, modelId, systemPrompt, images, video, reasoningEffort, stream } = req.body;
   const imageList = Array.isArray(images) ? images : (images ? [images] : []);
 
   if (!prompt) {
@@ -116,13 +157,23 @@ async function seedHandler(req, res) {
 
       const payload = {
           model: resolvedModelId,
-          stream: false, // Stream false for simpler REST handling in StarterKit
+          stream: false,
           input: inputMessages,
       };
       // Thinking is on by default for these models; effort sets how deep it goes.
       if (effort) payload.reasoning = { effort };
 
       const responsesEndpoint = getEndpointUrl('responses');
+      if (stream) {
+        return await answerLive({
+          endpoint: responsesEndpoint,
+          token,
+          body: payload,
+          textOf: (e) => (e.type === 'response.output_text.delta' ? e.delta : ''),
+          failureOf: (e) => (e.type === 'error' ? e.message || e.error?.message || 'The model failed.' : ['response.failed', 'response.incomplete'].includes(e.type) ? e.response?.error?.message || e.response?.incomplete_details?.reason || 'The model did not finish its answer.' : ''),
+          isEnd: (e) => e.type === 'response.completed',
+        }, res);
+      }
       const callResponses = (body) => fetch(responsesEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -194,6 +245,16 @@ async function seedHandler(req, res) {
     }
 
     const chatEndpoint = getEndpointUrl('chat');
+    if (stream) {
+      return await answerLive({
+        endpoint: chatEndpoint,
+        token,
+        body: { model: resolvedModelId, messages, ...(effort ? { reasoning_effort: effort } : {}) },
+        textOf: (e) => e.choices?.[0]?.delta?.content || '',
+        failureOf: (e) => e.error?.message || '',
+        isEnd: () => false,
+      }, res);
+    }
 
     const response = await fetch(chatEndpoint, {
       method: 'POST',

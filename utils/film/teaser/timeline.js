@@ -27,11 +27,14 @@ export const advance = ({ segments }, { index, offset }, dt, loop) => {
   return { index: i, offset: at, cuts, ended: false };
 };
 
-// Where a position is after the reel changed under it: the same segment, as far into it as it was.
+// Where a position is after the reel changed under it: the same segment, as far into it as it was; in
+// another direction, the beat that stands for the same moment.
 export const keepPlace = (before, after, { index, offset }) => {
   const was = before.segments[index];
   if (!was || !after.segments.length) return { index: 0, offset: 0 };
-  const i = after.segments.findIndex((s) => s.id === was.id);
+  const twin = (s) => s.beat?.twin || s.id;
+  const same = after.segments.findIndex((s) => s.id === was.id);
+  const i = same >= 0 ? same : after.segments.findIndex((s) => twin(s) === twin(was));
   if (i < 0) return { index: Math.min(index, after.segments.length - 1), offset: 0 };
   return { index: i, offset: Math.min(after.segments[i].ms - 1, Math.round((offset / was.ms) * after.segments[i].ms)) };
 };

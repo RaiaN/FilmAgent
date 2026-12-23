@@ -35,16 +35,72 @@ const TASK_FAILED = ['failed', 'expired', 'cancelled'];
 // ---- Browser client: talks to the app's own Next.js API routes ----------------
 // Used by the canvas (L4). Keeps the existing request shapes unchanged.
 
-export const createBrowserClient = ({ base = '' } = {}) => ({
-  async generateImage({ prompt, referenceImages, size, keepAspectArea, model, optimizePrompt }) {
+const pictureFailed = (data, status) => new Error(errMsg(data, `Image generation failed (HTTP ${status})`));
+
+// Pictures being made on the server, waited for on one connection however many there are.
+const LOST_LOOKS = 5;
+const pictureQueue = (base) => {
+  const waiting = new Map();
+  let looking = false;
+  const look = async () => {
+    if (looking) return;
+    looking = true;
+    let lost = 0;
+    while (waiting.size) {
+      try {
+        const res = await fetch(`${base}/api/film/imagine?jobs=${[...waiting.keys()].join(',')}`); // eslint-disable-line no-await-in-loop
+        const { done } = await res.json(); // eslint-disable-line no-await-in-loop
+        lost = 0;
+        Object.entries(done).forEach(([id, { status, answer }]) => {
+          const { ok, no } = waiting.get(id);
+          waiting.delete(id);
+          if (status === 200) ok(answer); else no(pictureFailed(answer, status));
+        });
+      } catch (e) {
+        lost += 1;
+        if (lost >= LOST_LOOKS) { waiting.forEach(({ no }) => no(e)); waiting.clear(); } else await new Promise((r) => setTimeout(r, 1000)); // eslint-disable-line no-await-in-loop
+      }
+    }
+    looking = false;
+  };
+  return (id) => new Promise((ok, no) => { waiting.set(id, { ok, no }); look(); });
+};
+
+export const createBrowserClient = ({ base = '', picture = pictureQueue(base) } = {}) => ({
+  // `later`: one of many asked for at once; the server makes it and the page waits on one connection.
+  async generateImage({ prompt, referenceImages, size, keepAspectArea, model, optimizePrompt, later }) {
     const res = await fetch(`${base}/api/film/imagine`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt, referenceImages, size, keepAspectArea, model, optimizePrompt }),
+      body: JSON.stringify({ prompt, referenceImages, size, keepAspectArea, model, optimizePrompt, later }),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(errMsg(data, `Image generation failed (HTTP ${res.status})`));
-    return data;
+    if (!res.ok) throw pictureFailed(data, res.status);
+    return data.job ? picture(data.job) : data;
+  },
+
+  // The answer as it is written: `onText` gets all of it so far each time more comes.
+  async reasonLive({ prompt, systemPrompt, modelId, reasoningEffort, signal }, onText) {
+    const res = await fetch(`${base}/api/seed`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ modelId, prompt, systemPrompt, images: [], reasoningEffort, stream: true }), signal });
+    if (!res.ok) throw new Error(errMsg(await res.json(), 'Reasoning request failed'));
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let rest = '';
+    let content = '';
+    for (;;) {
+      const { value, done } = await reader.read(); // eslint-disable-line no-await-in-loop
+      const lines = (rest + (value ? decoder.decode(value, { stream: true }) : '')).split('\n');
+      rest = lines.pop();
+      const before = content;
+      for (const line of lines.filter(Boolean)) {
+        const x = JSON.parse(line);
+        if (x.error) throw new Error(x.error);
+        if (x.done) return { content };
+        content += x.text;
+      }
+      if (content !== before) onText(content);
+      if (done) throw new Error('The answer stopped before its end.');
+    }
   },
 
   async reason({ prompt, systemPrompt, images, video, modelId, reasoningEffort }) {

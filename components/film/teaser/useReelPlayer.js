@@ -68,7 +68,8 @@ export const useReelPlayer = ({ reel, voice = false, start = true, make = create
     if (now.current.playing) hear();
     emit();
   }, [hear, show]);
-  const jumpTo = useCallback((id) => seek(now.current.line.segments.findIndex((s) => s.id === id)), [seek]);
+  // a beat still waiting for its picture is not in the line, and nothing jumps to it
+  const jumpTo = useCallback((id) => { const i = now.current.line.segments.findIndex((s) => s.id === id); if (i >= 0) seek(i); }, [seek]);
   const step = useCallback((by) => { const n = now.current.line.segments.length; if (n) seek((at.current.index + by + n) % n); }, [seek]);
   const replay = useCallback(() => { seek(0); setPlaying(true); }, [seek]);
   const toggle = useCallback(() => { if (now.current.playing) setPlaying(false); else if (ended) replay(); else setPlaying(true); }, [ended, replay]);

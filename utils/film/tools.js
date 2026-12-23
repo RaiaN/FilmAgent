@@ -168,7 +168,7 @@ export const FILM_TOOLS = [
   tool('settle_renders', 'Record every render of this film that has ended.', PROJECT, ['project']),
   tool('results', 'The film for the preview.', PROJECT, ['project']),
   tool('read_transcript', 'The session as saved.', PROJECT, ['project']),
-  tool('save_teaser', "Save the Script tab's teaser.", { ...PROJECT, teaser: { type: 'object' } }, ['project', 'teaser']),
+  tool('save_teaser', "Save the Script tab's teaser, and the film's look when the director picks one from it.", { ...PROJECT, teaser: { type: 'object' }, style: str("The film's look, when it is picked.") }, ['project', 'teaser']),
   tool('save_transcript', 'Save the session.', { ...PROJECT, transcript: { type: 'array', items: { type: 'object' } } }, ['project', 'transcript']),
 ];
 
@@ -1090,7 +1090,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', files
     set_script: ({ project, script = '' }) => change(project, (s) => [{ ...s, script: String(script), scriptAt: now() }, { saved: true }]),
 
     // The Script tab's teaser, saved whole by the tab that edits it. An older copy never replaces a newer one.
-    save_teaser: ({ project, teaser }) => change(project, (s) => [(s.teaser?.at || 0) > (teaser?.at || 0) ? s : { ...s, teaser }, { saved: true }]),
+    save_teaser: ({ project, teaser, style }) => change(project, (s) => [{ ...((s.teaser?.at || 0) > (teaser?.at || 0) ? s : { ...s, teaser }), ...(style !== undefined ? { style: String(style).trim() } : {}) }, { saved: true }]),
 
     // Each shot's picked take (else its newest) in shot order, as one file, and the order it used.
     // Shots with no take yet are named before anything is made, and left out only when asked.

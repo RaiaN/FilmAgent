@@ -84,6 +84,7 @@ export const mergeStudio = (server, local) => {
   const out = {
     ...server,
     ...local,
+    medium: styled.medium,
     style: styled.style,
     ...(styled.styleAt ? { styleAt: styled.styleAt } : {}),
     script: scripted.script,

@@ -328,6 +328,12 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     await tool('set_script', { project: id, script });
     await refresh();
   };
+  // What the film is made in and its look, as the director sets them on the script page.
+  const saveLook = async (look) => {
+    await tool('ensure_project', { project: id, name: project?.title || '' });
+    await tool('set_look', { project: id, ...look });
+    await refresh();
+  };
   // each name in Cast & World with the picture picked for it
   const plates = Object.fromEntries(studio.elements.filter((e) => !e.viewOf).map((e) => [e.name, e.versions?.find((v) => v.id === e.picked)]).filter(([, v]) => v?.cacheUrl || v?.url).map(([name, v]) => [name, v.cacheUrl || v.url]));
   // what the director took from the teaser is in the film from then on
@@ -360,7 +366,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
           <div style={{ minHeight: 0, minWidth: 0, overflow: 'hidden', display: 'grid' }}>
             {workbench && workbench.type === 'video' && <EditVideo key={open.id} result={workbench} words={open.words} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onCancel={cancelEdit} onUse={useVideoEdit} />}
             {workbench && workbench.type !== 'video' && <EditImage key={open.id} result={workbench} words={open.words} onCancel={cancelEdit} onUse={useEdit} />}
-            {!workbench && view === 'concept' && <TeaserView key={id || 'none'} teaser={teaser} title={project?.title || ''} look={studio.style} kept={String(studio.script || '')} onSave={saveScript} loading={!!id && !loaded} narrow={narrow} head={<Head project={project} />} />}
+            {!workbench && view === 'concept' && <TeaserView key={id || 'none'} teaser={teaser} title={project?.title || ''} film={studio} onLook={saveLook} kept={String(studio.script || '')} onSave={saveScript} loading={!!id && !loaded} narrow={narrow} head={<Head project={project} />} />}
             {!workbench && view === 'preview' && <Preview results={results} onLabel={onLabel} onEdit={(name) => say(`/edit @${name}`)} onFinal={(name) => say(`Make @${name} final`)} onArchive={(r) => archive({ id: r.id }, true)} shots={shots} focus={focus} kindFocus={kindFocus} loading={!!id && !loaded} />}
             {/* FilmBlock stays mounted once opened, so its scene survives a look at another view */}
             {blockOpen.current && <div style={{ display: !workbench && view === 'filmblock' ? 'grid' : 'none', minHeight: 0, minWidth: 0 }}><FilmBlock key={id || 'none'} project={id} blockouts={results.filter((r) => r.form)} shots={shots} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} say={ask} show={show} tool={tool} ensure={() => tool('ensure_project', { project: id, name: project?.title || '' })} open={blockout} render={render} onRendered={onRendered} /></div>}

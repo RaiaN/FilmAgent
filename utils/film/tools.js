@@ -15,6 +15,7 @@ import { packScene, unpackScene } from './filmblock/files';
 import { cameraAt } from './filmblock/model';
 import { characterVariations, finishDraft, locationVariations } from './core/operations';
 import { DRAFT_MODE, IMAGE_MODEL_OPTIONS, MIN_SHOT_SECONDS, VIDEO_MODEL_OPTIONS, clampShotSeconds, clampSizeForModel, defaultImageModelKey, defaultVideoModelKey, draftFinalsOf, getModel, getRuntime, videoTraits } from './suiteConfig';
+import { styleOf } from './medium';
 import { ELEMENT_KINDS, addVersion, allVersions, containersOf, emptyStudio, findShot, goneRefs, goneRefsMessage, loadStudio, namedText, newElement, newScene, newShot, patchVersion, pickVersion, rejectVersion, scriptHash, uid, updateContainer, usedOf, withFilmStyle } from './studio/model';
 import { mergeStudio, nameVersions, withRemovals } from './studio/sync';
 import { applyShotList } from './studio/layout';
@@ -168,8 +169,9 @@ export const FILM_TOOLS = [
   tool('settle_renders', 'Record every render of this film that has ended.', PROJECT, ['project']),
   tool('results', 'The film for the preview.', PROJECT, ['project']),
   tool('read_transcript', 'The session as saved.', PROJECT, ['project']),
+  tool('set_look', 'Keep what the film is made in, and its look.', { ...PROJECT, medium: str('What it is made in; empty: from the script.'), style: str('Its look, in words.') }, ['project']),
   tool('save_teaser', "Save the Concept tab's teaser.", { ...PROJECT, teaser: { type: 'object' } }, ['project', 'teaser']),
-  tool('use_teaser', 'Take what the director chose from the teaser into the film: its look, its people, things and places as plates in Cast & World, its pictures, or the teaser as a video.', { ...PROJECT, style: str("The film's look."), items: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: [...ELEMENT_KINDS, 'picture', 'video'] }, name: str('Who or what it is, or its label.'), url: str('The file in the media store.'), description: str('What it is, in words.'), seconds: { type: 'number' }, width: { type: 'integer' }, height: { type: 'integer' } }, required: ['kind', 'name', 'url'] } } }, ['project', 'items']),
+  tool('use_teaser', 'Take what the director chose from the teaser into the film: its look, its people, things and places as plates in Cast & World, its pictures, or the teaser as a video.', { ...PROJECT, medium: str('What the film is made in.'), style: str("The film's look."), items: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: [...ELEMENT_KINDS, 'picture', 'video'] }, name: str('Who or what it is, or its label.'), url: str('The file in the media store.'), description: str('What it is, in words.'), seconds: { type: 'number' }, width: { type: 'integer' }, height: { type: 'integer' } }, required: ['kind', 'name', 'url'] } } }, ['project', 'items']),
   tool('save_transcript', 'Save the session.', { ...PROJECT, transcript: { type: 'array', items: { type: 'object' } } }, ['project', 'transcript']),
 ];
 
@@ -272,6 +274,9 @@ export const citeNumbers = (given, resolve, { images = [], videos = [], audios =
 export const checkEditPrompt = (prompt) => {
   if (!/@video\s?1\b/i.test(prompt)) fail('An edit must cite its source by name, e.g. @T3. Without it Seedance renders something new.');
 };
+
+// The film with the medium and the look given; one that is not given stays.
+const styled = (s, given) => { const set = Object.entries(given).filter(([, v]) => v !== undefined); return set.length ? { ...s, ...Object.fromEntries(set.map(([k, v]) => [k, String(v).trim()])), styleAt: Date.now() } : s; };
 
 export const createFilmTools = ({ api, client, probe, skills, origin = '', files = null, withFilm = (picks, fn) => fn(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() }) => {
   const ctx = { client };
@@ -1090,12 +1095,15 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', files
     // The director's script, as they wrote it.
     set_script: ({ project, script = '' }) => change(project, (s) => [{ ...s, script: String(script), scriptAt: now() }, { saved: true }]),
 
+    // What the film is made in, and its look, as the director set them.
+    set_look: ({ project, medium, style }) => change(project, (s) => [styled(s, { medium, style }), { saved: true }]),
+
     // The Concept tab's teaser, saved whole by the tab that edits it. An older copy never replaces a newer one.
     save_teaser: ({ project, teaser }) => change(project, (s) => [(s.teaser?.at || 0) > (teaser?.at || 0) ? s : { ...s, teaser }, { saved: true }]),
 
     // What the director chose from the teaser, in one save. Someone or something the film has takes the
     // picture as its plate and keeps the ones before it; a file the film holds already is not added twice.
-    use_teaser: async ({ project, style, items = [] }) => {
+    use_teaser: async ({ project, medium, style, items = [] }) => {
       const stray = items.find((x) => !isLocalMediaUrl(x.url));
       if (stray) fail(`The picture of ${stray.name} is not in the media store.`);
       const rows = await Promise.all(items.map(async (x) => ({ ...x, vid: uid('v-'), ...(x.kind === 'video' ? { posterUrl: await poster(x.url) } : {}) })));
@@ -1112,7 +1120,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', files
           const withEl = known ? acc : { ...acc, elements: [...acc.elements, el] };
           const there = (el.versions || []).find((v) => mediaOf(v) === x.url);
           return pickVersion(there ? withEl : addVersion(withEl, ref, plate), ref, there ? there.id : x.vid, now());
-        }, style === undefined ? s : { ...s, style: String(style).trim(), styleAt: now() });
+        }, styled(s, { medium, style }));
         return [film, (n) => rows.map((x) => { const v = media(n).find((m) => m.v.id === x.vid)?.v; return { name: x.name, url: x.url, kind: v?.kind, result: v?.name || null }; })];
       });
       await Promise.all(out.filter((x) => x.result).map((x) => inLibrary({ url: x.url, kind: x.kind, label: x.name }, x.result, project)));
@@ -1211,7 +1219,8 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', files
       // Who must come back: the names given, or else everyone waiting for a plate.
       const owed = wanted.length ? wanted : waiting.map((e) => e.name);
       const exactly = wanted.length ? await stepWith('cast', 'cast-names', 'names', wanted.join(', ')) : '';
-      const fullNote = [s.style ? await stepWith('cast', 'cast-style', 'style', s.style) : '', note, exactly].filter(Boolean).join('\n');
+      const look = styleOf(s);
+      const fullNote = [look ? await stepWith('cast', 'cast-style', 'style', look) : '', note, exactly].filter(Boolean).join('\n');
       const kindOf = (c) => CAST_ROLE[String(c.type || c.role || '').trim().toLowerCase()];
       const absent = (out) => owed.filter((n) => !out.arr.some((c) => same(c.name, n)));
       // Everything to be drawn has one of the cast's own types: a plate's shape follows from it.
@@ -1228,7 +1237,7 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', files
       }
       if (absent(plan).length) fail(`Casting left out ${absent(plan).join(', ')}. Nothing was drawn.`);
       if (untyped(plan).length) fail(`Casting gave ${untyped(plan).join(', ')} no type (${types}). Nothing was drawn.`);
-      const style = !s.style || String(plan.style).toLowerCase().includes(s.style.toLowerCase()) ? plan.style : [s.style, plan.style].filter(Boolean).join('. ');
+      const style = !look || String(plan.style).toLowerCase().includes(look.toLowerCase()) ? plan.style : [look, plan.style].filter(Boolean).join('. ');
       // Asked for by name, only those are drawn.
       const arr = drawnOf(plan).map((c, i) => ({ ...c, id: i }));
       const slots = arr.map((c) => ({ name: String(c.name).slice(0, 80), kind: kindOf(c), vid: uid('v-'), entry: c }));

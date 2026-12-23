@@ -91,6 +91,9 @@ describe('what the director takes from a teaser', () => {
     // the plate it had stays beside the new one
     expect(f.elements[0].versions).toHaveLength(2);
     expect(f.unplaced.versions.map((v) => v.label)).toEqual(['B · Beat 3']);
+    // the medium and the look are set on their own as well; what is not given stays
+    await s.tools.call('set_look', { project: PROJECT, medium: ' Stop-motion ' });
+    expect(film(s)).toMatchObject({ medium: 'Stop-motion', style: 'low sun, fine grain' });
     await s.tools.call('use_teaser', { project: PROJECT, items });
     expect(film(s).elements.map((e) => e.versions.length)).toEqual([2, 1, 1]);
     expect(film(s).unplaced.versions).toHaveLength(1);

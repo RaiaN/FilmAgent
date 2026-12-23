@@ -20,6 +20,7 @@ export const readCut = (text) => {
     thesis: (x) => { raw.visualThesis = x; },
     question: (x) => { raw.hookQuestion = x; },
     length: (x) => { raw.targetDurationMs = parseInt(x, 10) || 0; },
+    medium: (x) => { const [name, ...made] = cells(x); raw.medium = name; raw.made = made.filter(Boolean).join('. '); },
     phase: (x) => { const [id, label, ...rest] = cells(x); raw.colorArc.push({ id, label, paletteHex: palette(rest, 2), lightingQuality: rest[rest.length - 2] || '', audioMood: rest[rest.length - 1] || '' }); },
     anchor: (x) => { const [id, kind, name, castingEnergy, wardrobeTexture, keyVisualCue] = cells(x); raw.characterAnchors.push({ id, kind, name, castingEnergy, wardrobeTexture, keyVisualCue }); },
     // who is in the picture and its words end the row, whatever stands empty before them
@@ -49,6 +50,9 @@ export const readPlan = (text) => {
   });
   return blocks;
 };
+
+// What the director's pictures look like. → { medium, look }
+export const readLookLines = (text) => Object.fromEntries(linesOf(text).filter(({ word }) => ['medium', 'look'].includes(word)).map(({ word, rest }) => [word, rest]));
 
 // The places of a reel. → [{ name, beat (its number), words }]
 export const readPlaces = (text) => linesOf(text).filter(({ word }) => word === 'place').map(({ rest }) => { const [name, beat, ...told] = cells(rest); return { name, beat: parseInt(beat, 10) || 0, words: told.join(' ') }; });

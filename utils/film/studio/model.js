@@ -14,6 +14,7 @@
 // rejected, or failed. Nothing enters the film until the director picks it; a note makes the
 // next version (parent + note).
 // Pure functions only — the React shell owns state, the runners own the calls.
+import { styleOf } from '../medium';
 import { DRAFT_MODE, VIDEO_MODEL_OPTIONS, defaultVideoModelKey } from '../suiteConfig';
 import { promptStepNow } from '../skills';
 
@@ -30,7 +31,8 @@ export const emptyStudio = () => ({
   script: '',
   // The film's video model; a shot may name its own.
   videoModel: defaultVideoModelKey(),
-  // The film's look, in the director's words; empty: the crew reads it from the script.
+  // What the film is made in, and its look in the director's words; empty: the crew reads them from the script.
+  medium: '',
   style: '',
   // The 1st AD's shot list as picked (people, places, scenes and their shots); it knows which
   // script it read.
@@ -439,13 +441,10 @@ export const scriptHash = (text) => {
 export const shotListFresh = (s) => !!s.shotList && s.shotList.scriptHash === scriptHash(s.script);
 
 // ---- the look -----------------------------------------------------------------------------
-// What the Style menu offers; anything else the director types is the style as written. The value
-// goes to the crew word for word.
-export const STYLES = ['Watercolor storybook animation', '3D animated feature film', 'Hand-drawn 2D animation', 'Stop-motion clay animation', 'Anime', 'Photoreal live action', 'Black-and-white film'];
 // A prompt that carries the film's style: added by code when the writer left it out, in the words of
 // the variations file's film-style step. The prompt files must have been read already.
 export const withFilmStyle = (s, prompt) => {
-  const style = String(s?.style || '').trim();
+  const style = styleOf(s);
   if (!style || String(prompt || '').toLowerCase().includes(style.toLowerCase())) return prompt;
   const SLOT = '@@STYLE@@';
   return [prompt, promptStepNow('variations', 'film-style', { style: SLOT }).split(SLOT).join(style)].filter(Boolean).join('\n');

@@ -10,10 +10,14 @@ import { readSkillsFromDisk } from '../utils/film/server/skillsDisk';
 import { createSound, voiceIn } from '../utils/film/teaser/sound';
 import { seated } from '../components/film/teaser/Directions';
 import { wallOf } from '../utils/film/teaser/wall';
+import { GenerateBar } from '../components/studio/GenerateBar';
+import { emptyBar } from '../utils/film/studio/bar';
+import { LookFields } from '../components/studio/LookFields';
+import { MEDIA } from '../utils/film/medium';
 import { finished, readCut, readPlan, readRows } from '../utils/film/teaser/lines';
-import { cutReel, editTurn, teaserSkills } from '../utils/film/teaser/editor';
-import { addTake, applyOperations, emptyBay, FACTS, MOODS, MOTIONS, ROLES as ROLES_ALL, landMedia, landVoice, operationProblems, outsideSelection, packBay, readReel, reelProblems, restoreTake, ROW, totalMs, unpackBay } from '../utils/film/teaser/model';
-import { keyBeats, LOOKS, mixedReel, stripsOf, twinOf } from '../utils/film/teaser/directions';
+import { cutReel, editTurn, readLook, teaserSkills } from '../utils/film/teaser/editor';
+import { addBeside, addTake, applyOperations, emptyBay, FACTS, MOODS, MOTIONS, ROLES as ROLES_ALL, landMedia, landVoice, mediumOf, operationProblems, outsideSelection, packBay, readReel, reelProblems, restoreTake, ROW, totalMs, unpackBay } from '../utils/film/teaser/model';
+import { asFirst, keyBeats, LOOKS, mixedReel, remadeReel, stripsOf, twinOf } from '../utils/film/teaser/directions';
 import { advance, arrivalAt, ENDING, galleryOf, keepPlace, moveAt, MOTION, segmentAt, timelineOf, TRANSITION } from '../utils/film/teaser/timeline';
 import { sizeOf, wavOf, wrapped } from '../utils/film/teaser/video';
 import { itemsOf } from '../utils/film/teaser/carry';
@@ -39,6 +43,8 @@ const raw = (over = {}) => ({
   visualThesis: 'A kite is the only thing the storm cannot take.',
   hookQuestion: 'Who is holding the string?',
   targetDurationMs: 18550,
+  medium: 'Live action',
+  made: '16mm, fine grain',
   colorArc: PALETTES.map((paletteHex, i) => ({ id: `x${i}`, label: `Phase ${i + 1}`, paletteHex, lightingQuality: 'low side sun', audioMood: ['warm_pulse', 'sterile_hum', 'raw_impact'][i] })),
   characterAnchors: [{ id: 'a', kind: 'person', name: 'Mia', castingEnergy: 'nine, all elbows', wardrobeTexture: 'oversized yellow raincoat', keyVisualCue: 'a missing button' }],
   beats: MS.map((durationMs, i) => ({ phaseId: `x${Math.floor(i / 4)}`, role: ROLES[i], durationMs, motion: MOVES[i % 4], transitionIn: 'hard_cut', soundCue: i ? 'none' : 'sub_hit', sceneRef: 'EXT. FARM', subtext: `why ${i + 1}`, captionText: i === 1 ? 'Hold on.' : '', voiceLine: i === 1 ? 'Hold on.' : '', imagePrompt: `Wide: a farm yard at noon. Shot number ${i + 1} of a girl in a yellow raincoat`, negativeAvoidance: '', idea: `Wide: idea ${i + 1}` })),
@@ -48,7 +54,7 @@ const raw = (over = {}) => ({
 // The same reel as the planner writes it.
 const inParts = (text) => { const [, shot, place, imagePrompt] = /^(\w+): ([^.]+)\. (.*)$/.exec(text) || [null, '', 'a farm yard', text]; return { shot, place, imagePrompt }; };
 const inLines = (r) => [
-  `thesis: ${r.visualThesis}`, `question: ${r.hookQuestion}`, `length: ${r.targetDurationMs}`,
+  `thesis: ${r.visualThesis}`, `question: ${r.hookQuestion}`, `length: ${r.targetDurationMs}`, `medium: ${r.medium} | ${r.made}`,
   ...r.colorArc.map((p) => `phase: ${[p.id, p.label, p.paletteHex.join(' '), p.lightingQuality, p.audioMood].join(' | ')}`),
   ...r.characterAnchors.map((a) => `anchor: ${[a.id, a.kind, a.name, a.castingEnergy, a.wardrobeTexture, a.keyVisualCue].join(' | ')}`),
   ...r.beats.map((x) => ({ ...x, ...inParts(x.imagePrompt) })).map((b) => `beat: ${ROW.map((k) => (k === 'shows' ? (b.shows || []).join(' ') : b[k]) || '-').join(' | ')}`),
@@ -459,7 +465,7 @@ describe('the edit bay', () => {
         const beats = /only these: (.*)$/.exec(x.prompt)?.[1].split(', ');
         if (beats) { described.push(beats); return { content: JSON.stringify({ beats: beats.map((id) => ({ id, imagePrompt: `full ${id}`, shows: ['c4', 'nobody'] })) }) }; }
         if (/^place: NAME \| NUMBER \| WORDS$/m.test(x.systemPrompt)) { placed.push(x); const n = /^(\d+) \| /m.exec(x.prompt)[1]; return { content: `place: Farm yard | ${n} | Wide shot: a farm yard at noon\nplace: Hill | ${n} | Wide shot: a bare hill` }; }
-        asks.push(x); const a = answers.shift(); if (a instanceof Error) throw a; return { content: JSON.stringify(typeof a === 'function' ? a(hold.t) : a) }; },
+        asks.push(x); const a = answers.shift(); if (a instanceof Error) throw a; return { content: typeof a === 'string' ? a : JSON.stringify(typeof a === 'function' ? a(hold.t) : a) }; },
       // an answer given as a function of `piece` is written as the test says
       reasonLive: async (x, onText) => {
         asks.push(x);
@@ -469,15 +475,15 @@ describe('the edit bay', () => {
         if (typeof next !== 'function') { onText(written(next)); return { content: written(next) }; }
         return next({ onText, signal: x.signal });
       },
-      generateImage: async (x) => (/^A plain reference photograph/.test(x.prompt) ? (anchors.push(x), { cacheUrl: 'mia.png' }) : /^Image 1 is a still from this film/.test(x.prompt) ? (empty.push(x), { cacheUrl: `empty${empty.length}.png` }) : new Promise((res, rej) => pictures.push({ ...x, land: (url) => act(async () => { res({ cacheUrl: url }); }), fail: (m) => act(async () => { rej(new Error(m)); }) }))),
+      generateImage: async (x) => (/(A plain reference picture)/.test(x.prompt) ? (anchors.push(x), { cacheUrl: 'mia.png' }) : /^Image 1 is a still from this film/.test(x.prompt) ? (empty.push(x), { cacheUrl: `empty${empty.length}.png` }) : new Promise((res, rej) => pictures.push({ ...x, land: (url) => act(async () => { res({ cacheUrl: url }); }), fail: (m) => act(async () => { rej(new Error(m)); }) }))),
       generateSpeech: async (x) => { spoken.push(x); return { url: 'line.mp3' }; },
     };
     const hold = {};
     const Bay = () => {
       const [script, setScript] = React.useState('EXT. FARM\nMia runs.');
-      const [look, setLook] = React.useState('');
-      hold.t = useTeaser({ id: 'film-1', saved, loaded: true, client, plates, places, save: async (id, b) => { saves.push(b); }, saveScript: async (s) => setScript(s), use: async (x) => { used.push(x); if (x.style) setLook(x.style); }, render: async (x) => { x.onProgress(0.5); return { url: 'teaser.mp4', seconds: 18.6, width: 1080, height: 1920 }; }, download: async (url, name) => { downloads.push([url, name]); } });
-      return <div className="studio"><TeaserView teaser={hold.t} look={look} kept={script} onSave={async (s) => setScript(s)} narrow={narrow} />{hold.t.bay.reel && !narrow && <AgentRail teaser={hold.t} />}</div>;
+      const [look, setLook] = React.useState({});
+      hold.t = useTeaser({ id: 'film-1', saved, loaded: true, client, plates, places, save: async (id, b) => { saves.push(b); }, saveScript: async (s) => setScript(s), use: async (x) => { used.push(x); if (x.style) setLook({ medium: x.medium, style: x.style }); }, render: async (x) => { x.onProgress(0.5); return { url: 'teaser.mp4', seconds: 18.6, width: 1080, height: 1920 }; }, download: async (url, name) => { downloads.push([url, name]); } });
+      return <div className="studio"><TeaserView teaser={hold.t} film={look} onLook={async (x) => setLook(x)} kept={script} onSave={async (s) => setScript(s)} narrow={narrow} />{hold.t.bay.reel && !narrow && <AgentRail teaser={hold.t} />}</div>;
     };
     const { box, root } = await mount(<Bay />);
     bays.push(root);
@@ -559,6 +565,8 @@ describe('the edit bay', () => {
     ...(looks.includes('sound') ? [`sound: sound ${d}`, 'moods: hollow_air, raw_impact, warm_pulse'] : []),
   ].join('\n'))].join('\n\n');
   const rows = (fn) => MS.map((_, i) => `beat: ${[i + 1, ...fn(i)].map((x) => (Array.isArray(x) ? x.join(' ') : x) || '-').join(' | ')}`).join('\n');
+  // the same with Mia's picture made
+  const cast2 = () => { const b = unpackBay(cast()); const on = (r) => ({ ...r, characterAnchors: r.characterAnchors.map((a) => ({ ...a, imageUrl: 'mia.png' })) }); return { ...b, reel: on(b.reel), takes: b.takes.map((k) => ({ ...k, reel: on(k.reel) })) }; };
   const byKey = (hold, key) => stripsOf(hold.t.bay).find((x) => x.key === key).reel;
   const cast = () => { const b = drawn(bayOf({ beats: raw().beats.map((x) => ({ ...x, shows: ['a'] })) })); return { ...JSON.parse(JSON.stringify(packBay(b))), at: 5 }; };
 
@@ -579,7 +587,7 @@ describe('the edit bay', () => {
     expect(b.beats.map((x) => x.captionText)).toEqual(first.beats.map((x) => x.captionText));
     expect([b.beats[1].durationMs, b.beats[1].soundCue, b.colorArc[0].audioMood, b.colorArc[0].label]).toEqual([1070, 'heartbeat', 'hollow_air', 'L00']);
     expect(pictures).toHaveLength(12);
-    expect(pictures.filter((p) => p.prompt.includes('Far off: a field. Long lens 1\n') && p.prompt.includes('named above: lens 0. grain 0.'))).toHaveLength(1);
+    expect(pictures.filter((p) => p.prompt.includes('Far off: a field. Long lens 1\n') && p.prompt.includes('named above: lens 0.') && p.prompt.startsWith('Live action. grain 0.'))).toHaveLength(1);
     expect([...box.querySelectorAll('[data-direction]')].map((x) => x.dataset.direction)).toEqual(['B', 'C', 'D']);
     for (const p of pictures.slice(0, 12)) await p.land(`${p.prompt.length}-${Math.random()}.png`);
     // each stands beside the stage at its moment, or at the last one before it that is drawn
@@ -650,6 +658,92 @@ describe('the edit bay', () => {
     await act(async () => { sound.hold.t.open(stripsOf(sound.hold.t.bay)[1].takeId); });
     expect(sound.hold.t.bay.reel.beats.every((x, i) => x.status === 'ready' && x.imageUrl === byKey(sound.hold, 'A').beats[i].imageUrl)).toBe(true);
     expect(sound.pictures).toHaveLength(0);
+  });
+  test('the medium and the look the director sets hold from the first picture', async () => {
+    const { box, asks, anchors, pictures, hold, button } = await open({ answers: [inLines(raw({ medium: 'Drawn', made: 'felt and wire, thumb prints' }))] });
+    const area = box.querySelector('textarea[aria-label="Look"]');
+    await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, 'dusty pastels'); area.dispatchEvent(new Event('input', { bubbles: true })); });
+    await act(async () => { box.querySelector('[data-look-fields] .arco-select-view').click(); });
+    await act(async () => { [...document.querySelectorAll('.arco-select-option')].find((x) => x.textContent === 'Stop-motion').click(); });
+    await act(async () => { button('Generate Teaser').click(); });
+    await tick();
+    expect(asks[0].prompt).toContain('The medium: Stop-motion\n\nThe look: dusty pastels');
+    expect(asks[0].systemPrompt).toContain(MEDIA.join(', '));
+    expect(hold.t.bay.reel).toMatchObject({ medium: 'Stop-motion', made: 'felt and wire, thumb prints', look: 'dusty pastels' });
+    [...anchors, ...pictures].forEach((p) => expect(p.prompt).toMatch(/^Stop-motion\. felt and wire, thumb prints\n/));
+    [...asks.flatMap((x) => [x.prompt, x.systemPrompt]), ...[...anchors, ...pictures].map((x) => x.prompt)].forEach((t) => expect(t).not.toMatch(/\{(medium|made|look|media|shape)\}|undefined/));
+  });
+  test('the same teaser in another medium stands beside the first: beats, times and captions stay, people and pictures are made anew from theirs', async () => {
+    const look = { name: 'Clay', line: 'smaller and closer' };
+    const answer = (n) => [`direction: ${look.name}`, `line: ${look.line}`, 'texture: clay, thumb prints', 'light: lamps', ...PALETTES.slice(0, n).map((x, i) => `phase: P${i} | ${x.join(' ')} | lamp ${i}`)].join('\n');
+    const { hold, asks, anchors, pictures, button } = await open({ saved: { ...packBay(cast2()), at: 5 }, plates: { Mia: 'film.png' }, answers: [answer(3), new Error('Too many requests')] });
+    const before = hold.t.bay.reel;
+    await act(async () => { await hold.t.remake({ medium: 'Stop-motion', look: 'warm' }); });
+    await tick();
+    const [a, b] = [byKey(hold, 'A'), byKey(hold, 'B')];
+    expect(asks[0].prompt).toContain('The medium now: Stop-motion\n\nThe look now: warm');
+    expect([a.direction.name, b.direction.name, hold.t.bay.reel.direction.key]).toEqual(['Live action', 'Clay', 'B']);
+    expect(a.beats.map((x) => x.imageUrl)).toEqual(before.beats.map((x) => x.imageUrl));
+    const kept = ({ durationMs, captionText, imagePrompt, motion }) => ({ durationMs, captionText, imagePrompt, motion });
+    expect(b.beats.map(kept)).toEqual(before.beats.map(kept));
+    // the film's own plate is in another medium
+    expect(b.characterAnchors[0].from).toBe('mia.png');
+    expect(anchors).toHaveLength(1);
+    expect(anchors[0].referenceImages).toEqual(['mia.png']);
+    expect(anchors[0].prompt).toMatch(/^Image 1 is nine, all elbows[\s\S]*Stop-motion\. clay, thumb prints/);
+    expect(pictures).toHaveLength(12);
+    pictures.forEach((p) => { expect(p.referenceImages).toEqual(['mia.png']); expect(p.prompt).toMatch(/^Stop-motion\. clay, thumb prints\n[\s\S]*Image 1 is what this looks like/); });
+    // a plan that fails says so and changes nothing
+    await act(async () => { await hold.t.remake({ medium: 'Anime' }); });
+    expect(stripsOf(hold.t.bay)).toHaveLength(2);
+    expect(document.body.textContent).toContain('Not redrawn: Too many requests');
+    expect(button('Use B in the film')).toBeDefined();
+  });
+  test('looks put together from two media take the medium of the texture', () => {
+    const first = asFirst({ ...cast2(), seq: 200 }, { set: 's' }, addTake);
+    const plan = { name: 'Clay', line: '', texture: 'clay', light: 'lamps', phases: first.reel.colorArc.map((p) => ({ label: p.label, paletteHex: p.paletteHex, lightingQuality: 'lamp' })) };
+    const made = remadeReel(first.reel, plan, { key: 'B', seq: first.seq, medium: 'Stop-motion', look: '' });
+    const bay = addBeside({ ...first, seq: made.seq }, made.reel, 'B');
+    const texture = mixedReel(bay, { name: 'Mix', picks: { texture: 'B' } }).reel;
+    expect(texture).toMatchObject({ medium: 'Stop-motion', made: 'clay', direction: { same: false, frames: '' } });
+    expect(texture.characterAnchors[0]).toMatchObject({ from: 'mia.png' });
+    expect(texture.characterAnchors[0].imageUrl).toBeUndefined();
+    const sound = mixedReel(bay, { name: 'Mix', picks: { sound: 'B' } }).reel;
+    expect(sound.direction).toMatchObject({ same: true });
+    expect(mediumOf(sound)).toBe('Live action');
+  });
+  test('pictures dropped on the look are read into words that can be changed', async () => {
+    const read = jest.fn(async () => ({ medium: 'Anime', look: 'thick ink line' }));
+    const set = jest.fn();
+    const { box, root } = await mount(<LookFields medium="" style="Dusty." onChange={set} read={read} />);
+    bays.push(root);
+    const drop = async () => { const e = new Event('drop', { bubbles: true }); e.dataTransfer = { files: [new File(['x'], 'a.png', { type: 'image/png' }), new File(['x'], 'a.txt', { type: 'text/plain' })] }; await act(async () => { box.querySelector('[data-look-fields]').dispatchEvent(e); }); };
+    await drop();
+    expect(read.mock.calls[0][0]).toHaveLength(1);
+    expect(set).toHaveBeenCalledWith({ medium: 'Anime', style: 'Dusty. thick ink line' });
+    read.mockRejectedValueOnce(new Error('No answer'));
+    await drop();
+    expect(box.querySelector('[data-look-problem]').textContent).toBe('No answer');
+    const asks = [];
+    const out = await readLook(['1.png', '2.png'], { client: { reason: async (x) => { asks.push(x); return { content: 'medium: Anime\nlook: thick ink line' }; } } });
+    expect(out).toEqual({ medium: 'Anime', look: 'thick ink line' });
+    expect(asks[0]).toMatchObject({ images: ['1.png', '2.png'], prompt: "The director's pictures: 2." });
+  });
+  test("Studio's bar sets the same two, once, when its panel closes", async () => {
+    const setLook = jest.fn();
+    const film = { ...emptyStudio(), medium: 'Anime', style: 'dusty' };
+    const { box, root } = await mount(<GenerateBar s={film} bar={emptyBar(film)} setBar={() => {}} setLook={setLook} open setOpen={() => {}} container={() => document.body} />);
+    bays.push(root);
+    const card = [...box.querySelectorAll('[role="button"]')].find((x) => x.textContent.startsWith('Medium and look'));
+    expect(card.textContent).toBe('Medium and lookAnime. dusty');
+    await act(async () => { card.click(); });
+    await tick();
+    const area = document.querySelector('[data-look-fields] textarea[aria-label="Look"]');
+    for (const v of ['dusty p', 'dusty pastels']) await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, v); area.dispatchEvent(new Event('input', { bubbles: true })); });
+    expect(setLook).not.toHaveBeenCalled();
+    await act(async () => { card.click(); });
+    await tick();
+    expect(setLook.mock.calls).toEqual([[{ medium: 'Anime', style: 'dusty pastels' }]]);
   });
   test('another cast is drawn once for each direction', async () => {
     const { hold, anchors, pictures } = await open({ saved: cast(), answers: [planned(['character']), ...[0, 1, 2].map(() => rows((i) => [`New girl ${i}`, ['c4', 'nobody']]))] });

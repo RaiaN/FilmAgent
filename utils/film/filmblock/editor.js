@@ -192,7 +192,13 @@ $('focus').innerHTML=icon('focus');$('focus').onclick=()=>view?.focus();$('view'
 $('space').onclick=()=>{space=space==='world'?'local':'world';$('space').textContent=space==='local'?'Local':'World';view?.gizmo.setSpace(space);view?.repaint();};
 $('grid').onclick=()=>{grid=!grid;$('grid').setAttribute('aria-pressed',grid);if(view){view.grid=grid;view.repaint();}};
 $('help').onclick=()=>modal('Viewport shortcuts','Drag to orbit. Shift-drag to pan. Scroll to zoom. V selects; G, R and S switch transform tools. F frames the selection. Shift A adds an object. I keys the selected channel. Space plays or pauses. In Curves, drag a key or either Bézier handle.','Done',false);
-for(const [k,t] of [['time-tab','timeline'],['curve-tab','curves']])$(k).onclick=()=>{tab=t;$('time-tab').setAttribute('aria-pressed',tab==='timeline');$('curve-tab').setAttribute('aria-pressed',tab==='curves');timeline.draw();};
+// Panels close to give the others the room; which are closed is kept in this browser.
+const CLOSED='filmblock.closed',folds=[...document.querySelectorAll('[data-fold]')],panelOf=b=>document.querySelector('.'+b.dataset.fold);
+const fold=(b,closed)=>{panelOf(b).classList.toggle('closed',closed);b.setAttribute('aria-expanded',!closed);b.title=closed?'Open this panel':'Close this panel';b.setAttribute('aria-label',(closed?'Open ':'Close ')+{outliner:'Scene',inspector:'Inspector and Agent',timeline:'Timeline'}[b.dataset.fold]);};
+const foldTo=(b,closed)=>{fold(b,closed);localStorage.setItem(CLOSED,folds.filter(x=>panelOf(x).classList.contains('closed')).map(x=>x.dataset.fold).join());};
+const closedAtFirst=(localStorage.getItem(CLOSED)||'').split(',');
+for(const b of folds){fold(b,closedAtFirst.includes(b.dataset.fold));b.onclick=()=>foldTo(b,!panelOf(b).classList.contains('closed'));}
+for(const [k,t] of [['time-tab','timeline'],['curve-tab','curves']])$(k).onclick=()=>{foldTo(folds.find(b=>b.dataset.fold==='timeline'),false);tab=t;$('time-tab').setAttribute('aria-pressed',tab==='timeline');$('curve-tab').setAttribute('aria-pressed',tab==='curves');timeline.draw();};
 document.addEventListener('keydown',e=>{
   if(document.querySelector('dialog[open]'))return;const k=e.key.toLowerCase(),mod=e.ctrlKey||e.metaKey;
   if(k==='escape'){$('menu').hidden=true;if(tx.active)cancel();return;}

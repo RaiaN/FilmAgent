@@ -13,7 +13,7 @@ const LOOK = {
   character: ['Character', 'Casting and wardrobe'],
   light: ['Light and colour', 'And how they change over the story'],
   lens: ['Lens and distance', 'Wide and far, or long and close'],
-  texture: ['Texture', 'Film stock, grain, contrast'],
+  texture: ['Texture', 'How the picture looks close up'],
   sound: ['Sound and rhythm', 'Mood, hits, how long a picture holds'],
 };
 export const LOOKS_AT_FIRST = LOOKS.filter((k) => k !== 'character');

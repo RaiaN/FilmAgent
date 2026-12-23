@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Drawer, Dropdown, Menu, Radio, Switch } from '@arco-design/web-react';
 import { IconDown } from '@arco-design/web-react/icon';
 import { C } from '../../studio/ui';
-import { FORMATS, unmade } from '../../../utils/film/teaser/model';
+import { FORMATS, mediumOf, unmade } from '../../../utils/film/teaser/model';
 import { lookOf, stripsOf } from '../../../utils/film/teaser/directions';
 import { WALL_GAP, wallOf } from '../../../utils/film/teaser/wall';
 import { AgentRail } from './AgentRail';
@@ -45,11 +45,12 @@ const FullReel = ({ reel, player, draw, strips, open, onClose }) => {
   );
 };
 
-const EditBay = ({ teaser, kept, onSave, narrow, look, title }) => {
-  const { bay, working, asked, stopCut, problem, saveProblem, voiceProblem, touched, selected, view, setView, change, draw, restore, setVoice, generate, bringToLife, pick, pickPhase, varying, vary, writeStrip, open, openCarry, video, toVideo, stopVideo } = teaser;
+const EditBay = ({ teaser, kept, onSave, narrow, film, onLook, title }) => {
+  const { bay, working, asked, stopCut, problem, saveProblem, voiceProblem, touched, selected, view, setView, change, draw, restore, setVoice, generate, bringToLife, pick, pickPhase, varying, vary, writeStrip, open, openCarry, video, toVideo, stopVideo, remake, remaking } = teaser;
   const { reel } = bay;
   const strips = useMemo(() => stripsOf(bay), [bay]);
-  const words = strips.length > 1 ? lookOf(reel) : '';
+  const words = lookOf(reel);
+  const inFilm = !!words && film.style === words && film.medium === mediumOf(reel);
   const [full, setFull] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -85,7 +86,7 @@ const EditBay = ({ teaser, kept, onSave, narrow, look, title }) => {
   const whole = !writing && reel.beats.every((b) => b.imageUrl && b.status === 'ready');
   const saving = video && video.done !== null;
   const within = (n) => n.closest('.studio') || document.body;
-  const trouble = [problem && `No new teaser: ${problem}`, saveProblem && `Not saved: ${saveProblem}`, voiceProblem && `Voice: ${voiceProblem}`, video?.problem && `No video: ${video.problem}`].filter(Boolean).join(' · ');
+  const trouble = [problem && `No new teaser: ${problem}`, saveProblem && `Not saved: ${saveProblem}`, voiceProblem && `Voice: ${voiceProblem}`, video?.problem && `No video: ${video.problem}`, remaking?.problem && `Not redrawn: ${remaking.problem}`].filter(Boolean).join(' · ');
   return (
     <div style={{ height: '100%', minHeight: 0, display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 18px', padding: narrow ? '10px 12px' : '8px 16px' }}>
@@ -104,8 +105,9 @@ const EditBay = ({ teaser, kept, onSave, narrow, look, title }) => {
           {reel.beats.some((b) => b.voiceLine) && <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}><Switch size="small" checked={bay.voice} onChange={setVoice} /> Voice</label>}
           {cropped.length > 0 && <button type="button" data-redraw className="st-chip" onClick={() => change([{ type: 'redraw_format' }])} style={{ ...chip, color: C.accent }}>Render {cropped.length} for {reel.format}</button>}
           {missing.length > 1 && <button type="button" data-missing className="st-chip" onClick={() => draw(missing)} style={{ ...chip, color: C.accent }}>{failed === missing.length ? `Retry ${failed} failed beats` : `Render ${missing.length} missing pictures`}</button>}
-          <button type="button" data-into-film aria-pressed={!!words && look === words} className="st-chip" title={words && look === words ? `The film's look is this one:\n${words}` : 'Choose what goes into the film: the look, the cast, the places, the pictures'} onClick={() => { pause(); openCarry(); }} style={{ ...chip, color: words && look === words ? C.accent : C.text }}>{reel.direction ? `Use ${reel.direction.key} in the film` : 'Use in the film'}</button>
+          <button type="button" data-into-film aria-pressed={inFilm} className="st-chip" title={inFilm ? `The film's look is this one:\n${words}` : 'Choose what goes into the film: the look, the cast, the places, the pictures'} onClick={() => { pause(); openCarry(); }} style={{ ...chip, color: inFilm ? C.accent : C.text }}>{reel.direction ? `Use ${reel.direction.key} in the film` : 'Use in the film'}</button>
           <button type="button" data-video disabled={!whole && !saving} className={`st-chip${saving ? ' st-pulse' : ''}`} title={saving ? 'Click to stop' : whole ? 'An MP4 with the motion, captions and sound, downloaded and kept in Generations' : 'Every beat needs its picture first'} onClick={saving ? stopVideo : () => { pause(); toVideo([title, 'teaser', reel.direction?.key].filter(Boolean).join(' ')); }} style={{ ...chip, color: saving ? C.work : C.text, cursor: whole || saving ? 'pointer' : 'default', opacity: whole || saving ? 1 : 0.55 }}>{saving ? `Saving ${video.done}%` : 'Save as video'}</button>
+          {remaking && !remaking.problem && <span data-remaking className="st-pulse" style={{ color: C.work }}>Preparing {remaking.medium}…</span>}
           {trouble && <span style={{ color: C.warn }}>{trouble}</span>}
         </div>}
       </div>
@@ -131,18 +133,18 @@ const EditBay = ({ teaser, kept, onSave, narrow, look, title }) => {
       <IntoFilm teaser={teaser} narrow={narrow} />
       <Drawer width={narrow ? '100%' : 620} title="Script" visible={drawer} onCancel={() => setDrawer(false)} footer={null} unmountOnExit getPopupContainer={() => document.querySelector('.studio') || document.body} bodyStyle={{ padding: 0 }}>
         {kept.trim() !== reel.sourceScript && <div data-stale style={{ padding: '10px 20px 0', fontSize: 13, color: C.warn }}>The script changed after this teaser was cut.</div>}
-        <ScriptPage kept={kept} onSave={onSave} onCut={generate} onVary={(looks) => { setDrawer(false); vary(looks); }} looks={asked?.looks || varying?.looks} working={working === 'cut'} problem={problem} note={reel.directorNote || ''} format={reel.format} again />
+        <ScriptPage kept={kept} onSave={onSave} onCut={generate} film={film} onLook={onLook} reel={writing ? null : reel} onRemake={(made) => { setDrawer(false); remake(made); }} onVary={(looks) => { setDrawer(false); vary(looks); }} looks={asked?.looks || varying?.looks} working={working === 'cut'} problem={problem} note={reel.directorNote || ''} format={reel.format} again />
       </Drawer>
     </div>
   );
 };
 
-export const TeaserView = ({ teaser, kept, onSave, loading = false, narrow = false, head = null, look = '', title = '' }) => {
+export const TeaserView = ({ teaser, kept, onSave, loading = false, narrow = false, head = null, film = {}, onLook, title = '' }) => {
   const [pane, setPane] = useState('watch');
   if (loading) return <div style={{ padding: '40px 24px', textAlign: 'center', color: C.text, fontSize: 15 }}>Opening the film…</div>;
   const { bay, working, problem, generate } = teaser;
-  if (!bay.reel) return <ScriptPage key={teaser.asked?.at || 'new'} kept={kept} onSave={onSave} onCut={generate} working={working === 'cut'} problem={problem} note={teaser.asked?.note} format={teaser.asked?.format} looks={teaser.asked?.looks} />;
-  const watch = <EditBay teaser={teaser} kept={kept} onSave={onSave} narrow={narrow} look={look} title={title} />;
+  if (!bay.reel) return <ScriptPage key={teaser.asked?.at || 'new'} film={film} onLook={onLook} kept={kept} onSave={onSave} onCut={generate} working={working === 'cut'} problem={problem} note={teaser.asked?.note} format={teaser.asked?.format} looks={teaser.asked?.looks} />;
+  const watch = <EditBay teaser={teaser} kept={kept} onSave={onSave} narrow={narrow} film={film} onLook={onLook} title={title} />;
   return (
     <div style={{ height: '100%', minHeight: 0, display: 'grid', gridTemplateRows: narrow ? 'auto minmax(0, 1fr)' : 'minmax(0, 1fr)' }}>
       <style dangerouslySetInnerHTML={{ __html: TEASER_CSS }} />

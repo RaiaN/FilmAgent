@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Input, Radio } from '@arco-design/web-react';
 import { C, DropArea, readText } from '../../studio/ui';
-import { FORMATS } from '../../../utils/film/teaser/model';
+import { FORMATS, mediumOf } from '../../../utils/film/teaser/model';
+import { lookOf } from '../../../utils/film/teaser/directions';
+import { LookFields } from '../../studio/LookFields';
 import { LOOKS_AT_FIRST, VaryGrid } from './Directions';
 
 // THE SCRIPT, the director's own words, kept as they type: they paste it, type it or open a file.
-// From here a teaser is cut, the first one or a new one. A film can have no script at all.
+// From here a teaser is cut, the first one or a new one. What the film is made in, and its look, are the
+// film's own: kept as they are set. `reel` is the teaser on the stage, which can be made anew in them. A film can have no script at all.
 
 const SAVE_AFTER_MS = 600;
 
-export const ScriptPage = ({ kept, onSave, onCut, onVary = null, looks: firstLooks = LOOKS_AT_FIRST, working = false, problem: failed = '', note: firstNote = '', format: firstFormat = '9:16', again = false }) => {
+export const ScriptPage = ({ kept, onSave, onCut, onVary = null, film = {}, onLook = async () => {}, reel = null, onRemake = null, read, looks: firstLooks = LOOKS_AT_FIRST, working = false, problem: failed = '', note: firstNote = '', format: firstFormat = '9:16', again = false }) => {
   // what is being typed, until the film holds the same words
   const [draft, setDraft] = useState(null);
   const [problem, setProblem] = useState('');
@@ -34,9 +37,17 @@ export const ScriptPage = ({ kept, onSave, onCut, onVary = null, looks: firstLoo
     setProblem('');
     Promise.resolve(onSave(text)).catch((e) => { sent.current = null; setProblem(e.message); });
   };
-  latest.current = { save, draft };
+  // the medium and the look as the director has them here; the film gets them once they stop typing
+  const [own, setOwn] = useState(null);
+  const { medium, style } = own || { medium: film.medium || '', style: film.style || '' };
+  const due = useRef(null);
+  const saveLook = () => { if (!due.current) return; clearTimeout(due.current.timer); const next = due.current.look; due.current = null; setProblem(''); Promise.resolve(onLook(next)).catch((e) => setProblem(e.message)); };
+  const setLook = (look) => { setOwn(look); clearTimeout(due.current?.timer); due.current = { look, timer: setTimeout(() => latest.current.saveLook(), SAVE_AFTER_MS) }; };
+  const look = style.trim();
+  const other = !!reel && ((!!medium && medium !== mediumOf(reel)) || (!!look && look !== (reel.look || '') && look !== lookOf(reel)));
+  latest.current = { save, draft, saveLook };
   // leaving the page keeps what was typed last
-  useEffect(() => () => { if (timer.current) latest.current.save(latest.current.draft); }, []);
+  useEffect(() => () => { if (timer.current) latest.current.save(latest.current.draft); latest.current.saveLook(); }, []);
   const type = (text) => {
     setDraft(text);
     clearTimeout(timer.current);
@@ -45,7 +56,7 @@ export const ScriptPage = ({ kept, onSave, onCut, onVary = null, looks: firstLoo
   const open = async (f) => { try { const text = await readText(f); setDraft(text); save(text); } catch (e) { setProblem(e.message); } };
   const text = draft !== null ? draft : kept;
   const state = problem ? `Not saved: ${problem}` : draft !== null ? 'Saving…' : kept ? 'Saved' : '';
-  const cut = () => { clearTimeout(timer.current); timer.current = null; sent.current = text; onCut({ script: text, note, format, looks }); };
+  const cut = () => { clearTimeout(timer.current); timer.current = null; sent.current = text; saveLook(); onCut({ script: text, note, medium, look, format, looks }); };
   return (
     <div style={{ height: '100%', minHeight: 0, display: 'grid', gridTemplateRows: 'minmax(0, 1fr) auto' }}>
       <DropArea onFiles={(fs) => open(fs[0])} hint="Drop the script" style={{ minHeight: 0, overflowY: 'auto', padding: 20, boxSizing: 'border-box' }}>
@@ -58,10 +69,12 @@ export const ScriptPage = ({ kept, onSave, onCut, onVary = null, looks: firstLoo
       </DropArea>
       <div style={{ display: 'grid', gap: 10, padding: '14px 20px', borderTop: `1px solid ${C.line}`, background: C.panel }}>
         {failed && <div data-problem style={{ fontSize: 14, color: C.warn }}>{failed}</div>}
+        <LookFields medium={medium} style={style} onChange={setLook} chosen={reel ? mediumOf(reel) : ''} read={read} disabled={working} />
         <VaryGrid on={looks} onChange={setLooks} disabled={working} />
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <span style={{ flex: '1 1 220px' }}><Input aria-label="Director's note" value={note} onChange={setNote} placeholder="Director's note, one line (optional)" /></span>
           <Radio.Group type="button" value={format} onChange={setFormat} options={FORMATS} />
+          {onRemake && other && <Button data-remake disabled={working} onClick={() => { saveLook(); onRemake({ medium, look }); }}>{medium && medium !== mediumOf(reel) ? `Redraw as ${medium}` : 'Redraw in this look'}</Button>}
           {onVary && <Button disabled={working || !looks.length} onClick={() => onVary(looks)}>Vary this teaser</Button>}
           <Button type="primary" loading={working} disabled={!text.trim()} onClick={cut}>{working ? 'Cutting the teaser…' : again ? 'Cut a new teaser' : 'Generate Teaser'}</Button>
         </div>

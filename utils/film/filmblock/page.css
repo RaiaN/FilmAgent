@@ -21,7 +21,7 @@ h3{font-size:13px;font-weight:600}
 .bright,.add{color:var(--dark);background:var(--accent);font-weight:650}
 .bright:hover:not(:disabled),.add:hover:not(:disabled){background:#ffab52}
 main{flex:1;min-height:0;display:grid;grid-template-rows:minmax(170px,1fr) clamp(176px,24vh,265px)}
-.workspace{display:grid;grid-template-columns:clamp(157px,16.5vw,250px) minmax(200px,1fr) clamp(219px,21vw,315px);min-height:0}
+.workspace{--left:clamp(157px,16.5vw,250px);--middle:200px;--right:clamp(219px,21vw,315px);display:grid;grid-template-columns:var(--left) minmax(var(--middle),1fr) var(--right);min-height:0}
 .outliner,.inspector,.view-column{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--panel)}
 .outliner{border-right:1px solid var(--line)}
 .inspector{border-left:1px solid var(--line)}
@@ -112,8 +112,8 @@ dialog h2{font-size:17px}
 #d-body{margin:12px 0 20px;line-height:1.65;color:var(--sub)}
 #d-buttons{display:flex;justify-content:flex-end;gap:6px}
 #d-buttons button{border:1px solid var(--edge)}
-@media(max-width:920px){.workspace{grid-template-columns:145px minmax(190px,1fr) 207px}.view-tools{padding-inline:6px}.head{padding:0 8px}.document{margin-left:8px}.hint{display:none}}
-@media(max-width:650px){.workspace{grid-template-columns:104px minmax(160px,1fr) 158px}.view-tools strong,.time-head .divi,.view-tools .divi,.document,.time-head label{display:none}.prop-section{padding:7px}.tools{left:4px;padding:2px}.tools button{width:24px;height:24px}.view-tools{gap:1px}.time-head{gap:2px;padding:0 4px}}
+@media(max-width:920px){.workspace{--left:145px;--middle:190px;--right:207px}.view-tools{padding-inline:6px}.head{padding:0 8px}.document{margin-left:8px}.hint{display:none}}
+@media(max-width:650px){.workspace{--left:104px;--middle:160px;--right:158px}.view-tools strong,.time-head .divi,.view-tools .divi,.document,.time-head label{display:none}.prop-section{padding:7px}.tools{left:4px;padding:2px}.tools button{width:24px;height:24px}.view-tools{gap:1px}.time-head{gap:2px;padding:0 4px}}
 #agent-toggle{border-color:var(--edge);color:var(--sub);margin-right:9px;font-weight:600}
 #agent-toggle svg{width:15px;height:15px}
 #agent-toggle[aria-pressed=true]{background:var(--soft);color:var(--accent)}
@@ -139,14 +139,14 @@ dialog h2{font-size:17px}
 #ag-diff{padding-left:15px;max-height:22vh;overflow:auto;font-size:12.5px;margin:7px 0 10px;overflow-wrap:anywhere}
 #ag-diff li+li{margin-top:4px}
 #agent-overlay{position:absolute;pointer-events:none;top:12px;left:50%;transform:translateX(-50%);border:1px solid var(--accent);border-radius:4px;padding:4px 9px;background:rgba(14,15,18,.88);color:var(--accent);font-size:12.5px}
-.workspace.agent-open{grid-template-columns:clamp(120px,15vw,240px) minmax(190px,1fr) clamp(250px,25vw,380px)}
+.workspace.agent-open{--left:clamp(120px,15vw,240px);--middle:190px;--right:clamp(250px,25vw,380px)}
 #ag-context{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #ag-entities{margin:10px 0;color:var(--sub)}
 #ag-entities>input{width:100%;margin:6px 0}
 #ag-entities>div{max-height:145px;overflow:auto}
 #ag-entities button{display:block;width:100%;text-align:left;justify-content:flex-start;font-size:12.5px;overflow-wrap:anywhere}
 #ag-entities pre{max-height:145px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11.5px}
-@media(max-width:680px){.workspace.agent-open{grid-template-columns:80px minmax(120px,1fr) minmax(205px,36vw)}.agent-scroll,.agent-compose{padding:6px}.agent-compose textarea{max-height:65px}#agent-toggle{margin-right:1px}}
+@media(max-width:680px){.workspace.agent-open{--left:80px;--middle:120px;--right:max(205px,36vw)}.agent-scroll,.agent-compose{padding:6px}.agent-compose textarea{max-height:65px}#agent-toggle{margin-right:1px}}
 .view-tools{flex-wrap:wrap;height:auto;min-height:39px;padding-block:4px;row-gap:3px}
 .view-tools .sel{min-width:0}
 .view-tools select{max-width:16ch}
@@ -197,3 +197,19 @@ dialog h2{font-size:17px}
 #agent-toggle{margin-right:0}.head .tabs button{font-size:13px;font-weight:600}
 #api-dialog{width:min(680px,94vw);max-height:88vh}#api-dialog>input{width:100%;margin:8px 0}#api-list{max-height:52vh;overflow:auto}#api-done{margin-top:12px}
 #status{color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}footer #autosave{width:auto;border-radius:4px;border-color:transparent;padding:0 6px;white-space:nowrap}footer #autosave:disabled{opacity:1;color:var(--sub)}footer #autosave[data-issue=true]{color:#ff7a59;border-color:#ff7a59}
+/* a closed panel: the ones at the sides leave a strip with their name, the timeline its bar */
+.fold{flex:none;padding:0;width:24px;min-height:24px;color:var(--sub)}
+.fold:hover{color:var(--fg)}
+.fold svg{width:15px;height:15px;flex:none}
+.fold span{display:none}
+.outliner .head .add{margin-left:auto}
+.workspace:has(>.outliner.closed){--left:30px}
+.workspace:has(>.inspector.closed){--right:30px}
+main:has(>.timeline.closed){grid-template-rows:minmax(170px,1fr) 37px}
+aside.closed>:not(.head),aside.closed .head>:not(.fold),.timeline.closed>:not(.time-head){display:none!important}
+aside.closed .head{height:100%;padding:0;border:0}
+aside.closed .fold{width:100%;height:100%;flex-direction:column;justify-content:flex-start;gap:10px;padding:12px 0;border-radius:0;font-weight:600}
+aside.closed .fold span{display:block;writing-mode:vertical-rl}
+.workspace:not(.agent-open) .fold .for-agent,.workspace.agent-open .fold .for-inspector{display:none!important}
+.closed .fold svg{transform:rotate(180deg)}
+.inspector.closed:has(#ag-review:not([hidden])) .fold{color:var(--accent)}

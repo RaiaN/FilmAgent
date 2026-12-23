@@ -1,10 +1,12 @@
 import { useRef, useState } from 'react';
-import { Button, Dropdown, Input, InputNumber, Menu } from '@arco-design/web-react';
+import { Button, Dropdown, Input, InputNumber, Menu, Popover } from '@arco-design/web-react';
 import { IconClose, IconDown, IconPlus, IconLoading, IconSound, IconMute, IconUndo, IconUp, IconPlayArrowFill } from '@arco-design/web-react/icon';
 import RefDrawer from '../film/canvas/RefDrawer';
 import { mentionAt, putMention } from '../film/Session';
+import { styleOf } from '../../utils/film/medium';
+import { LookFields } from './LookFields';
 import { C, MONO, mediaOf } from './ui';
-import { pad2, shotNumber, findShot, VIDEO_MODELS, STYLES, allVersions } from '../../utils/film/studio/model';
+import { pad2, shotNumber, findShot, VIDEO_MODELS, allVersions } from '../../utils/film/studio/model';
 import { ASSET_GROUPS, filmAssets, resolveMention } from '../../utils/film/studio/assets';
 import { MAX_TAKES, MIN_SECONDS, RATIOS, barModel, barOnModel, barSummary } from '../../utils/film/studio/bar';
 import { videoOptionLabel, videoTraits } from '../../utils/film/suiteConfig';
@@ -26,7 +28,9 @@ const Card = ({ label, value, onClick, active, children }) => (
 );
 const Pill = ({ children, ...rest }) => <span {...rest} style={{ height: 40, display: 'inline-flex', alignItems: 'center', gap: 7, padding: '0 13px', borderRadius: 12, background: C.raised, color: C.ink, fontSize: 14.5, whiteSpace: 'nowrap', cursor: rest.onClick ? 'pointer' : 'default', flex: '0 0 auto', ...rest.style }}>{children}</span>;
 
-export const GenerateBar = ({ s, bar, setBar, onGenerate, onEnhance, enhancing, onBackToShot, container, setStyle, open, setOpen }) => {
+export const GenerateBar = ({ s, bar, setBar, onGenerate, onEnhance, enhancing, onBackToShot, container, setLook, open, setOpen }) => {
+  // the medium and look being changed, while their panel is open
+  const [looking, setLooking] = useState(null);
   const [caret, setCaret] = useState(0);
   const [closed, setClosed] = useState(false);
   const [browsing, setBrowsing] = useState(false);
@@ -79,9 +83,10 @@ export const GenerateBar = ({ s, bar, setBar, onGenerate, onEnhance, enhancing, 
                 ? <span style={{ display: 'flex', flex: '0 0 auto' }}>{bar.refs.slice(0, 3).map((r, i) => <img key={r} src={thumbOf(r)} alt="" style={{ width: 36, height: 36, borderRadius: 9, objectFit: 'cover', marginLeft: i ? -14 : 0, boxShadow: `0 0 0 2px ${C.raised}`, background: '#08090b' }} />)}</span>
                 : <span style={{ width: 36, height: 36, borderRadius: 10, display: 'grid', placeItems: 'center', background: C.bg, color: C.text, flex: '0 0 auto' }}><IconPlus /></span>}
             </Card>
-            <Dropdown trigger="click" getPopupContainer={popup} droplist={<Menu style={{ maxHeight: 320, overflowY: 'auto' }} onClickMenuItem={(k) => setStyle(k === '_auto' ? '' : k)}><Menu.Item key="_auto">From the script</Menu.Item>{STYLES.map((x) => <Menu.Item key={x}>{x}</Menu.Item>)}</Menu>}>
-              <span style={{ flex: '1 1 0', minWidth: 0, display: 'flex' }}><Card label="Film look" value={s.style || 'From the script'} /></span>
-            </Dropdown>
+            {/* kept when the panel closes, not at every letter */}
+            <Popover trigger="click" position="top" getPopupContainer={popup} onVisibleChange={(on) => { if (on) setLooking({ medium: s.medium || '', style: s.style || '' }); else if (looking) { if (looking.medium !== (s.medium || '') || looking.style !== (s.style || '')) setLook(looking); setLooking(null); } }} content={<div style={{ width: 'min(560px, 80vw)', padding: 6 }}><LookFields medium={looking ? looking.medium : s.medium} style={looking ? looking.style : s.style} onChange={setLooking} /></div>}>
+              <span style={{ flex: '1 1 0', minWidth: 0, display: 'flex' }}><Card label="Medium and look" value={styleOf(s) || 'From the script'} /></span>
+            </Popover>
           </div>
         )}
         <div style={{ position: 'relative', display: 'flex', gap: 12, alignItems: 'stretch', background: C.raised, borderRadius: 20, padding: 12 }}>

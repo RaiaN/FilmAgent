@@ -8,8 +8,8 @@ import { fitText } from '../core/limits';
 import { parseJson } from '../core/director';
 import { animate } from '../core/operations';
 import { keyBeats, LOOKS, MORE, stripsOf } from './directions';
-import { finished, readCut, readPlaces, readPlan, readRows } from './lines';
-import { applyOperations, bannedIn, clean, COLOURS, FACTS, fitLength, flatAt, HEX, MOODS, operationProblems, outsideSelection, pad, PLACES, readReel, reelProblems, pictureWords, ROW, tidy, totalMs, TOTAL_MS } from './model';
+import { finished, readCut, readLookLines, readPlaces, readPlan, readRows } from './lines';
+import { applyOperations, bannedIn, clean, COLOURS, FACTS, fitLength, flatAt, HEX, mediumOf, MOODS, operationProblems, outsideSelection, pad, PLACES, readReel, reelProblems, pictureWords, ROW, tidy, totalMs, TOTAL_MS } from './model';
 
 const FILE = 'teaser-reel';
 const SCRIPT_LIMIT = 400000;
@@ -52,13 +52,14 @@ const ask = async ({ system, prompt, check, client, parse = parseJson, effort = 
 // under the ids it keeps. Rules it breaks come back in `off`: the reel plays meanwhile, and a turn
 // puts them right (`mendNote`).
 const SECOND_ASK = 1000; // a second answer's ids never meet the first's
-export const cutReel = async ({ script, note = '', format = '9:16', seq = 0 }, { client, onReel = () => {}, signal }) => {
+export const cutReel = async ({ script, note = '', medium = '', look = '', format = '9:16', seq = 0 }, { client, onReel = () => {}, signal }) => {
   const words = String(script || '').trim();
   if (!words) throw new Error('There is no script to cut from.');
   fitText(words, SCRIPT_LIMIT, 'The script');
   const banned = await bannedWords();
   let from = seq;
-  const read = (raw) => { const out = readReel(raw, from); return { ...out, reel: tidy(out.reel, banned) }; };
+  // what the director set stands as they said it
+  const read = (raw) => { const out = readReel(raw, from); return { ...out, reel: { ...tidy(out.reel, banned), ...(medium ? { medium } : {}), look } }; };
   let had = '';
   let last = '';
   const { value } = await ask({
@@ -74,14 +75,14 @@ export const cutReel = async ({ script, note = '', format = '9:16', seq = 0 }, {
       if (has && has !== had) { had = has; onReel(read(raw).reel); }
     },
     system: await say('cut', { skills: await teaserSkills(), stills: await stills() }),
-    prompt: await say('cut-user', { script: words, format, note: String(note).trim() || await say('no-note') }),
+    prompt: await say('cut-user', { script: words, format, medium: medium || await say('no-medium'), look: look || await say('no-look'), note: String(note).trim() || await say('no-note') }),
     check: (raw) => {
       const out = read(raw);
       const value = { ...out, reel: fitLength(out.reel) };
       const { broken, off } = reelProblems(value.reel, banned);
       // a picture model that is not told where it is makes a place up
       raw.beats.forEach((row, i) => { if (!row[ROW.indexOf('place')]) off.push(`beat ${i + 1}: imagePrompt does not say where it is`); });
-      return { broken, off: [], value: { ...value, off } };
+      return { broken: [...broken, ...(value.reel.medium && value.reel.made ? [] : ['the medium line needs its name and how it is made'])], off: [], value: { ...value, off } };
     },
   });
   const { off, ...cut } = value;
@@ -95,10 +96,13 @@ const compact = (r) => JSON.stringify({
   visualThesis: r.visualThesis,
   hookQuestion: r.hookQuestion,
   directorNote: r.directorNote || undefined,
+  medium: mediumOf(r),
+  made: r.how?.texture || r.made || undefined,
+  look: r.look || undefined,
   direction: r.direction && { name: r.direction.name, ...r.direction.looks },
   totalMs: totalMs(r),
   colorArc: r.colorArc,
-  characterAnchors: r.characterAnchors.map(({ imageUrl: _p, ...a }) => a),
+  characterAnchors: r.characterAnchors.map(({ imageUrl: _p, from: _f, ...a }) => a),
   beats: r.beats.map(({ twin: _w, imageUrl: _i, drawnFor: _d, videoUrl: _v, videoTask: _t, clipError: _c, audioUrl: _a, status: _s, version: _n, error: _e, ...b }) => b),
   endingCard: r.endingCard,
 });
@@ -107,6 +111,7 @@ const compact = (r) => JSON.stringify({
 // `onPlan(plan)` gets the directions that are whole so far, while the others are written.
 // → { first, directions: MORE of { name, line, [look]: { line, … } }, made: what it was planned for }
 const wordsOf = (x) => String(x || '').trim();
+const lightOff = (tag, all, count) => (all.length === count && all.every((p) => p.label && p.lightingQuality && p.paletteHex.length >= COLOURS[0] && p.paletteHex.length <= COLOURS[1] && p.paletteHex.every((h) => HEX.test(h))) ? [] : [`${tag} needs ${count} phase lines, each with a label, ${FACTS.colourCount} colours written #rrggbb and the light`]);
 const madeFor = (r, looks) => JSON.stringify([looks, r.colorArc.length, r.characterAnchors.map((a) => a.name)]);
 export const planFits = (plan, reel, looks) => plan.made === madeFor(reel, looks);
 export const planDirections = async ({ reel, looks }, { client, onPlan = () => {} }) => {
@@ -129,7 +134,7 @@ export const planDirections = async ({ reel, looks }, { client, onPlan = () => {
       });
       if (out.light) {
         out.light.phases = d.phases;
-        if (d.phases.length !== phases || !d.phases.every((p) => p.label && p.lightingQuality && p.paletteHex.length >= COLOURS[0] && p.paletteHex.length <= COLOURS[1] && p.paletteHex.every((h) => HEX.test(h)))) broken.push(`${tag} needs ${phases} phase lines, each with a label, ${FACTS.colourCount} colours written #rrggbb and the light`);
+        broken.push(...lightOff(tag, d.phases, phases));
       }
       if (out.sound) {
         out.sound.moods = d.moods;
@@ -217,6 +222,32 @@ export const writeDirection = async ({ reel, looks }, { client, onRows = () => {
   return value;
 };
 
+// The same teaser in another medium or look. → { name, line, texture, light, phases }
+export const planRemake = async ({ reel, medium, look }, { client }) => {
+  const { value } = await ask({
+    client,
+    effort: quickEffort(),
+    parse: readPlan,
+    system: await say('remake', { shape: (await Promise.all(['direction', 'texture', 'light'].map((k) => say(`shape-${k}`)))).join('\n') }),
+    prompt: await say('remake-user', { medium, look: look || await say('no-look'), reel: compact(reel) }),
+    check: ([d = { phases: [] }]) => ({
+      broken: [...['name', 'texture', 'light'].filter((k) => !wordsOf(d[k])).map((k) => `it has no ${k}`), ...lightOff('it', d.phases, reel.colorArc.length)],
+      off: [],
+      value: { name: d.name, line: d.line || '', texture: d.texture, light: d.light, phases: d.phases },
+    }),
+  });
+  return value;
+};
+
+// What the director's own pictures have in common, in words: how they are made, never what is in them.
+// → { medium, look }
+export const readLook = async (images, { client }) => {
+  const { content } = await client.reason({ systemPrompt: await say('read-look'), prompt: await say('read-look-user', { count: images.length }), images, modelId: getModel('reasoner'), reasoningEffort: quickEffort() });
+  const { medium = '', look = '' } = readLookLines(content);
+  if (!look) throw new Error('The look of these pictures could not be read.');
+  return { medium, look };
+};
+
 // The full descriptions of some beats' pictures. → Map id → { imagePrompt, negativeAvoidance, shows }
 export const describeBeats = async ({ reel, ids }, { client }) => {
   const banned = await bannedWords();
@@ -264,6 +295,11 @@ export const editTurn = async ({ bay, note, beatIds = [], phaseId = '' }, { clie
         if (!value.mix.name) broken.push('mix has no name');
         if (!Object.values(picks).length || !Object.values(picks).every((k) => keys.includes(k))) broken.push(`mix must name directions among ${keys.join(', ') || 'none: there is only one'}`);
       }
+      if (raw.remake) {
+        value.remake = { medium: wordsOf(raw.remake.medium), look: wordsOf(raw.remake.look) };
+        if (!value.remake.medium) broken.push('remake has no medium');
+        if (operations.length || raw.mix) broken.push('a remake stands alone, with no operations and no mix');
+      }
       if (!value.editorNote) broken.push('editorNote is empty');
       if (broken.length) return { broken, off: [], value };
       // Only what this answer makes worse is its problem: the director's own cuts may break a rule.
@@ -282,8 +318,11 @@ const picture = async ({ prompt, references = [], ratio: [w, h] }, { client, kee
   return out.cacheUrl || keep(out.url);
 };
 
-// A person or a thing the reel comes back to, on its own.
-export const drawAnchor = async (anchor, ctx) => picture({ prompt: await say(anchor.kind === 'person' ? 'anchor-person' : 'anchor-thing', { what: anchor.castingEnergy, material: anchor.wardrobeTexture, mark: anchor.keyVisualCue }), ratio: [1, 1] }, ctx);
+// How every picture of a reel is made: its medium, and what that means in this film.
+const madeOf = (reel) => [mediumOf(reel), reel.how?.texture || reel.made].filter(Boolean).join('. ');
+
+// A person or a thing the reel comes back to, on its own; one from another medium is made from its picture there.
+export const drawAnchor = async ({ anchor, reel }, ctx) => picture({ prompt: await say(anchor.from ? 'anchor-remade' : anchor.kind === 'person' ? 'anchor-person' : 'anchor-thing', { made: madeOf(reel), what: anchor.castingEnergy, material: anchor.wardrobeTexture, mark: anchor.keyVisualCue }), references: anchor.from ? [anchor.from] : [], ratio: [1, 1] }, ctx);
 
 // One still: its own words, with its phase's light and colours, and a picture of each anchor it shows.
 // `from` is its last still, which goes first. With `twin`, the same moment in another direction, only
@@ -292,22 +331,21 @@ export const drawBeat = async ({ reel, beat, from = null, twin = null, anchors =
   const phase = reel.colorArc.find((p) => p.id === beat.phaseId);
   if (!phase) throw new Error('This beat has no phase.');
   const ratio = reel.format.split(':').map(Number);
-  const light = { light: phase.lightingQuality, colours: phase.paletteHex.join(', ') };
-  const made = [reel.how?.lens, reel.how?.texture].filter(Boolean).join(' ');
-  const how = made ? await say('how', { how: made }) : '';
-  const avoid = beat.negativeAvoidance ? await say('avoid', { avoid: beat.negativeAvoidance }) : '';
-  if (twin) return picture({ prompt: await say('render-relit', { ...light, how: reel.how?.texture ? await say('how', { how: reel.how.texture }) : '', avoid }), references: [twin], ratio }, ctx);
-  const references = [...(from ? [from] : []), ...anchors.map((a) => a.imageUrl)];
-  const shown = await Promise.all(anchors.map((a, i) => say('shown', { n: i + (from ? 2 : 1), what: a.castingEnergy })));
-  const prompt = await say(from ? 'render-from-previous' : 'render', {
+  const first = twin || from;
+  const shown = await Promise.all(anchors.map((a, i) => say('shown', { n: i + (first ? 2 : 1), what: a.castingEnergy })));
+  const words = {
     prompt: beat.imagePrompt,
     shown: shown.join('\n'),
-    ...light,
-    how,
+    made: madeOf(reel),
+    medium: mediumOf(reel),
+    light: phase.lightingQuality,
+    colours: phase.paletteHex.join(', '),
+    how: reel.how?.lens ? await say('how', { how: reel.how.lens }) : '',
     frame: await say(ratio[0] < ratio[1] ? 'frame-tall' : 'frame-wide'),
-    avoid,
-  });
-  return picture({ prompt, references, ratio }, ctx);
+    avoid: beat.negativeAvoidance ? await say('avoid', { avoid: beat.negativeAvoidance }) : '',
+  };
+  const step = twin ? 'render-relit' : from ? 'render-from-previous' : 'render';
+  return picture({ prompt: await say(step, words), references: [...(first ? [first] : []), ...anchors.map((a) => a.imageUrl)], ratio }, ctx);
 };
 
 // ---- the reel taken into the film ----------------------------------------------------------------
@@ -334,7 +372,7 @@ export const planPlaces = async ({ reel, known = [] }, { client }) => {
   return value;
 };
 // A place on its own, with nobody in it, from the still that shows it.
-export const drawPlace = async ({ beat, words }, ctx) => picture({ prompt: await say('place', { words }), references: [beat.imageUrl], ratio: [16, 9] }, ctx);
+export const drawPlace = async ({ reel, beat, words }, ctx) => picture({ prompt: await say('place', { made: madeOf(reel), words }), references: [beat.imageUrl], ratio: [16, 9] }, ctx);
 
 // A beat's spoken line, by Seed Audio.
 export const speakLine = async (beat, { client }) => (await client.generateSpeech({ text: await say('voice', { line: beat.voiceLine, moment: [beat.imagePrompt, beat.subtext].filter(Boolean).join(' ') }) })).url;

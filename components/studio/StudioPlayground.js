@@ -403,8 +403,8 @@ const StudioPlayground = ({ projectStudio = null, onStudioChange, projectTitle =
     version: (ref, v, label) => toCanvas((x) => versionToCanvas(x, ref, v, label)),
   } : null;
 
-  const changeStyle = (style) => {
-    set((x) => ({ ...x, style: String(style || '').trim(), styleAt: Date.now() }));
+  const changeLook = ({ medium, style }) => {
+    set((x) => ({ ...x, medium: medium.trim(), style: style.trim(), styleAt: Date.now() }));
     if (get().elements.some((e) => pickedOf(e))) Message.info({ content: 'New plates follow this from now on. Plates already made keep their look.', duration: 5000 });
   };
   const title = String(projectTitle || '');
@@ -436,7 +436,7 @@ const StudioPlayground = ({ projectStudio = null, onStudioChange, projectTitle =
       ) : (
         <GenerationsView s={s} set={set} open={review} jobs={jobs} cancel={(name) => tool('cancel', { names: [name] }).catch((e) => Message.error(e.message))} />
       )}
-      {linked && (mode === 'direct' ? scope.type === 'scene' || scope.type === 'shot' : bar.parent || bar.source || bar.refs.length) && <GenerateBar s={s} bar={bar} setBar={setBar} onGenerate={generate} onEnhance={enhance} enhancing={actions.busy('Enhancing')} onBackToShot={() => barHome()} container={() => rootRef.current} setStyle={changeStyle} open={barOpen} setOpen={setBarOpen} />}
+      {linked && (mode === 'direct' ? scope.type === 'scene' || scope.type === 'shot' : bar.parent || bar.source || bar.refs.length) && <GenerateBar s={s} bar={bar} setBar={setBar} onGenerate={generate} onEnhance={enhance} enhancing={actions.busy('Enhancing')} onBackToShot={() => barHome()} container={() => rootRef.current} setLook={changeLook} open={barOpen} setOpen={setBarOpen} />}
       {view && <Viewer s={s} set={set} toast={toast} view={view} setView={setView} onPick={pickInView} onNote={note} onRework={rework} onFrame={frame} onFinal={final} onReject={rejectInView} canvas={canvas} />}
     </div>
   );

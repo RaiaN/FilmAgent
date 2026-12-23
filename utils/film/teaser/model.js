@@ -10,6 +10,7 @@
 //   videoTask?, clipError?, audioUrl?, status: 'idle'|'queued'|'generating'|'ready'|'error', error?, version: number }} TeaserBeat
 // @typedef {{ id, sourceScript, directorNote?, format: '9:16'|'16:9', visualThesis, hookQuestion,
 //   targetDurationMs, colorArc: ColorPhase[], characterAnchors: CharacterAnchor[], beats: TeaserBeat[],
+//   medium (what it is made in), made (how, laid over every picture), look (the director's words for it),
 //   endingCard: { text, durationMs }|null, nextMoves: string[] (notes the planner suggests), updatedAt }} TeaserReel
 // @typedef {{ id, label, note, reel: TeaserReel, createdAt }} TakeSnapshot
 // @typedef {{ reel: TeaserReel, takes: TakeSnapshot[], takeId, takeCount, on, chat: object[], seq, voice, at }} Bay
@@ -17,6 +18,8 @@
 //
 // `seq` only counts up. Ids and versions come from it, so a version is never used twice, in any take:
 // a picture that comes back lands only where its beat still has the version it was asked for.
+
+import { MEDIA } from '../medium';
 
 export const FORMATS = ['9:16', '16:9'];
 export const ROLES = ['hook', 'open_loop', 'hero_concept', 'escalation', 'contrast_hit', 'silence_hold', 'cliffhanger'];
@@ -50,7 +53,7 @@ const oneOf = (all) => `${all.slice(0, -1).join(', ')} or ${all[all.length - 1]}
 export const FACTS = {
   roles: oneOf(ROLES), motions: oneOf(MOTIONS), transitions: oneOf(TRANSITIONS), cues: oneOf(CUES), moods: oneOf(MOODS), hookCues: oneOf(HOOK_CUES), kinds: oneOf(KINDS), rowParts: ROW.length,
   beatCount: range(BEATS), phaseCount: range(PHASES), colourCount: range(COLOURS), reelMs: range(TOTAL_MS), reelSeconds: range(TOTAL_MS.map((x) => x / 1000)), beatMs: range(BEAT_MS),
-  hookMs: HOOK_MS, hookSeconds: HOOK_MS / 1000, sameMs: SAME_MS, heroBeats: HERO_BEATS, wideBeats: WIDE_BEATS, captionWords: CAPTION_WORDS, voiceWords: VOICE_WORDS, endingWords: ENDING_WORDS, places: PLACES,
+  hookMs: HOOK_MS, hookSeconds: HOOK_MS / 1000, sameMs: SAME_MS, heroBeats: HERO_BEATS, wideBeats: WIDE_BEATS, captionWords: CAPTION_WORDS, voiceWords: VOICE_WORDS, endingWords: ENDING_WORDS, places: PLACES, media: MEDIA.join(', '),
 };
 const OPERATIONS = ['update_thesis', 'update_tempo', 'update_phase', 'update_beat', 'add_beat', 'remove_beat', 'reorder_beats', 'set_ending', 'full_recut'];
 const PHASE_FIELDS = ['label', 'paletteHex', 'lightingQuality', 'audioMood'];
@@ -64,6 +67,8 @@ export const wordCount = (text) => (str(text) ? str(text).split(/\s+/).length : 
 export const pad = (n) => String(n).padStart(2, '0');
 export const HEX = /^#[0-9a-f]{6}$/i;
 
+// What a reel is made in. One that does not say was filmed.
+export const mediumOf = (reel) => reel.medium || MEDIA[0];
 export const emptyBay = () => ({ reel: null, takes: [], takeId: null, takeCount: 0, on: {}, chat: [], seq: 0, voice: false, at: 0 });
 export const totalMs = (reel) => reel.beats.reduce((t, b) => t + b.durationMs, 0) + (reel.endingCard?.durationMs || 0);
 
@@ -99,7 +104,7 @@ export const readReel = (raw, seq = 0) => {
     const id = next('b');
     return { id, order: i + 1, ...fields, phaseId: ids.get(fields.phaseId) || '', shows: seenIn(fields.imagePrompt, fields.shows.map((x) => ids.get(x) || ids.get(x.toLowerCase())), characterAnchors), status: 'idle', version: n };
   });
-  return { reel: { visualThesis: str(raw?.visualThesis), hookQuestion: str(raw?.hookQuestion), targetDurationMs: ms(raw?.targetDurationMs), colorArc, characterAnchors, beats, endingCard: readEnding(raw?.endingCard), nextMoves: list(raw?.nextMoves).map(str).filter(Boolean) }, seq: n };
+  return { reel: { visualThesis: str(raw?.visualThesis), hookQuestion: str(raw?.hookQuestion), ...(str(raw?.medium) ? { medium: str(raw.medium) } : {}), ...(str(raw?.made) ? { made: str(raw.made) } : {}), targetDurationMs: ms(raw?.targetDurationMs), colorArc, characterAnchors, beats, endingCard: readEnding(raw?.endingCard), nextMoves: list(raw?.nextMoves).map(str).filter(Boolean) }, seq: n };
 };
 
 // A picture's words without the ones the picture model should not get.

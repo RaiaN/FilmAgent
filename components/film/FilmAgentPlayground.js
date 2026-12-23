@@ -9,14 +9,16 @@ import { deleteFromLibrary, listLibrary } from '../../utils/film/libraryStore';
 import { UpdateNotice } from './UpdateNotice';
 import { Session } from './Session';
 import { Preview } from './Preview';
-import { ScriptView } from './ScriptView';
+import { AgentRail } from './teaser/AgentRail';
+import { TeaserView } from './teaser/TeaserView';
+import { useTeaser } from './teaser/useTeaser';
 import { EditImage } from './EditImage';
 import { EditVideo } from './EditVideo';
 import { FilmBlock } from './FilmBlock';
 import { Steps } from './Steps';
 
 // FILMAGENT: the session on the left drives everything; the right only shows the film and organises
-// it, and holds the director's script. The film is the project open in the app, the same one Studio
+// it, and holds the director's script and the teaser cut from it. The film is the project open in the app, the same one Studio
 // shows, and a new project starts with its first sentence.
 
 const postJson = async (path, body) => {
@@ -30,6 +32,8 @@ const tool = (name, args) => postJson('/api/film/tools', { tool: name, args });
 const SESSION_POLL_MS = 700;
 const FILM_POLL_MS = 1500;
 const SESSION_WIDTH = 460;
+const RAIL_WIDTH = 360;
+const NARROW = '(max-width: 767px)';
 const VIEWS = [['preview', 'Generations'], ['script', 'Script'], ['filmblock', 'FilmBlock']];
 
 // A result as a label change leaves it: its name, its tags, its shot.
@@ -74,6 +78,20 @@ const Head = ({ project }) => {
   );
 };
 
+// Whether the window is a phone's.
+const useNarrow = () => {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const m = window.matchMedia?.(NARROW);
+    if (!m) return undefined;
+    const follow = () => setNarrow(m.matches);
+    follow();
+    m.addEventListener?.('change', follow);
+    return () => m.removeEventListener?.('change', follow);
+  }, []);
+  return narrow;
+};
+
 export default function FilmAgentPlayground({ active = true, project = null }) {
   const id = project?.id || null;
   const [events, setEvents] = useState([]);
@@ -85,8 +103,6 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
   const [blockout, setBlockout] = useState(null);
   // the chat can be folded away, so the right side takes the whole width; it keeps running
   const [folded, setFolded] = useState(false);
-  // the Script tab shows the script, or the film's shots
-  const [onShots, setOnShots] = useState(false);
   const [studio, setStudio] = useState(emptyStudio());
   // the film's shots in order, each { code, title, planned, sheet }
   const [shots, setShots] = useState([]);
@@ -213,19 +229,6 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
       try { await tool('archive', { project: id, archived: on, ...(it.fromLibrary ? { urls: [it.file] } : { ids: [it.id] }) }); } finally { await refresh(); }
     });
   };
-  // A shot's text in the director's words: kept as they leave the box.
-  const setShotText = (code, text) => {
-    setShots((all) => all.map((x) => (x.code === code ? { ...x, text } : x)));
-    return inLine(async () => { try { await tool('set_shot_text', { project: id, shot: code, text }); } catch (e) { Message.error({ content: e.message, duration: 8000 }); } finally { await refresh(); } });
-  };
-  // Clearing a shot's blockouts archives every one of them; they come back from Archived.
-  const clearBlockouts = (codes) => {
-    const plans = results.filter((r) => r.form && codes.includes(r.shot || ''));
-    if (!plans.length) return Promise.resolve();
-    setResults((rs) => rs.filter((r) => !plans.includes(r)));
-    setAway((a) => ({ ...a, archived: [...plans, ...a.archived] }));
-    return inLine(async () => { try { await tool('archive', { project: id, archived: true, ids: plans.map((r) => r.id) }); } finally { await refresh(); } });
-  };
   const deleteArchived = (it) => inLine(async () => {
     const files = it.fromLibrary ? [it.file] : (await tool('forget_media', { project: id, ids: [it.id] })).files;
     const reports = [];
@@ -325,13 +328,21 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
     await tool('set_script', { project: id, script });
     await refresh();
   };
+  // each name in Cast & World with the picture picked for it
+  const plates = Object.fromEntries(studio.elements.filter((e) => !e.viewOf).map((e) => [e.name, e.versions?.find((v) => v.id === e.picked)]).filter(([, v]) => v?.cacheUrl || v?.url).map(([name, v]) => [name, v.cacheUrl || v.url]));
+  const teaser = useTeaser({ id, saved: studio.teaser, loaded, saveScript, plates, save: (film, kept) => tool('save_teaser', { project: film, teaser: kept }) });
+  const narrow = useNarrow();
+  // In the edit bay the reel's own Agent takes the chat's place; the chat goes on underneath.
+  const editing = view === 'script' && !workbench && !!teaser.bay.reel;
+  const aside = !folded && !(narrow && view === 'script');
   return (
     <div className="studio" style={{ position: 'relative', height: 'calc(100vh - 84px)', background: C.bg, border: '1px solid #000', borderRadius: 14, overflow: 'hidden', color: C.ink, textAlign: 'left' }}>
       <style dangerouslySetInnerHTML={{ __html: STUDIO_CSS }} />
-      <div style={{ display: 'grid', gridTemplateColumns: folded ? 'minmax(0, 1fr)' : `minmax(340px, ${SESSION_WIDTH}px) minmax(0, 1fr)`, height: '100%' }}>
-        <div style={{ borderRight: `1px solid ${C.line}`, minHeight: 0, display: folded ? 'none' : 'block' }}>
-          <Session events={events} busy={busy} say={say} canStop={atWork} stop={() => { if (planPhase === 'running') onPlan('stop'); if (busy) stop(); }} steps={plan && <Steps plan={plan} plates={platesOf(studio)} results={results} onPlan={onPlan} show={show} openScript={() => setView('script')} />} running={running.filter((r) => !plan?.steps.some((x) => x.key === r.step))} results={results} commands={commands} library={library} archived={away.archived} archivedMedia={away.archivedMedia} onArchive={archive} onDelete={deleteArchived} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onShowResult={show} onShowRunning={showRunning} onCancelRunning={cancel} head={<Head project={project} />} />
+      <div style={{ display: 'grid', gridTemplateColumns: !aside ? 'minmax(0, 1fr)' : editing ? `${RAIL_WIDTH}px minmax(0, 1fr)` : `minmax(340px, ${SESSION_WIDTH}px) minmax(0, 1fr)`, height: '100%' }}>
+        <div style={{ borderRight: `1px solid ${C.line}`, minHeight: 0, display: aside && !editing ? 'block' : 'none' }}>
+          <Session events={events} busy={busy} say={say} canStop={atWork} stop={() => { if (planPhase === 'running') onPlan('stop'); if (busy) stop(); }} steps={plan && <Steps plan={plan} plates={platesOf(studio)} results={results} onPlan={onPlan} show={show} shots={shots} />} running={running.filter((r) => !plan?.steps.some((x) => x.key === r.step))} results={results} commands={commands} library={library} archived={away.archived} archivedMedia={away.archivedMedia} onArchive={archive} onDelete={deleteArchived} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onShowResult={show} onShowRunning={showRunning} onCancelRunning={cancel} head={<Head project={project} />} />
         </div>
+        {aside && editing && <div style={{ borderRight: `1px solid ${C.line}`, minHeight: 0 }}><AgentRail teaser={teaser} head={<Head project={project} />} /></div>}
         <div style={{ minHeight: 0, minWidth: 0, display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, padding: '10px 16px', borderBottom: `1px solid ${C.line}` }}>
             <span role="button" aria-label={folded ? 'Show the chat' : 'Hide the chat'} aria-pressed={folded} className={`st-stage${folded && atWork ? ' st-pulse' : ''}`} onClick={() => setFolded((f) => !f)} style={{ padding: '6px 8px', borderRadius: 9, cursor: 'pointer', fontSize: 16, color: folded && atWork ? C.work : folded && planPhase === 'review' ? C.accent : C.text, display: 'inline-flex' }}>{folded ? <IconMenuUnfold /> : <IconMenuFold />}</span>
@@ -346,7 +357,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
           <div style={{ minHeight: 0, minWidth: 0, overflow: 'hidden', display: 'grid' }}>
             {workbench && workbench.type === 'video' && <EditVideo key={open.id} result={workbench} words={open.words} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onCancel={cancelEdit} onUse={useVideoEdit} />}
             {workbench && workbench.type !== 'video' && <EditImage key={open.id} result={workbench} words={open.words} onCancel={cancelEdit} onUse={useEdit} />}
-            {!workbench && view === 'script' && <ScriptView key={id || 'none'} studio={studio} onSave={saveScript} loading={!!id && !loaded} results={results} say={ask} show={show} onClear={clearBlockouts} onText={setShotText} shots={shots} list={onShots} onList={setOnShots} />}
+            {!workbench && view === 'script' && <TeaserView key={id || 'none'} teaser={teaser} kept={String(studio.script || '')} onSave={saveScript} loading={!!id && !loaded} narrow={narrow} head={<Head project={project} />} />}
             {!workbench && view === 'preview' && <Preview results={results} onLabel={onLabel} onEdit={(name) => say(`/edit @${name}`)} onFinal={(name) => say(`Make @${name} final`)} onArchive={(r) => archive({ id: r.id }, true)} shots={shots} focus={focus} kindFocus={kindFocus} loading={!!id && !loaded} />}
             {/* FilmBlock stays mounted once opened, so its scene survives a look at another view */}
             {blockOpen.current && <div style={{ display: !workbench && view === 'filmblock' ? 'grid' : 'none', minHeight: 0, minWidth: 0 }}><FilmBlock key={id || 'none'} project={id} blockouts={results.filter((r) => r.form)} shots={shots} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} say={ask} show={show} tool={tool} ensure={() => tool('ensure_project', { project: id, name: project?.title || '' })} open={blockout} render={render} onRendered={onRendered} /></div>}

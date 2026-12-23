@@ -42,10 +42,6 @@ export const ROOT_CONFIG = {
   },
 };
 
-// ---- client-config override layer (localStorage; browser only) ----
-
-const STORAGE_KEY = 'film-agent-suite-config';
-
 const isObject = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
 const deepMerge = (base, override) => {
@@ -55,28 +51,6 @@ const deepMerge = (base, override) => {
     out[k] = isObject(base?.[k]) && isObject(override[k]) ? deepMerge(base[k], override[k]) : override[k];
   });
   return out;
-};
-
-export const getClientConfig = () => {
-  if (typeof window === 'undefined') return {};
-  try {
-    return JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '{}') || {};
-  } catch {
-    return {};
-  }
-};
-
-export const setClientConfig = (partial) => {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(deepMerge(getClientConfig(), partial)));
-  } catch { /* non-fatal */ }
-};
-
-export const resetClientConfig = () => {
-  if (typeof window !== 'undefined') {
-    try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* noop */ }
-  }
 };
 
 // ---- deployment overrides (the customer-shipping layer) --------------------------
@@ -130,8 +104,8 @@ const filmRuntime = () => {
   return { runtime: { ...(planner ? { reasonerSlot: planner } : {}), ...(effort ? { reasoningEffort: effort } : {}) } };
 };
 
-// Resolve the effective config: ROOT ← deployment (env / hydrated) ← client ← the film ← per-call.
-export const resolveConfig = (perCall = {}) => deepMerge(deepMerge(deepMerge(deepMerge(ROOT_CONFIG, { models: deployModelLayer() }), getClientConfig()), filmRuntime()), perCall || {});
+// Resolve the effective config: ROOT ← deployment (env / hydrated) ← the film ← per-call.
+export const resolveConfig = (perCall = {}) => deepMerge(deepMerge(deepMerge(ROOT_CONFIG, { models: deployModelLayer() }), filmRuntime()), perCall || {});
 
 // Non-throwing resolver (enumeration/config-route use): id or null.
 export const resolveModelId = (key, perCall) => resolveConfig(perCall).models[key] || null;
@@ -374,6 +348,8 @@ export const clampShotSeconds = (model, v) => (String(v) === AUTO_SECONDS
 // loudly with getModel's exact MODELARK_MODEL_SEEDANCE message.
 const VIDEO_SLOT_PREFERENCE = ['seedance25', 'seedance25Flash', 'seedance'];
 export const defaultVideoModelKey = () => filmModelOf('video') || VIDEO_SLOT_PREFERENCE.find((k) => resolveModelId(k)) || 'seedance';
+// A short clip at 720p: the quick slot first, unless the film has a model of its own.
+export const quickVideoModelKey = () => filmModelOf('video') || (resolveModelId('seedance25Flash') ? 'seedance25Flash' : defaultVideoModelKey());
 export const videoModelKeyOf = (picked) => (picked && VIDEO_MODEL_TRAITS[picked] ? picked : defaultVideoModelKey());
 // The image twin — one source for the default Seedream slot (no scattered literals).
 const IMAGE_SLOT_PREFERENCE = ['seedream55', 'seedreamPro'];

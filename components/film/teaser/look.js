@@ -1,0 +1,23 @@
+import { C, MONO } from '../../studio/ui';
+
+// The teaser's own type and motion, over Studio's colours.
+export const DISPLAY = 'ui-serif, "New York", "Iowan Old Style", "Songti SC", Georgia, serif';
+export const mono = { fontFamily: MONO, fontSize: 12 };
+export const chip = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '5px 11px', borderRadius: 999, border: `1px solid ${C.line}`, background: 'transparent', color: C.text, fontSize: 13, lineHeight: 1.4, cursor: 'pointer', fontFamily: 'inherit' };
+export const plain = { background: 'none', border: 0, padding: 0, margin: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textAlign: 'inherit' };
+export const TEASER_CSS = `
+.tr-stage .tr-over { opacity: 0; transition: opacity .18s; }
+.tr-stage:hover .tr-over, .tr-stage:focus-within .tr-over, .tr-stage[data-paused] .tr-over { opacity: 1; }
+.tr-stage:focus { outline: none; }
+.tr-stage button:focus-visible, .tr-beat:focus-visible { outline: 2px solid ${C.accent}; outline-offset: 2px; }
+@keyframes tr-line { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: none; } }
+.tr-line { animation: tr-line .16s cubic-bezier(.2,.9,.2,1) both; }
+@keyframes tr-touch { 0%, 45% { box-shadow: 0 0 0 2px ${C.accent}, 0 0 22px ${C.accent}; } 100% { box-shadow: 0 0 0 2px transparent, 0 0 22px transparent; } }
+.tr-touch { animation: tr-touch 1.8s ease-out; }
+.tr-tools { opacity: 0; pointer-events: none; transition: opacity .12s; }
+.tr-cell:hover .tr-tools, .tr-cell:focus-within .tr-tools { opacity: 1; pointer-events: auto; }
+.tr-swatch { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+`;
+export const Swatches = ({ colours, size = 14 }) => <span style={{ display: 'inline-flex', gap: 3 }}>{colours.map((c, i) => <span key={`${c}${i}`} className="tr-swatch" title={c} style={{ background: c, width: size, height: size }} />)}</span>;
+// A beat with no picture yet: its phase's colours.
+export const wash = (palette = []) => `linear-gradient(160deg, ${palette.join(', ') || '#1b1e23, #0e0f12'})`;

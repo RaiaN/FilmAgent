@@ -5170,7 +5170,7 @@ const FilmCanvasInner = ({ project, onUpdateProject, demoNonce, inject }) => {
             shotChanged(sh) ? { ...sh, figures: remapFigs(sh.figures), body: remapBody(sh.body) } : sh));
           return { ...n, data: { ...n.data, refs, shots, refsTouched: true } };
         }
-        if (removedIndex != null && panelId && n.parentId === panelId && n.data?.keyframe) {
+        if (removedIndex != null && panelId && String(n.id).startsWith(`${panelId}-`) && n.data?.keyframe) {
           if (!shotChanged(n.data)) return n;
           const hasStill = !!(n.data.url || n.data.cacheUrl);
           return { ...n, data: { ...n.data, figures: remapFigs(n.data.figures), body: remapBody(n.data.body), ...(hasStill ? { staleStill: true } : {}) } };

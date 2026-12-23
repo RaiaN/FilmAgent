@@ -120,7 +120,7 @@ const CanvasPlayground = ({ formValues, setFormValues, onProjectTitle, onStudioL
           prefetchCloudMedia(r.media);
           Message.success(`Restored “${r.name || 'Untitled'}” from cloud autosave${r.savedAt ? ` (${new Date(r.savedAt).toLocaleTimeString()})` : ''}`);
           return;
-        } catch { /* stale pointer / TOS unavailable — fall through to scratch */ }
+        } catch (e) { if (!cancelled) Message.error({ content: `Could not open your last film: ${e.message}. This is a new, empty one; use Open to try again.`, duration: 10000 }); }
       }
       if (!cancelled && !projectStateRef.current) adopt(makeScratch());
     })();

@@ -25,7 +25,7 @@ export const createPlanRunner = ({ read, change, call, settle, cancelQueued, isN
   const steady = async (work) => {
     for (let i = 0; ; i += 1) {
       try { return await work(); } catch (e) { // eslint-disable-line no-await-in-loop
-        if (i >= STORE_WAITS || /There is no film/.test(e.message)) throw e;
+        if (i >= STORE_WAITS || !isNetworkError(e.message)) throw e;
         await sleep(STORE_WAIT_MS); // eslint-disable-line no-await-in-loop
       }
     }

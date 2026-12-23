@@ -10,11 +10,8 @@ import { EditImage } from '../components/film/EditImage';
 import { EditVideo } from '../components/film/EditVideo';
 import { DRAWER_TABS, RefField, drawerItemsOf, resultOf } from '../components/film/RefPicker';
 import RefDrawer from '../components/film/canvas/RefDrawer';
-import { ScriptView } from '../components/film/ScriptView';
 import { labelled } from '../components/film/FilmAgentPlayground';
 import { FILM_TOOLS } from '../utils/film/tools';
-import { applyShotList } from '../utils/film/studio/layout';
-import { emptyStudio, scriptHash } from '../utils/film/studio/model';
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 Element.prototype.scrollIntoView = () => {};
@@ -426,7 +423,7 @@ describe('the session', () => {
   });
   test('a finished step is reviewed on the step itself: one of several is picked, and nothing in the list is a step for the director', async () => {
     const onPlan = jest.fn(async () => {});
-    const { box } = await mount(<Steps plan={TASK} plates={{}} results={JARS} onPlan={onPlan} show={() => {}} openScript={() => {}} />);
+    const { box } = await mount(<Steps plan={TASK} plates={{}} results={JARS} onPlan={onPlan} show={() => {}} />);
     expect([...box.querySelectorAll('[data-title]')].map((x) => x.textContent)).toEqual(['Make 2 pictures', 'Render a draft, 5 s']);
     expect(box.querySelector('[data-approve]')).toBe(null);
     await act(async () => { box.querySelector('[data-pick="R2"]').click(); });
@@ -493,183 +490,9 @@ describe('after a reset', () => {
   });
 });
 
-describe('the script tab', () => {
-  const type = async (box, text) => {
-    const area = box.querySelector('textarea');
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, text);
-      area.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    return area;
-  };
-  test("it holds the director's script, word for word, to edit", async () => {
-    const script = 'EXT. FARM – DAY\n\nMia runs with the kite.';
-    const { box } = await mount(<ScriptView studio={{ ...emptyStudio(), script }} onSave={async () => {}} />);
-    expect(box.querySelector('textarea').value).toBe(script);
-    expect(box.querySelector('[data-state]').textContent).toBe('Saved');
-  });
-  test('a film with no script shows an empty page and says a film can have none', async () => {
-    const { box } = await mount(<ScriptView studio={emptyStudio()} onSave={async () => {}} />);
-    expect(box.querySelector('textarea').value).toBe('');
-    expect(box.querySelector('textarea').placeholder).toBe('Paste or type your script. A film can have none.');
-    expect(box.querySelector('[data-state]').textContent).toBe('');
-    expect((await mount(<ScriptView studio={emptyStudio()} loading />)).box.textContent).toBe('Opening the film…');
-  });
-  test('what is typed is saved as typed, once, when typing stops', async () => {
-    jest.useFakeTimers();
-    const onSave = jest.fn(async () => {});
-    const { box } = await mount(<ScriptView studio={emptyStudio()} onSave={onSave} />);
-    await type(box, 'EXT. FARM');
-    await type(box, 'EXT. FARM – DAY');
-    expect(onSave).not.toHaveBeenCalled();
-    expect(box.querySelector('[data-state]').textContent).toBe('Saving…');
-    await act(async () => { jest.advanceTimersByTime(700); });
-    expect(onSave.mock.calls).toEqual([['EXT. FARM – DAY']]);
-    jest.useRealTimers();
-  });
-  test('words changed back while a save is on its way are saved too, not lost', async () => {
-    jest.useFakeTimers();
-    const onSave = jest.fn(() => new Promise(() => {}));
-    const { box } = await mount(<ScriptView studio={{ ...emptyStudio(), script: 'A' }} onSave={onSave} />);
-    await type(box, 'A x');
-    await act(async () => { jest.advanceTimersByTime(700); });
-    await type(box, 'A');
-    await act(async () => { jest.advanceTimersByTime(700); });
-    expect(onSave.mock.calls).toEqual([['A x'], ['A']]);
-    expect(box.querySelector('[data-state]').textContent).toBe('Saving…');
-    jest.useRealTimers();
-  });
-  test('a save that fails says so and keeps the words on the page', async () => {
-    jest.useFakeTimers();
-    const { box } = await mount(<ScriptView studio={emptyStudio()} onSave={async () => { throw new Error('offline'); }} />);
-    await type(box, 'EXT. FARM – DAY');
-    await act(async () => { jest.advanceTimersByTime(700); });
-    expect(box.querySelector('[data-state]').textContent).toBe('Not saved: offline');
-    expect(box.querySelector('textarea').value).toBe('EXT. FARM – DAY');
-    jest.useRealTimers();
-  });
-  describe('its shots', () => {
-    // 010 planned with a sheet, two blockouts and takes; 020 planned with a sheet and a picked take;
-    // 025 not planned, one take; 030 planned with a sheet and nothing made; 040 planned, no sheet
-    const SHOTS = [
-      { code: '010', title: 'First title', planned: true, sheet: true, text: 'She opens the door.' },
-      { code: '020', title: 'Second title', planned: true, sheet: true },
-      { code: '025', title: '', planned: false, sheet: false },
-      { code: '030', title: 'Third title', planned: true, sheet: true },
-      { code: '040', title: 'Fourth title', planned: true, sheet: false },
-    ];
-    const film = { ...emptyStudio(), script: 'INT. ROOM – DAY' };
-    const results = [
-      { name: 'P1', type: 'plan', status: 'review', form: 'scene.json', url: 'p1.png', shot: '010', at: 2 },
-      { name: 'P2', type: 'plan', status: 'review', form: 'scene.json', url: 'p2.png', shot: '010', at: 3 },
-      { name: 'T1', type: 'video', status: 'review', poster: 't1.jpg', shot: '010', at: 4 },
-      { name: 'T2', type: 'video', status: 'failed', poster: 't2.jpg', shot: '010', at: 5 },
-      { name: 'T3', type: 'video', status: 'picked', poster: 'old.jpg', shot: '020', at: 1 },
-      { name: 'T4', type: 'video', status: 'review', poster: 'new.jpg', shot: '020', at: 9 },
-      { name: 'T5', type: 'video', status: 'review', poster: 't5.jpg', shot: '025', at: 6 },
-      { name: 'R6', type: 'image', status: 'review', url: 'r6.png', shot: '', at: 7 },
-    ];
-    const open = async (studio = film, shots = SHOTS, rows = results) => {
-      const said = []; const shown = []; const cleared = []; const texts = [];
-      const Both = () => { const [on, setOn] = React.useState(false); return <ScriptView studio={studio} onSave={async () => {}} results={rows} say={(x) => said.push(x)} show={(x) => shown.push(x)} onClear={(x) => cleared.push(x)} onText={(c, t) => texts.push([c, t])} shots={shots} list={on} onList={setOn} />; };
-      const { box } = await mount(<Both />);
-      const to = async (label) => act(async () => { box.querySelector(`[data-way="${label}"]`).click(); });
-      return { box, said, shown, cleared, texts, to };
-    };
-    const rowsOf = (box) => [...box.querySelectorAll('[data-shot]')].map((r) => [r.querySelector('[data-code]').textContent, r.querySelector('[data-title]')?.textContent || '']);
-    test('a film with a script switches between the script and its shots; a film with neither has no switch', async () => {
-      const { box, to } = await open();
-      expect(box.querySelector('textarea')).not.toBeNull();
-      await to('Shots');
-      expect(box.querySelector('textarea[aria-label="Script"]')).toBeNull();
-      expect(rowsOf(box)).toEqual([['010', 'First title'], ['020', 'Second title'], ['025', ''], ['030', 'Third title'], ['040', 'Fourth title']]);
-      await to('Script');
-      expect(box.querySelector('textarea')).not.toBeNull();
-      expect((await open(emptyStudio(), [])).box.querySelector('[data-way]')).toBeNull();
-    });
-    test('a film with no script but with shots lists them, each with its Block out tile', async () => {
-      const { box, to } = await open(emptyStudio(), [SHOTS[2]]);
-      await to('Shots');
-      expect(rowsOf(box)).toEqual([['025', '']]);
-      expect(box.querySelector('[data-shot="025"] [data-blockout]').textContent).toBe('Block out');
-      expect(box.querySelector('button')).toBeNull();
-    });
-    test('a row shows its newest finished blockout and nothing else: no take, no storyboard', async () => {
-      const extra = [
-        { name: 'P7', type: 'plan', status: 'review', form: 'scene.json', url: 'p7.png', shot: '040', at: 8 },
-        { name: 'R9', type: 'image', status: 'review', url: 'board.png', shot: '010', tags: ['storyboard'], at: 11 },
-      ];
-      const { box, to } = await open(film, SHOTS, [...results, ...extra]);
-      await to('Shots');
-      const picture = (code) => box.querySelector(`[data-shot="${code}"] img`)?.getAttribute('src') || '';
-      expect(['010', '020', '025', '030', '040'].map(picture)).toEqual(['p2.png', '', '', '', 'p7.png']);
-      expect(box.querySelectorAll('[data-blockout]').length).toBe(3);
-    });
-    test('a click opens the shot’s newest blockout in FilmBlock, or asks the agent to block out the shot', async () => {
-      const { box, to, said, shown } = await open();
-      await to('Shots');
-      for (const code of ['010', '020', '025', '030', '040']) await act(async () => { box.querySelector(`[data-shot="${code}"] [data-blockout-tile]`).click(); });
-      expect(shown).toEqual(['P2']);
-      expect(said).toEqual(['Block out shot 020', 'Block out shot 025', 'Block out shot 030', 'Block out shot 040']);
-    });
-    test('a planned shot shows its text; Edit opens it in a box, which builds nothing, and the words are kept as they leave the box', async () => {
-      const { box, to, said, texts } = await open();
-      await to('Shots');
-      expect(box.querySelector('[data-shot="010"] [data-text]').textContent).toBe('She opens the door.');
-      expect(box.querySelector('[data-shot="010"] textarea')).toBeNull();
-      expect(box.querySelector('[data-shot="025"] [data-text]')).toBeNull();
-      await act(async () => { box.querySelector('[data-shot="010"] [data-edit]').click(); });
-      const area = box.querySelector('[data-shot="010"] textarea[data-text]');
-      expect(area.value).toBe('She opens the door.');
-      const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
-      await act(async () => { set.call(area, 'She kicks the door open.'); area.dispatchEvent(new Event('input', { bubbles: true })); });
-      await act(async () => { area.dispatchEvent(new FocusEvent('focusout', { bubbles: true })); });
-      expect(said).toEqual([]);
-      expect(texts).toEqual([['010', 'She kicks the door open.']]);
-      expect(box.querySelector('[data-shot="010"] textarea')).toBeNull();
-    });
-    test('Clear on a blocked out shot archives its blockouts, and Clear all blockouts archives every one, the shots staying', async () => {
-      const { box, to, cleared } = await open();
-      await to('Shots');
-      await act(async () => { box.querySelector('[data-shot="010"] [data-clear]').click(); });
-      expect(box.querySelector('[data-shot="020"] [data-clear]')).toBeNull();
-      await act(async () => { box.querySelector('[data-clear-all]').click(); });
-      expect(cleared).toEqual([['010'], ['010', '020', '025', '030', '040']]);
-    });
-    test('shots that only results carry are no breakdown: the breakdown is still offered above them', async () => {
-      const { box, to, said } = await open(film, [{ code: '060', title: '', planned: false, sheet: false }], []);
-      await to('Shots');
-      expect(rowsOf(box)).toEqual([['060', '']]);
-      await act(async () => { box.querySelector('[data-break-down]').click(); });
-      expect(said).toEqual(['Break down the script']);
-    });
-    test('a film that is broken down keeps the one button, which asks to break it down again', async () => {
-      const { box, to, said } = await open();
-      await to('Shots');
-      expect(box.querySelector('[data-start-over]')).toBeNull();
-      await act(async () => { box.querySelector('[data-break-down]').click(); });
-      expect(said).toEqual(['Break down the script again']);
-    });
-    test('a script with no shots yet offers its breakdown, said to the agent', async () => {
-      const { box, to, said } = await open(film, []);
-      await to('Shots');
-      expect(box.querySelector('[data-shot]')).toBeNull();
-      await act(async () => { box.querySelector('button').click(); });
-      expect(said).toEqual(['Break down the script']);
-    });
-  });
-  test('a script edited after its shots were made says so', async () => {
-    const script = 'EXT. FARM – DAY\nMia runs.';
-    const fresh = { ...emptyStudio(), script, shotList: { scriptHash: scriptHash(script) } };
-    expect((await mount(<ScriptView studio={fresh} onSave={async () => {}} />)).box.querySelector('[data-stale]')).toBeNull();
-    const { box } = await mount(<ScriptView studio={{ ...fresh, script: `${script} Fast.` }} onSave={async () => {}} />);
-    expect(box.querySelector('[data-stale]').textContent).toBe('The script changed after its shots were made.');
-  });
-});
-
 describe('session lines', () => {
   test('every tool the agent calls reads as plain words', () => {
-    const internal = ['settle_renders', 'results', 'read_transcript', 'save_transcript', 'merge_film', 'archive', 'forget_media', 'write_screenplay', 'set_script', 'save_blockout', 'save_blockout_video', 'set_plan'];
+    const internal = ['settle_renders', 'results', 'read_transcript', 'save_transcript', 'save_teaser', 'merge_film', 'archive', 'forget_media', 'write_screenplay', 'set_script', 'save_blockout', 'save_blockout_video', 'set_plan'];
     const raw = FILM_TOOLS.map((t) => t.name).filter((n) => !internal.includes(n)).filter((n) => stepText({ tool: n, args: {} }) === n);
     expect(raw).toEqual([]);
     expect(stepText({ tool: 'render_blockout', args: { name: 'P3' } })).toBe('Films the blockout P3');

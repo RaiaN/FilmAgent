@@ -92,6 +92,8 @@ export const mergeStudio = (server, local) => {
     archivedMedia: later(server.archivedMedia, local.archivedMedia),
     // the plan is saved whole, by what runs it: the later one stands
     ...(server.plan || local.plan ? { plan: (server.plan?.at || 0) > (local.plan?.at || 0) ? server.plan : local.plan || server.plan } : {}),
+    // so is the Script tab's teaser
+    ...(server.teaser || local.teaser ? { teaser: (server.teaser?.at || 0) > (local.teaser?.at || 0) ? server.teaser : local.teaser || server.teaser } : {}),
     brief: mergeContainer(server.brief, local.brief, removed),
     cut: mergeContainer(server.cut, local.cut, removed),
     unplaced: mergeContainer(server.unplaced, local.unplaced, removed, true),

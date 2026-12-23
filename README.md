@@ -34,8 +34,8 @@ The session is on the left. On the right, three tabs: Generations, Script and Fi
 
 | | |
 |---|---|
-| <img src="docs/media/readme-shots.jpg" alt="Script tab: the film as numbered shots"> | <img src="docs/media/readme-plate.jpg" alt="Generations: a cast plate"> |
-| **Shots.** The script as numbered shots: 010, 020, 030. | **Cast.** One plate per person and place, reused by name. |
+| <img src="docs/media/readme-teaser.jpg" alt="Script tab: a teaser reel on its stage, with its beats beneath"> | <img src="docs/media/readme-plate.jpg" alt="Generations: a cast plate"> |
+| **Teaser.** The script as a 15 to 30 second reel of stills with motion, captions and sound. Change any beat by hand or tell its agent, or see it as a gallery. | **Cast.** One plate per person and place, reused by name. |
 | <img src="docs/media/readme-filmblock.jpg" alt="FilmBlock: a shot blocked out in 3D, seen through its camera, with the cut between three cameras on the timeline"> | <img src="docs/media/readme-storyboard.jpg" alt="Generations: a marker storyboard for shot 010"> |
 | **FilmBlock (optional).** A shot blocked out in 3D from its text and your references: people, moves, cameras and cuts. Change it by hand or tell its agent. | **Storyboard.** Each shot as marker sketches before anything is filmed. |
 

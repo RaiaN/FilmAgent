@@ -51,7 +51,7 @@ const Made = ({ rows, show }) => (
 );
 
 // The review: what the step made, big, and the director's word on it.
-const Review = ({ step, rows, show, openScript, onApprove }) => {
+const Review = ({ step, rows, show, shots, onApprove }) => {
   const choice = isChoice(step) && rows.length > 1;
   return (
     <div data-review={step.n} style={{ display: 'grid', gap: 12, marginTop: 10 }}>
@@ -69,7 +69,16 @@ const Review = ({ step, rows, show, openScript, onApprove }) => {
           ))}
         </div>
       )}
-      {step.tool === 'shot_list' && <span role="button" onClick={openScript} style={{ ...link, justifySelf: 'start', color: C.text }}>Read the shots in the Script tab</span>}
+      {step.tool === 'shot_list' && (
+        <div data-shot-list style={{ display: 'grid', gap: 10, maxHeight: 360, overflowY: 'auto' }}>
+          {shots.filter((x) => x.planned).map((x) => (
+            <div key={x.code} style={{ display: 'grid', gap: 2, fontSize: 13, lineHeight: 1.5 }}>
+              <span style={{ color: C.ink }}><span style={{ fontFamily: MONO, color: C.accent, marginRight: 8 }}>{x.code}</span>{x.title}</span>
+              <span style={{ color: C.text, whiteSpace: 'pre-wrap' }}>{x.text}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
         {!choice && <Button type="primary" size="small" data-approve onClick={() => onApprove()}>Approve</Button>}
         <span style={{ fontSize: 13, color: C.text }}>Want a change? Just say it.</span>
@@ -110,7 +119,7 @@ const Mark = ({ n, stand }) => {
 };
 const WORDS = { off: ['Off', C.muted], review: ['Your review', C.accent], failed: ['Failed', C.bad] };
 
-const Step = ({ step, plan, effect, stand, results, onPlan, show, openScript }) => {
+const Step = ({ step, plan, effect, stand, results, onPlan, show, shots }) => {
   const [open, setOpen] = useState(false);
   const made = results.filter((r) => r.step === step.key && !['failed', 'rejected'].includes(r.status)).sort((a, b) => a.at - b.at);
   const kept = stand === 'done' && isChoice(step) && step.picked?.length ? made.filter((r) => step.picked.includes(r.name)) : made;
@@ -137,13 +146,13 @@ const Step = ({ step, plan, effect, stand, results, onPlan, show, openScript }) 
         {open && <Details step={step} />}
         {!review && kept.length > 0 && <Made rows={kept} show={show} />}
       </div>
-      {review && <Review step={step} rows={made.filter((r) => step.results.includes(r.name))} show={show} openScript={openScript} onApprove={(name) => onPlan('run', { step: step.n, ...(name ? { picked: [name] } : {}) })} />}
+      {review && <Review step={step} rows={made.filter((r) => step.results.includes(r.name))} show={show} shots={shots} onApprove={(name) => onPlan('run', { step: step.n, ...(name ? { picked: [name] } : {}) })} />}
     </div>
   );
 };
 
 // `onPlan(action, fields)`: run, stop, switch or close.
-export const Steps = ({ plan, plates, results, onPlan, show, openScript }) => {
+export const Steps = ({ plan, plates, results, onPlan, show, shots = [] }) => {
   const effects = planEffects(plan, plates);
   const phase = phaseOf(plan, effects);
   const stands = new Map(plan.steps.map((x) => [x.n, standOf(plan, effects, x)]));
@@ -168,7 +177,7 @@ export const Steps = ({ plan, plates, results, onPlan, show, openScript }) => {
         <div data-plan-title style={{ fontSize: 15, fontWeight: 700, color: C.ink, lineHeight: 1.4 }}>{plan.title}</div>
         {phase === 'new' && <div style={{ fontSize: 13, color: C.text, lineHeight: 1.5 }}>Switch off what you don&apos;t want. You review each result before the next step uses it.</div>}
       </div>
-      {plan.steps.map((step) => <Step key={step.key} step={step} plan={plan} effect={effects.get(step.n)} stand={stands.get(step.n)} results={results} onPlan={onPlan} show={show} openScript={openScript} />)}
+      {plan.steps.map((step) => <Step key={step.key} step={step} plan={plan} effect={effects.get(step.n)} stand={stands.get(step.n)} results={results} onPlan={onPlan} show={show} shots={shots} />)}
       {(canDiscard || words) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 14px', padding: '11px 14px', borderTop: `1px solid ${C.line}` }}>
           {words && <span data-words style={{ fontSize: 13, color: C.text, lineHeight: 1.5 }}>{words}</span>}

@@ -7,6 +7,7 @@
 //   cut       assembled cuts (versions)
 //   threads   the conversation per scope: requests, deliveries, questions
 //   plan      the steps of a task the agent planned and code runs (see ../plan/plan.js)
+//   teaser    the Script tab's teaser reel, its takes and its talk (see ../teaser/model.js)
 //
 // Every crew deliverable is a VERSION in a container ({ versions, picked }) with a status:
 // running → review (new, waiting for the director) → picked · kept (seen, not the pick) ·

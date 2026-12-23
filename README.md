@@ -68,3 +68,7 @@ NODE_USE_SYSTEM_CA=1 npm run dev
 Fill in `.env.local` before starting: the ModelArk API key and base URL (a standard ModelArk key, not an Agent Plan or Coding Plan one), the model slots, and the TOS keys, bucket and region. [`.env.example`](.env.example) explains each one.
 
 Open http://localhost:3000. Deploying for a team: [DEPLOYMENT.md](DEPLOYMENT.md).
+
+## License
+
+[MIT](LICENSE)

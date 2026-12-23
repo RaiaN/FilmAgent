@@ -3,6 +3,7 @@
   "version": "2.5.0",
   "private": true,
   "author": "BytePlus Team",
+  "license": "MIT",
   "description": "Starter kit for Seedream, Seedance, and Seed APIs",
   "main": "electron/main.js",
   "engines": {

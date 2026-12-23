@@ -492,7 +492,7 @@ describe('after a reset', () => {
 
 describe('session lines', () => {
   test('every tool the agent calls reads as plain words', () => {
-    const internal = ['settle_renders', 'results', 'read_transcript', 'save_transcript', 'save_teaser', 'merge_film', 'archive', 'forget_media', 'write_screenplay', 'set_script', 'save_blockout', 'save_blockout_video', 'set_plan'];
+    const internal = ['settle_renders', 'results', 'read_transcript', 'save_transcript', 'save_teaser', 'use_teaser', 'merge_film', 'archive', 'forget_media', 'write_screenplay', 'set_script', 'save_blockout', 'save_blockout_video', 'set_plan'];
     const raw = FILM_TOOLS.map((t) => t.name).filter((n) => !internal.includes(n)).filter((n) => stepText({ tool: n, args: {} }) === n);
     expect(raw).toEqual([]);
     expect(stepText({ tool: 'render_blockout', args: { name: 'P3' } })).toBe('Films the blockout P3');

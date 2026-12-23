@@ -404,7 +404,7 @@ const StudioPlayground = ({ projectStudio = null, onStudioChange, projectTitle =
   } : null;
 
   const changeStyle = (style) => {
-    set((x) => ({ ...x, style: String(style || '').trim() }));
+    set((x) => ({ ...x, style: String(style || '').trim(), styleAt: Date.now() }));
     if (get().elements.some((e) => pickedOf(e))) Message.info({ content: 'New plates follow this from now on. Plates already made keep their look.', duration: 5000 });
   };
   const title = String(projectTitle || '');

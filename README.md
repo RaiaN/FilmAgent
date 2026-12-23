@@ -30,12 +30,12 @@ FilmAgent is an agent loop built on Pi. There is no fixed pipeline: for each req
 
 ## In the app
 
-The session is on the left. On the right, three tabs: Generations, Script and FilmBlock.
+The session is on the left. On the right, three tabs: Generations, Concept and FilmBlock.
 
 | | |
 |---|---|
-| <img src="docs/media/readme-teaser.jpg" alt="Script tab: one teaser in several directions, the same beat in the same column"> | <img src="docs/media/readme-plate.jpg" alt="Generations: a cast plate"> |
-| **Teaser.** The script as a 15 to 30 second reel of stills with motion, captions and sound, cut in four directions. Choose what varies: character, light and colour, lens and distance, texture, sound. Compare them beat by beat, mix them, and keep one look for the film. Change any beat by hand or tell its agent. | **Cast.** One plate per person and place, reused by name. |
+| <img src="docs/media/readme-teaser.jpg" alt="Concept tab: a teaser on a large stage, its other directions beside it at the same moment"> | <img src="docs/media/readme-plate.jpg" alt="Generations: a cast plate"> |
+| **Teaser.** The script as a 15 to 30 second reel of stills with motion, captions and sound, cut in four directions. Choose what varies: character, light and colour, lens and distance, texture, sound. Compare them beat by beat, mix them, change any beat by hand or tell its agent. Use one in the film: its look, cast, places and pictures. Save it as an MP4. | **Cast.** One plate per person and place, reused by name. |
 | <img src="docs/media/readme-filmblock.jpg" alt="FilmBlock: a shot blocked out in 3D, seen through its camera, with the cut between three cameras on the timeline"> | <img src="docs/media/readme-storyboard.jpg" alt="Generations: a marker storyboard for shot 010"> |
 | **FilmBlock (optional).** A shot blocked out in 3D from its text and your references: people, moves, cameras and cuts. Change it by hand or tell its agent. | **Storyboard.** Each shot as marker sketches before anything is filmed. |
 

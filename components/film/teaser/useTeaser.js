@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createBrowserClient } from '../../../utils/film/core/client';
 import { anchorIn, asFirst, directionReel, keyBeats, landWords, lend, lenderOf, lookOf, mixedReel, nextKey, openStrip, reelOf, stripsOf } from '../../../utils/film/teaser/directions';
-import { bannedWords, cutReel, describeBeats, drawAnchor, drawBeat, editTurn, mendNote, planDirections, planFits, speakLine, startClip, waitClip, writeDirection } from '../../../utils/film/teaser/editor';
+import { bannedWords, cutReel, describeBeats, drawAnchor, drawBeat, drawPlace, editTurn, mendNote, planDirections, planPlaces, planFits, speakLine, startClip, waitClip, writeDirection } from '../../../utils/film/teaser/editor';
+import { itemsOf, ofReel } from '../../../utils/film/teaser/carry';
 import { addBeside, addTake, applyOperations, blankReel, emptyBay, grown, jobKey, landAnchor, landMedia, landVoice, packBay, restoreTake, settled, unpackBay } from '../../../utils/film/teaser/model';
+import { DISPLAY } from './look';
+import { saveVideo } from '../../../utils/film/teaser/video';
+import { downloadMedia } from '../../../utils/film/mediaDownload';
 
 // THE EDIT BAY'S STATE, held by the page so pictures keep arriving while another tab is open: the
 // reel, its takes, its talk, and the media being made. This page's copy is the one worked on; a newer
@@ -24,7 +28,7 @@ const post = async (path, body) => {
 const register = (body) => post('/api/film/preserve', body);
 const keep = async (url) => (await post('/api/film/media', { url })).url;
 
-export const useTeaser = ({ id, saved, loaded, save, saveScript, saveLook, plates = {}, client: given = null, preserve = register }) => {
+export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () => {}, plates = {}, places = [], client: given = null, preserve = register, render = saveVideo, download = downloadMedia }) => {
   const client = useMemo(() => given || createBrowserClient(), [given]);
   const [bay, setBay] = useState(emptyBay());
   const now = useRef(bay);
@@ -46,6 +50,14 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, saveLook, plate
   // 'reel' | 'gallery': the reel playing, or its stills as a scroll
   const [view, setView] = useState('reel');
 
+  // what the reel on screen would bring into the film
+  const [carry, setCarry] = useState(null);
+  const held = useRef(null);
+  // the video being rendered: { done: percent|null, problem }
+  const [video, setVideo] = useState(null);
+  const rendering = useRef(null);
+  const showCarry = useCallback((next) => { held.current = next; setCarry(next); }, []);
+
   // what waits for the reel to come this far
   const waiting = useRef([]);
   const show = (next) => {
@@ -58,7 +70,7 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, saveLook, plate
   };
   const when = (test, then) => { if (test(now.current)) then(); else waiting.current.push({ test, then }); };
   const outside = useRef({});
-  outside.current = { save, saveScript, saveLook, plates, preserve };
+  outside.current = { save, saveScript, use, plates, places, preserve };
   const timer = useRef(null);
   const flush = useCallback((of) => {
     clearTimeout(timer.current);
@@ -199,6 +211,8 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, saveLook, plate
     writing.current = null;
     setAsked(null);
     setVarying(null);
+    showCarry(null);
+    rendering.current?.abort();
     waiting.current = [];
     film.current = id;
     queue.current = [];
@@ -212,7 +226,7 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, saveLook, plate
     setTouched({ ids: [], at: 0 });
     setSelected(nothing);
     setView('reel');
-  }, [id, flush]);
+  }, [id, flush, showCarry]);
   useEffect(() => {
     if (!loaded || !saved || working || live.current.size || timer.current) return;
     if ((saved.at || 0) <= now.current.at) return;
@@ -327,14 +341,66 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, saveLook, plate
     open(now.current.on[key]);
     if (out.looks.length) writeStrip(set, key, out.looks);
   }, [put, open, writeStrip]);
-  // The direction on screen becomes the film's look.
-  const [lookProblem, setLookProblem] = useState('');
-  const [keeping, setKeeping] = useState(false);
-  const keepLook = useCallback(async () => {
-    setLookProblem('');
-    setKeeping(true);
-    try { await outside.current.saveLook(packBay(now.current), lookOf(now.current.reel)); } catch (e) { setLookProblem(e.message || String(e)); } finally { setKeeping(false); }
-  }, []);
+  // ---- into the film -----------------------------------------------------------------------------
+  // What the reel on screen would bring into the film: its people and things, its places drawn empty, its
+  // pictures. The director reads it and says what goes. Asked for once for a reel as it stands.
+  const patchCarry = useCallback((of, fn) => { if (held.current?.of === of) showCarry(fn(held.current)); }, [showCarry]);
+  const patchItem = useCallback((of, key, patch) => patchCarry(of, (c) => ({ ...c, items: c.items.map((x) => (x.key === key ? { ...x, ...patch } : x)) })), [patchCarry]);
+  const drawItem = useCallback((of, key) => {
+    const item = held.current?.items.find((x) => x.key === key);
+    if (!item) return;
+    patchItem(of, key, { status: 'generating', error: undefined });
+    const made = item.place ? drawPlace(item.place, { client, keep }) : anchorOf(item.anchor).then((a) => a.imageUrl);
+    made.then((url) => patchItem(of, key, { status: 'ready', url }), (e) => patchItem(of, key, { status: 'error', error: e.message || String(e) }));
+  }, [client, anchorOf, patchItem]);
+  const findPlaces = useCallback((of, reel) => {
+    patchCarry(of, (c) => ({ ...c, finding: true, lost: '' }));
+    const { places: known } = outside.current;
+    planPlaces({ reel, known }, { client }).then((all) => {
+      const fresh = all.filter((p) => !known.some((k) => k.toLowerCase() === p.name.toLowerCase()));
+      patchCarry(of, (c) => ({ ...c, finding: false, items: [...c.items, ...fresh.map((p) => ({ key: `place:${p.name}`, kind: 'location', name: p.name, description: p.words, place: p, status: 'generating', on: true }))] }));
+      fresh.forEach((p) => drawItem(of, `place:${p.name}`));
+    }, (e) => patchCarry(of, (c) => ({ ...c, finding: false, lost: e.message || String(e) })));
+  }, [client, drawItem, patchCarry]);
+  const openCarry = useCallback(() => {
+    const { reel } = now.current;
+    const of = ofReel(reel);
+    if (held.current?.of === of) { showCarry({ ...held.current, open: true }); return; }
+    const items = itemsOf(reel, outside.current.plates);
+    showCarry({ of, reel, open: true, style: lookOf(reel), styleOn: true, items, finding: false, lost: '', problem: '', saving: false });
+    items.filter((x) => x.status !== 'ready').forEach((x) => drawItem(of, x.key));
+    findPlaces(of, reel);
+  }, [showCarry, drawItem, findPlaces]);
+  const closeCarry = useCallback(() => showCarry({ ...held.current, open: false }), [showCarry]);
+  const flip = useCallback((key) => showCarry(key === 'style' ? { ...held.current, styleOn: !held.current.styleOn } : { ...held.current, items: held.current.items.map((x) => (x.key === key ? { ...x, on: !x.on } : x)) }), [showCarry]);
+  // one picture asked for again, or the places looked for again
+  const retryCarry = useCallback((key = '') => { const { of, reel } = held.current; if (key) drawItem(of, key); else findPlaces(of, reel); }, [drawItem, findPlaces]);
+  const useCarry = useCallback(async () => {
+    const { of, style, styleOn, items } = held.current;
+    patchCarry(of, (c) => ({ ...c, saving: true, problem: '' }));
+    try {
+      await outside.current.use({ ...(style && styleOn ? { style } : {}), items: items.filter((x) => x.on && x.url).map(({ kind, name, url, description }) => ({ kind, name, url, description })) });
+      patchCarry(of, (c) => ({ ...c, saving: false, open: false }));
+    } catch (e) { patchCarry(of, (c) => ({ ...c, saving: false, problem: e.message || String(e) })); }
+  }, [patchCarry]);
+  // The reel on screen as an MP4: kept in the film and downloaded.
+  const toVideo = useCallback(async (name) => {
+    const of = film.current;
+    const stop = new AbortController();
+    rendering.current = stop;
+    const mine = (next) => { if (rendering.current === stop) setVideo(next); };
+    setVideo({ done: 0, problem: '' });
+    let shown = 0;
+    try {
+      const { reel, voice } = now.current;
+      const out = await render({ reel, voice, font: DISPLAY, signal: stop.signal, onProgress: (p) => { const done = Math.floor(p * 100); if (done !== shown) { shown = done; mine({ done, problem: '' }); } } });
+      if (film.current !== of) return;
+      await outside.current.use({ items: [{ kind: 'video', name, ...out }] });
+      await download(out.url, name);
+      mine(null);
+    } catch (e) { mine(e.name === 'AbortError' ? null : { done: null, problem: e.message || String(e) }); } finally { if (rendering.current === stop) rendering.current = null; }
+  }, [render, download]);
+  const stopVideo = useCallback(() => rendering.current?.abort(), []);
 
   const mend = useRef(() => {});
   // Notes wait for each other, and for the cut being written.
@@ -440,5 +506,5 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, saveLook, plate
   const pickPhase = useCallback((phaseId) => setSelected((s) => (s.phaseId === phaseId ? nothing : { beatIds: [], phaseId })), []);
   const letGo = useCallback(() => setSelected(nothing), []);
 
-  return { bay, working, asked, varying, vary, writeStrip, open, keepLook, keeping, lookProblem, stopCut, problem, saveProblem, voiceProblem, touched, selected, view, setView, generate, say, change, draw, bringToLife, restore, setVoice, pick, pickPhase, letGo };
+  return { bay, working, asked, varying, vary, writeStrip, open, carry, openCarry, closeCarry, flip, retryCarry, useCarry, video, toVideo, stopVideo, stopCut, problem, saveProblem, voiceProblem, touched, selected, view, setView, generate, say, change, draw, bringToLife, restore, setVoice, pick, pickPhase, letGo };
 };

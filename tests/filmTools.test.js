@@ -76,6 +76,34 @@ const withPicture = async (s) => {
 };
 const film = (s) => s.cloud.get(PROJECT).project.studio;
 
+describe('what the director takes from a teaser', () => {
+  const url = (n) => `/api/film/media?key=${String(n).repeat(32).slice(0, 32)}.png`;
+  test('the look, plates under their names, pictures and the video, in one save; nothing twice', async () => {
+    const s = studio();
+    await withPicture(s);
+    await s.tools.call('place', { project: PROJECT, name: 'R1', element: 'Ines', kind: 'character' });
+    const items = [{ kind: 'character', name: 'ines', url: url(1), description: 'a girl in a navy coat' }, { kind: 'prop', name: 'Wooden ferry', url: url(2) }, { kind: 'location', name: 'Salt flat', url: url(3) }, { kind: 'picture', name: 'B · Beat 3', url: url(4) }];
+    const out = await s.tools.call('use_teaser', { project: PROJECT, style: ' low sun, fine grain ', items });
+    expect(out.results.map((x) => [x.name, !!x.result])).toEqual([['ines', true], ['Wooden ferry', true], ['Salt flat', true], ['B · Beat 3', true]]);
+    const f = film(s);
+    expect(f.style).toBe('low sun, fine grain');
+    expect(f.elements.map((e) => [e.name, e.kind, e.versions.find((v) => v.id === e.picked).url])).toEqual([['Ines', 'character', url(1)], ['Wooden ferry', 'prop', url(2)], ['Salt flat', 'location', url(3)]]);
+    // the plate it had stays beside the new one
+    expect(f.elements[0].versions).toHaveLength(2);
+    expect(f.unplaced.versions.map((v) => v.label)).toEqual(['B · Beat 3']);
+    await s.tools.call('use_teaser', { project: PROJECT, items });
+    expect(film(s).elements.map((e) => e.versions.length)).toEqual([2, 1, 1]);
+    expect(film(s).unplaced.versions).toHaveLength(1);
+    expect(film(s).style).toBe('low sun, fine grain');
+    await s.tools.call('use_teaser', { project: PROJECT, items: [{ kind: 'video', name: 'Test teaser B', url: url(5).replace('png', 'mp4'), seconds: 18.6, width: 1920, height: 1080 }] });
+    const video = film(s).unplaced.versions.find((v) => v.kind === 'cut');
+    expect(video).toMatchObject({ label: 'Test teaser B', seconds: 18.6, width: 1920 });
+    // a teaser is no shot, and not the film's cut
+    expect([video.shot, film(s).cut.versions.length]).toEqual([undefined, 0]);
+    await expect(s.tools.call('use_teaser', { project: PROJECT, items: [{ kind: 'prop', name: 'Kite', url: 'https://elsewhere.com/a.png' }] })).rejects.toThrow('not in the media store');
+  });
+});
+
 describe('the tools', () => {
   test('every tool is described for a harness and has its code, and an unknown name is refused', async () => {
     const s = studio();

@@ -12,6 +12,7 @@ const palette = (all, after) => all.slice(0, all.length - after).flatMap(words);
 // The lines that are whole while the answer is still being written.
 export const finished = (text) => text.slice(0, text.lastIndexOf('\n') + 1);
 
+const TOLD = ROW.length - ROW.indexOf('shows');
 // A whole reel. → as readReel takes it, or null when there is nothing of one
 export const readCut = (text) => {
   const raw = { colorArc: [], characterAnchors: [], beats: [] };
@@ -20,8 +21,9 @@ export const readCut = (text) => {
     question: (x) => { raw.hookQuestion = x; },
     length: (x) => { raw.targetDurationMs = parseInt(x, 10) || 0; },
     phase: (x) => { const [id, label, ...rest] = cells(x); raw.colorArc.push({ id, label, paletteHex: palette(rest, 2), lightingQuality: rest[rest.length - 2] || '', audioMood: rest[rest.length - 1] || '' }); },
-    anchor: (x) => { const [id, name, castingEnergy, wardrobeTexture, keyVisualCue] = cells(x); raw.characterAnchors.push({ id, name, castingEnergy, wardrobeTexture, keyVisualCue }); },
-    beat: (x) => { const row = cells(x); row[ROW.indexOf('shows')] = words(row[ROW.indexOf('shows')]); raw.beats.push(row); },
+    anchor: (x) => { const [id, kind, name, castingEnergy, wardrobeTexture, keyVisualCue] = cells(x); raw.characterAnchors.push({ id, kind, name, castingEnergy, wardrobeTexture, keyVisualCue }); },
+    // who is in the picture and its words end the row, whatever stands empty before them
+    beat: (x) => { const all = cells(x); const row = all.length > ROW.length ? [...all.slice(0, ROW.length - TOLD), ...all.slice(-TOLD)] : all; row[ROW.indexOf('shows')] = words(row[ROW.indexOf('shows')]); raw.beats.push(row); },
     next: (x) => { raw.nextMoves = cells(x).filter(Boolean); },
     ending: (x) => { const [said, ms] = cells(x); raw.endingCard = said ? { text: said, durationMs: parseInt(ms, 10) || 0 } : null; },
   };
@@ -47,6 +49,9 @@ export const readPlan = (text) => {
   });
   return blocks;
 };
+
+// The places of a reel. → [{ name, beat (its number), words }]
+export const readPlaces = (text) => linesOf(text).filter(({ word }) => word === 'place').map(({ rest }) => { const [name, beat, ...told] = cells(rest); return { name, beat: parseInt(beat, 10) || 0, words: told.join(' ') }; });
 
 // Beats written anew: a row each, its number first, then `columns`. The words stand in their places; a
 // motion, a cut, a sound or a time is known by what it is, wherever it stands in the row.

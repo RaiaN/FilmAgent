@@ -1,40 +1,44 @@
 ---
 name: teaser-reel
-description: The Script tab's teaser. Reads the script and cuts a playable reel of fast beats, makes the same beats in other directions, then changes them from the director's notes.
+description: The Concept tab's teaser. Reads the script and cuts a playable reel of fast beats, makes the same beats in other directions, then changes them from the director's notes.
 ---
 
 # Teaser reel
 
-The Script tab's teaser. The first cut reads the script and writes the whole reel, read beat by beat while it is written: each beat's picture is drawn as soon as the beat is there. Each person or thing that comes back gets one picture that goes with every beat showing it. The same beats can then go in other directions, where only the looks the director let vary differ: one call plans them all, and one more for each writes its beats anew. Each turn answers only the changes. All of them carry the same `teaser-skills` step, word for word.
+The Concept tab's teaser. The first cut reads the script and writes the whole reel, read beat by beat while it is written: each beat's picture is drawn as soon as the beat is there. Each person or thing that comes back gets one picture that goes with every beat showing it. The same beats can then go in other directions, where only the looks the director let vary differ: one call plans them all, and one more for each writes its beats anew. Each turn answers only the changes. All of them carry the same `teaser-skills` step, word for word.
 
-Each `## step:` section is the text of one call. `{name}` placeholders are filled from the call's facts at call time. The lists and limits ({roles}, {motions}, {transitions}, {cues}, {moods}, {hookCues}, {beatCount}, {phaseCount}, {colourCount}, {reelMs}, {reelSeconds}, {beatMs}, {hookMs}, {hookSeconds}, {sameMs}, {heroBeats}, {captionWords}, {voiceWords}, {endingWords}) may stand in any step: they are written once, in `utils/film/teaser/model.js`, where the checks read them too.
+Each `## step:` section is the text of one call. `{name}` placeholders are filled from the call's facts at call time. The lists and limits ({roles}, {motions}, {transitions}, {cues}, {moods}, {hookCues}, {kinds}, {rowParts}, {beatCount}, {phaseCount}, {colourCount}, {reelMs}, {reelSeconds}, {beatMs}, {hookMs}, {hookSeconds}, {sameMs}, {heroBeats}, {wideBeats}, {captionWords}, {voiceWords}, {endingWords}) may stand in any step: they are written once, in `utils/film/teaser/model.js`, where the checks read them too.
 
 | Step | Does | Placeholders |
 |---|---|---|
 | teaser-skills | the rules both the first cut and every turn work by | {banned} |
+| stills | how a picture prompt is written, wherever one is, with the image model's own spec from its skill | {spec} |
 | banned | the words an image prompt may not use, by comma; code checks them | |
-| cut | the first cut (system) | {skills} |
+| cut | the first cut (system) | {skills} {stills} |
 | cut-user | the format, the director's note and the script | {format} {note} {script} |
 | no-note | stands for a cut with no note | |
 | vary | the plan of the other directions a teaser could go in (system); its parts are the looks the director let vary | {count} {looks} {first} {shape} |
 | vary-user | the reel the directions start from, and the script | {reel} {script} |
 | vary-character, vary-light, vary-lens, vary-texture, vary-sound | what each look means in the plan | |
 | shape-first, shape-direction, shape-character, shape-light, shape-lens, shape-texture, shape-sound | how each look is written in the plan | |
-| words | one direction's beats written anew (system) | {columns} {rules} |
+| words | one direction's beats written anew (system) | {columns} {rules} {stills} |
 | words-user | the direction, its people and things, and the beats it starts from | {direction} {anchors} {beats} {first} |
 | words-picture, words-lens, words-sound | the rules of what is written anew | {sum} |
 | directions | the directions a turn can see and mix | {directions} |
 | no-directions | stands for a reel that has none | |
-| pictures | the full descriptions of pictures a turn changed in one line (system) | {skills} |
+| pictures | the full descriptions of pictures a turn changed in one line (system) | {skills} {stills} |
 | pictures-user | the reel, the script and the beats to describe | {reel} {script} {beats} |
 | mend | the note of the turn that puts right the rules a new cut breaks | {problems} |
-| turn | one edit turn (system) | {skills} |
+| turn | one edit turn (system) | {skills} {stills} |
 | turn-user | the reel as it stands, the script, its directions, what is selected, the talk, the note | {reel} {script} {directions} {selected} {talk} {note} |
 | none-selected | stands for a turn with nothing selected | |
 | no-talk | stands for a first turn | |
 | retry | the one corrective ask, for either | {answer} {problems} |
 | outside | said when a change leaves the selection | {beats} |
-| anchor | the picture of a person or thing that comes back, which its beats are drawn from | {what} {material} {mark} |
+| anchor-person, anchor-thing | the picture of a person or thing that comes back, which its beats are drawn from | {what} {material} {mark} |
+| places | which places of the teaser the film needs a plate of, when a direction is taken into it (system) | {stills} {known} |
+| places-user | the teaser's stills, by number | {anchors} {stills_told} |
+| place | a place drawn empty, from the still that shows it | {words} |
 | shown | the line that names an anchor's picture among a beat's references | {n} {what} |
 | render | the picture prompt of a beat | {shown} {prompt} {light} {colours} {how} {frame} {avoid} |
 | render-relit | the picture prompt of a beat that keeps another direction's framing | {light} {colours} {how} {avoid} |
@@ -61,18 +65,37 @@ Each `## step:` section is the text of one call. `{name}` placeholders are fille
    - Place sharply contrasting scales/meanings back-to-back.
 5. **Specificity Beats "Cinematic"**
    - Ban in `imagePrompt`: {banned}.
-   - Demand concrete film details: unflattering focal length, awkward framing, worn props, practical light, color clash, reflections, calm foreground framing chaos.
+   - Demand concrete film details: unflattering focal length, worn props, practical light, color clash, reflections, calm foreground framing chaos.
 6. **Subtext Over Literal Nouns**
    - Derive `subtext` first, then choose a visual metaphor, contradiction, or withheld reveal—never literally illustrate script nouns.
    - Include >= {heroBeats} `hero_concept` beats unique to this script.
    - Embed `characterAnchors` traits directly into each relevant `imagePrompt`.
    - Keep `captionText` <= {captionWords} words (punchy shard or `""`); no narration paragraphs.
+7. **The World at Full Size**
+   - At least {wideBeats} beats are wide: the place from side to side, its horizon or its walls, the people small in it. One of them, in the first half, is the largest sight this script has.
+   - Close pictures earn their place between them. A detail is worth a beat only when a viewer who knows nothing of the story understands it alone.
 
 Check yourself before you answer:
 - Reject polite/slow Beat 1.
 - Reject 3 consecutive beats with the same `durationMs` (±{sameMs}ms), `motion`, or shot scale.
 - Reject adjacent `colorArc` phases that look interchangeable.
 - Reject beats depicting plot glue or generic AI art.
+- Reject a reel with fewer than {wideBeats} wide beats, and any beat that shows only a part of somebody or something.
+
+## step: stills
+
+How an `imagePrompt` is written, every time you write one. The picture model gets these words and nothing else: not the script, not the other beats. Where a picture has a `shot` and a `place` of its own, they are its first words.
+
+- The picture is on screen for about a second. In that second a stranger knows where this is, who or what it is, and what is happening. One place, one moment, one thing going on.
+- Short plain sentences in this order. First the shot scale in full words and a colon. Then the place, so that someone who never read the script could build it: what kind of place, inside or outside, the time of day, what stands in it; with nobody in it, it is deserted. Then who or what is in it, what they do with their body and hands, where they are in the picture and how large beside what is around them.
+- Whole things: a face comes with its head and shoulders, a hand with its arm and what it holds, a machine with enough of it to be known. Never a list of body parts, never half a face, never a scrap that could belong to anything.
+- Everyday names, in full every time: the model has not seen the beat where a thing was introduced. A word only this script knows, or a trade's name for a thing, is said as what a camera sees: its shape, its size, and how it is worn, held or used.
+- The model draws every noun it reads. What is out of the picture, blurred away, hidden or only hinted at is not named.
+- Things that cannot be together are not together: what is seen, the hour and the weather agree with the place.
+- The light, the colours and the film stock are added after your words: say only which lamp, fire, window or sky is in the picture.
+- The spec below is the picture model's own. Its order and its patterns hold; the shot scale still comes first, and the banned words stay out even where the spec uses them. What it says of adding nothing holds for the script: a place is described with what that script's place would have in it.
+
+{spec}
 
 ## step: banned
 
@@ -84,20 +107,22 @@ You are a trailer editor. You read a script and cut a teaser of {reelSeconds} se
 
 {skills}
 
+{stills}
+
 Answer in plain lines like these and nothing else, no JSON, every line opened by its own word, the parts of a row between | and an empty part written -:
 
 thesis: visualThesis
 question: hookQuestion
 length: targetDurationMs
 phase: id | label | #rrggbb #rrggbb #rrggbb | lightingQuality | audioMood
-anchor: id | name | castingEnergy | wardrobeTexture | keyVisualCue
-beat: phaseId | role | durationMs | motion | transitionIn | soundCue | sceneRef | subtext | captionText | voiceLine | imagePrompt | shows
+anchor: id | kind | name | castingEnergy | wardrobeTexture | keyVisualCue
+beat: phaseId | role | durationMs | motion | transitionIn | soundCue | sceneRef | subtext | captionText | voiceLine | shows | shot | place | imagePrompt
 ending: text | durationMs
 next: note | note | note
 
 - In this order: thesis, question, length, a line for each phase (the `colorArc`), a line for each of the `characterAnchors`, a line for each beat, ending, next. The ids are your own: p1, p2 for phases, c1, c2 for anchors.
-- visualThesis: the angle on this film in one sentence, not its plot. hookQuestion: the silent question beat 1 opens. targetDurationMs: a number, {reelMs}. label: 2 to 4 words. lightingQuality: where the light comes from and how it falls.
-- A beat has its 12 parts, always in this order, with no quotation marks around any of them. sceneRef is the script's own heading; subtext is why this beat, not what happens, at most 12 words.
+- visualThesis: the angle on this film in one sentence, not its plot. hookQuestion: the silent question beat 1 opens. targetDurationMs: a number, {reelMs}. label: 2 to 4 words. lightingQuality: the light alone, where it comes from, how hard, how bright and how warm it is; it is laid over every picture of its phase, inside and outside, so it names no thing, no dust, no place. The colours are those of the phase's own places in that light, so a phase of days has no night in it.
+- A beat has its {rowParts} parts, always in this order, with no quotation marks around any of them. sceneRef is the script's own heading; subtext is why this beat, not what happens, at most 12 words.
 - `next`: 2 or 3 notes the director could give on this very cut, of at most 5 words each.
 - The director watches this being written and waits for the first beat: everything before the first beat is short. At most: visualThesis 18 words, hookQuestion 10, lightingQuality 12, castingEnergy 8, wardrobeTexture 12, keyVisualCue 8; {colourCount} colours a phase.
 - {phaseCount} phases, in order. {beatCount} beats in playing order, each phase's beats together. The beats and the ending card together last {reelMs} ms: add them up before you answer.
@@ -107,13 +132,13 @@ next: note | note | note
 - `transitionIn`, how the beat arrives: {transitions}. Most cuts are hard_cut; flash_white at most twice.
 - `soundCue`: {cues}. A silence_drop cuts all sound for its beat. A riser swells through its beat into the next cut.
 - `audioMood`: {moods}. Neighbouring phases have different ones.
-- `imagePrompt` stands on its own: 30 to 50 words of what a camera sees, as one photograph from a finished film, its shot scale named first, then a colon. Compose it for the format given. The lower quarter carries captions: keep faces and what matters above it. Name people by how they look, never by name. No lettering, captions or logos in the picture.
-- `shows`: the ids of every one of the `characterAnchors` in the picture you just wrote, even far away or only a part of it. The picture model gets a picture of each: one left out comes back as somebody or something else. The ids with a space between them, or - when there is none.
-- `characterAnchors` holds every person, and every thing or place the reel comes back to. castingEnergy names the kind first, then for a person age, build and presence, for a thing its size and age. A thing has its material and colours as wardrobeTexture. keyVisualCue is the one mark it is known by, exact enough that two painters would paint the same one. Every garment and surface has its colour. At most 4, only those seen in two beats or more.
+- `shot`, `place` and `imagePrompt` are one picture, joined in this order for the picture model: what a camera sees, as one photograph from a finished film. `shot`: the shot scale, spelled out. `place`: 8 to 16 words, in every beat, also when it is the place of the beat before: what kind of place, what stands in it, the hour; one with nobody in it is called deserted. `imagePrompt`: 25 to 45 words: who or what is there, what they do, where in the picture and how large. Compose them for the format given. The lower quarter carries captions: keep faces and what matters above it. Name people by how they look, never by name. No lettering, captions or logos in the picture.
+- `shows`: the ids of every one of the `characterAnchors` in the picture, even far away or only a part of it, or where `place` only names it: a thing seen from outside in the distance, behind somebody or beside them is in the picture. Then the picture is written with them in it, and the ids never stand in its words. The picture model gets a picture of each: one left out comes back as somebody or something else. The ids with a space between them, or - when there is none.
+- `characterAnchors` holds every person, and every thing that could stand in a photo studio for its portrait, a vehicle or a tower too, that the reel comes back to. A landscape, a room or the sky is none: the pictures that show it say it in the same words. `kind`: {kinds}; anyone alive is a person. The `name` of a thing is two or three everyday words, one of them its material or colour, and `place` and `imagePrompt` call it by this whole name in every beat where it is seen from outside. castingEnergy says first who or what it is: for a person whether a man, a woman, a boy or a girl, then age, build and presence; for a thing its everyday name, then its size and age. A thing has its material and colours as wardrobeTexture. What a person wears or carries is said with where it sits on the body. keyVisualCue is the one mark it is known by, exact enough that two painters would paint the same one. Every garment and surface has its colour. At most 4, only those seen in two beats or more.
 - `captionText` and `voiceLine` are lines the script speaks, quoted exactly or cut short; `voiceLine` at most {voiceWords} words and only where a voice makes the cut stronger, on 3 beats at most. A beat is long enough to read or hear its line.
 - Most people watch without sound: 3 to 6 beats carry a caption, and a beat with a voiceLine carries its words as captionText too.
 - The ending is the last thing the audience reads: at most {endingWords} words, unresolved, and how long they stay. `ending: -` only when any words at all would weaken the last picture.
-- Write thesis, question, labels, subtext, captions and the ending card in the script's language, `imagePrompt` in English.
+- Write thesis, question, labels, subtext, captions and the ending card in the script's language, `shot`, `place` and `imagePrompt` in English.
 
 ## step: cut-user
 
@@ -170,7 +195,7 @@ The script:
 
 ## step: vary-lens
 
-- lens: the focal length, how far the camera stands and how high, how much is in focus, and how it moves. It holds for the whole film and changes every framing in it. No two directions, A among them, are alike in distance, height or how much of the picture the people fill.
+- lens: a way of seeing, held for the whole film: how high the camera stands, how near it dares to come to people, how deep the picture is sharp, and how it moves. It is no single distance: the film keeps its wide, its middle and its close pictures, and the line fits all of them. No millimetres, no metres. No two directions, A among them, are alike in height, nearness or how much of the picture the people fill.
 
 ## step: vary-texture
 
@@ -227,6 +252,8 @@ beat: its number | {columns}
 
 Every beat has its line. Where a list of words is given below, use only those words, spelled the same: when the direction asks for a move, a cut or a sound that is not listed, take the nearest one that is.
 
+{stills}
+
 {rules}
 
 ## step: words-user
@@ -243,12 +270,12 @@ Write these first, then the others: {first}
 
 ## step: words-picture
 
-- `imagePrompt` stands on its own: 30 to 50 words of what a camera sees, as one photograph from a finished film, its shot scale named first unless `framing` has it. It shows the same moment, action and place as the beat's picture does now, seen the way this direction sees it. Compose it for the reel's format. Name people by how they look, never by name, with the traits given above. Say nothing of light, colours or film stock: they are added. No lettering, captions or logos in the picture. In English.
+- `imagePrompt` stands on its own: 35 to 60 words of what a camera sees, as one photograph from a finished film, its shot scale named first unless `framing` has it. It shows the same moment, action and place, and the same people or nobody, as the beat's picture does now, seen the way this direction sees it. Compose it for the reel's format. Name people by how they look, never by name, with the traits given above. No lettering, captions or logos in the picture. In English.
 - `shows`: the ids of every one of the people and things above that is in the picture, even far away or in part, with a space between them, or - when none is.
 
 ## step: words-lens
 
-- `framing` comes first and decides the picture: at most 16 words, the shot scale, where the camera stands, and how much of the picture the people fill, as this direction's lens makes it. `imagePrompt` then goes on from it with what is seen, without saying the framing again. The farther and wider the lens, the smaller the people in their place; the nearer and longer, the less of them fits and the more of the rest is out of focus. Say what is cut off and what is out of focus. Never millimetres or metres. Shot scales still contrast from beat to beat, within what this lens does.
+- `framing` comes first and decides the picture: at most 16 words, the shot scale, where the camera stands, and how much of the picture the people fill, as this direction's lens makes it. `place` follows, at most 16 words: where this is, inside or outside, the hour; with nobody in it, deserted. `imagePrompt` goes on from both with what is seen, without saying them again. A wide beat stays wide and a close one close, each as this lens would take it: the farther and wider the lens, the smaller the people in their place; the nearer and longer, the more they fill it. Never millimetres or metres. Shot scales still contrast from beat to beat.
 - `motion`: {motions}, as this camera would move. Never the same three times in a row.
 
 ## step: words-sound
@@ -274,13 +301,15 @@ You describe the pictures of a teaser reel that is already cut. Each beat has it
 
 {skills}
 
+{stills}
+
 Answer with one JSON object and nothing else:
 
 { "beats": [{ "id": "the beat's id", "imagePrompt": "", "negativeAvoidance": "what this picture must not show, or empty", "shows": ["c1"] }] }
 
 - `shows`: the ids of the `characterAnchors` seen in the picture, even in part, or []. The picture model gets a picture of each.
 
-- `imagePrompt` stands on its own: 45 to 100 words of what a camera sees, as one photograph from a finished film, its shot scale named first, then a colon. Compose it for the format given. The lower quarter carries captions: keep faces and what matters above it. Name people by how they look, never by name, and give the traits `characterAnchors` has for a person or a thing in the same words each time they are seen, even in part. No lettering, captions or logos in the picture.
+- `imagePrompt` stands on its own: 45 to 100 words of what a camera sees, as one photograph from a finished film. Compose it for the format given. The lower quarter carries captions: keep faces and what matters above it. Name people by how they look, never by name, and give the traits `characterAnchors` has for a person or a thing in the same words each time they are seen, even in part. No lettering, captions or logos in the picture.
 - Beats that follow each other contrast in scale and in what they show, whoever describes them: read the ideas before and after yours.
 - Write in English.
 
@@ -307,6 +336,8 @@ You are the editor of a teaser reel: {beatCount} fast beats in {phaseCount} colo
 
 {skills}
 
+{stills}
+
 Answer with one JSON object and nothing else:
 
 { "editorNote": "", "operations": [], "followupChips": ["", ""] }
@@ -326,7 +357,7 @@ Answer with one JSON object and nothing else:
   - { "type": "full_recut", "directorNote": "", "format": "9:16", "reel": { visualThesis, hookQuestion, targetDurationMs, colorArc, characterAnchors, beats, endingCard } } only when the director asks for a new angle on the whole teaser. A recut stands alone, with no other operation, and its beats carry an `idea` each, one line of 8 to 20 words with the shot scale first, and no imagePrompt: that is written after.
 - Reach for tempo, order, motion, transition, sound and caption first: they are instant. Change a picture only when the picture is what is wrong.
 - When beats or a phase are selected, change only those, unless the note itself asks for more.
-- An `imagePrompt` stands on its own: 45 to 100 words of what a camera sees, as one photograph from a finished film, its shot scale named first, then a colon, composed for the reel's format, faces and what matters above the lower quarter. Name people by how they look, never by name, with the traits of `characterAnchors` in the same words each time. No lettering in the picture.
+- An `imagePrompt` stands on its own: 45 to 100 words of what a camera sees, as one photograph from a finished film, composed for the reel's format, faces and what matters above the lower quarter. Name people by how they look, never by name, with the traits of `characterAnchors` in the same words each time. No lettering in the picture.
 - role: {roles}. motion: {motions}. transitionIn: {transitions}. soundCue: {cues}. audioMood: {moods}. durationMs of a beat: {beatMs}.
 - In a recut a beat names its phase by the id you give that phase in `colorArc`.
 - Write to the director in the language of their note.
@@ -373,10 +404,43 @@ Correct them and answer again in full, in the same form. Change nothing else.
 
 These beats are not selected: {beats}. Leave them as they are, unless the director's note asks for them.
 
-## step: anchor
+## step: anchor-person
 
-A plain reference photograph, whole and sharp, in even neutral daylight, on an empty light grey ground: {what}. {material}. {mark}.
-A person stands facing the camera, seen from head to feet, with a calm face. A thing is seen whole, from its front side corner. Nothing and nobody else in the picture. No text, no letters, no borders.
+A plain reference photograph, whole and sharp, in even neutral daylight, in a bare photo studio with a light grey floor and wall: {what}. {material}. {mark}.
+Alone, standing, facing the camera, seen from head to feet, with a calm face. No text, no letters, no borders.
+
+## step: anchor-thing
+
+A catalogue photograph of one object on its own, whole and sharp, in even neutral daylight, on a bare light grey studio floor against a bare light grey wall: {what}. {material}. {mark}.
+Seen from its front corner, all of it inside the picture, the floor and the wall empty. No text, no letters, no borders.
+
+## step: places
+
+A director takes a teaser's look into their film. Each place the film goes back to needs one picture of it empty, which every later shot starts from. From the stills below, say which places those are.
+
+{stills}
+
+Answer in lines and nothing else, each place whole on one line, at most {places} of them, the ones most stills are in first:
+
+place: NAME | NUMBER | WORDS
+
+- NAME: what the script calls the place, 1 to 4 words, without the hour. The same place at another hour or from another side is one place, and a room is a place of its own. A place the film has already keeps the name it has there: {known}.
+- NUMBER: only the digits, of the still that shows most of this place with the fewest people in it.
+- WORDS: 25 to 45 words, in English, written as an `imagePrompt` is: a wide shot of that place with nobody in it, inside or outside, the hour of that still, what stands where, what it is made of. A vehicle or a thing that is only visiting is left out.
+
+## step: places-user
+
+The film's things and people, which are not places: {anchors}
+
+The stills, each with its number, its heading in the script and what it shows:
+
+{stills_told}
+
+## step: place
+
+Image 1 is a still from this film. Photograph the same place again with nobody in it, from edge to edge: the same ground, walls, sky and materials, the same hour, light and colours. {words}
+The place is deserted: no people, no animals, nobody far away.
+No text, letters or borders in the picture.
 
 ## step: shown
 
@@ -385,9 +449,10 @@ Image {n} is what this looks like: {what}. Wherever it is in the picture, it is 
 ## step: render
 
 A still from a finished film: one photograph, one view from edge to edge, never two pictures joined. {prompt}
+Who is in the picture is said above, all of them; where the words above name no one, the place is deserted.
 {shown}
-Light: {light}
-The colours in the picture lean to {colours}.
+The light, as it falls in this place: {light}
+Graded towards {colours}, over the place's own colours: sky, skin and ground stay what they are at this hour.
 {how}
 {frame}
 No text, letters, colour swatches or borders in the picture.
@@ -398,8 +463,9 @@ No text, letters, colour swatches or borders in the picture.
 Image 1 is the last version of this still. Keep its people, their faces and their clothes, and its place, wherever the description below agrees with them. Everything the description says differently changes: framing, action, light and colour follow the description, not Image 1.
 {shown}
 {prompt}
-Light: {light}
-The colours in the picture lean to {colours}.
+Who is in the picture is said above, all of them; where the words above name no one, the place is deserted.
+The light, as it falls in this place: {light}
+Graded towards {colours}, over the place's own colours: sky, skin and ground stay what they are at this hour.
 {how}
 {frame}
 No text, letters, colour swatches or borders in the picture.
@@ -416,7 +482,7 @@ No text, letters, colour swatches or borders in the picture.
 
 ## step: how
 
-How it is photographed: {how}
+How it is photographed, at the shot scale named above: {how}
 
 ## step: frame-tall
 

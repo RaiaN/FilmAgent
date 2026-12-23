@@ -2,14 +2,14 @@
 // beat by beat while it is written; a turn answers only operations, and a picture it changes in a
 // line is described by a call of its own. Other directions of a reel are planned in one call, and each
 // then writes its own beats. All get the same teaser skills, and one corrective ask. The words are skills/tools/teaser-reel/SKILL.md.
-import { promptStep } from '../skills';
+import { promptStep, requireSkillLine } from '../skills';
 import { defaultImageModelKey, editImageArea, getModel, getRuntime, quickEffort, quickVideoModelKey, sizeForAspect, videoTraits } from '../suiteConfig';
 import { fitText } from '../core/limits';
 import { parseJson } from '../core/director';
 import { animate } from '../core/operations';
 import { keyBeats, LOOKS, MORE, stripsOf } from './directions';
-import { finished, readCut, readPlan, readRows } from './lines';
-import { applyOperations, bannedIn, clean, COLOURS, FACTS, fitLength, flatAt, HEX, MOODS, operationProblems, outsideSelection, pad, readReel, reelProblems, tidy, totalMs, TOTAL_MS } from './model';
+import { finished, readCut, readPlaces, readPlan, readRows } from './lines';
+import { applyOperations, bannedIn, clean, COLOURS, FACTS, fitLength, flatAt, HEX, MOODS, operationProblems, outsideSelection, pad, PLACES, readReel, reelProblems, pictureWords, ROW, tidy, totalMs, TOTAL_MS } from './model';
 
 const FILE = 'teaser-reel';
 const SCRIPT_LIMIT = 400000;
@@ -24,6 +24,9 @@ const say = async (step, words = {}) => {
 export const bannedWords = async () => (await say('banned')).split(',').map((w) => w.trim()).filter(Boolean);
 // TEASER_SKILLS: the one copy both stages carry.
 export const teaserSkills = async () => say('teaser-skills', { banned: (await bannedWords()).map((w) => `\`${w}\``).join(', ') });
+
+// How a still is described: the same words wherever one is, with the image model's own skill in them.
+const stills = async () => say('stills', { spec: await requireSkillLine(defaultImageModelKey()) });
 
 const bullets = (lines) => lines.map((x) => `- ${x}`).join('\n');
 
@@ -70,12 +73,14 @@ export const cutReel = async ({ script, note = '', format = '9:16', seq = 0 }, {
       const has = raw ? [Object.keys(raw).length, raw.colorArc?.length, raw.characterAnchors?.length, raw.beats?.length].join() : '';
       if (has && has !== had) { had = has; onReel(read(raw).reel); }
     },
-    system: await say('cut', { skills: await teaserSkills() }),
+    system: await say('cut', { skills: await teaserSkills(), stills: await stills() }),
     prompt: await say('cut-user', { script: words, format, note: String(note).trim() || await say('no-note') }),
     check: (raw) => {
       const out = read(raw);
       const value = { ...out, reel: fitLength(out.reel) };
       const { broken, off } = reelProblems(value.reel, banned);
+      // a picture model that is not told where it is makes a place up
+      raw.beats.forEach((row, i) => { if (!row[ROW.indexOf('place')]) off.push(`beat ${i + 1}: imagePrompt does not say where it is`); });
       return { broken, off: [], value: { ...value, off } };
     },
   });
@@ -166,14 +171,14 @@ export const planDirections = async ({ reel, looks }, { client, onPlan = () => {
 // every row that is whole so far, as Map beat id → fields. → the same, complete
 export const writeDirection = async ({ reel, looks }, { client, onRows = () => {} }) => {
   const pictures = looks.includes('lens') || looks.includes('character');
-  const columns = [...(looks.includes('lens') ? ['framing'] : []), ...(pictures ? ['imagePrompt', 'shows'] : []), ...(looks.includes('lens') ? ['motion'] : []), ...(looks.includes('sound') ? ['durationMs', 'transitionIn', 'soundCue'] : [])];
+  const columns = [...(looks.includes('lens') ? ['framing', 'place'] : []), ...(pictures ? ['imagePrompt', 'shows'] : []), ...(looks.includes('lens') ? ['motion'] : []), ...(looks.includes('sound') ? ['durationMs', 'transitionIn', 'soundCue'] : [])];
   if (!columns.length) return new Map();
   const rules = [...(pictures ? ['words-picture'] : []), ...(looks.includes('lens') ? ['words-lens'] : []), ...(looks.includes('sound') ? ['words-sound'] : [])];
   const orderOf = new Map(reel.beats.map((b) => [b.id, b.order]));
   const idOf = new Map(reel.beats.map((b) => [b.order, b.id]));
   const read = (text) => new Map([...readRows(text, columns)].filter(([n]) => idOf.has(n)).map(([n, x]) => [idOf.get(n), {
     ...x,
-    ...(pictures ? { imagePrompt: [x.framing, x.imagePrompt].filter(Boolean).join(': ') } : {}),
+    ...(pictures ? { imagePrompt: x.imagePrompt && pictureWords({ ...x, shot: x.framing }) } : {}),
   }]));
   const { direction } = reel;
   // what the beats together may last beside the ending card
@@ -183,7 +188,7 @@ export const writeDirection = async ({ reel, looks }, { client, onRows = () => {
     const as = { motion: b.motion, durationMs: b.durationMs, transitionIn: b.transitionIn, soundCue: b.soundCue };
     // a picture's words open with its shot scale and a colon
     const picture = b.imagePrompt || b.idea || '';
-    return JSON.stringify({ beat: b.order, role: b.role, subtext: b.subtext, picture: looks.includes('lens') ? picture.replace(/^[^:.]{1,80}:\s*/, '') : picture, shows: b.shows, caption: b.captionText || undefined, ...Object.fromEntries(Object.entries(as).filter(([k]) => !columns.includes(k))) });
+    return JSON.stringify({ beat: b.order, role: b.role, subtext: b.subtext, picture: looks.includes('lens') ? picture.replace(/^[^:.]{1,120}:\s*/, '') : picture, shows: b.shows, caption: b.captionText || undefined, ...Object.fromEntries(Object.entries(as).filter(([k]) => !columns.includes(k))) });
   };
   let had = 0;
   const { value } = await ask({
@@ -191,7 +196,7 @@ export const writeDirection = async ({ reel, looks }, { client, onRows = () => {
     effort: quickEffort(),
     parse: read,
     onText: (text) => { const rows = read(finished(text)); if (rows.size > had) { had = rows.size; onRows(rows); } },
-    system: await say('words', { columns: columns.join(' | '), rules: (await Promise.all(rules.map((x) => say(x, { sum })))).join('\n') }),
+    system: await say('words', { columns: columns.join(' | '), stills: pictures ? await stills() : '', rules: (await Promise.all(rules.map((x) => say(x, { sum })))).join('\n') }),
     prompt: await say('words-user', {
       direction: [`${direction.name}. ${direction.line}`, ...looks.map((k) => direction.looks[k] && `${k}: ${direction.looks[k]}`), `format: ${reel.format}`].filter(Boolean).join('\n'),
       anchors: reel.characterAnchors.map((a) => `${a.id}: ${a.castingEnergy}; ${a.wardrobeTexture}; ${a.keyVisualCue}`).join('\n'),
@@ -219,7 +224,7 @@ export const describeBeats = async ({ reel, ids }, { client }) => {
   const { value } = await ask({
     client,
     effort: quickEffort(),
-    system: await say('pictures', { skills: await teaserSkills() }),
+    system: await say('pictures', { skills: await teaserSkills(), stills: await stills() }),
     prompt: await say('pictures-user', { reel: compact(reel), script: reel.sourceScript, beats: ids.join(', ') }),
     check: (raw) => {
       const rows = new Map((Array.isArray(raw.beats) ? raw.beats : []).map((b) => [b?.id, { imagePrompt: String(b?.imagePrompt || '').trim(), negativeAvoidance: String(b?.negativeAvoidance || '').trim(), shows: (Array.isArray(b?.shows) ? b.shows : []).filter((x) => anchors.includes(x)) }]));
@@ -245,7 +250,7 @@ export const editTurn = async ({ bay, note, beatIds = [], phaseId = '' }, { clie
   const outside = await say('outside', { beats: '@@LIST@@' });
   return ask({
     client,
-    system: await say('turn', { skills: await teaserSkills() }),
+    system: await say('turn', { skills: await teaserSkills(), stills: await stills() }),
     prompt: await say('turn-user', { reel: compact(reel), script: reel.sourceScript, directions: strips.length > 1 ? await say('directions', { directions: told }) : await say('no-directions'), selected: selected || await say('none-selected'), talk: talk || await say('no-talk'), note }),
     check: (raw) => {
       const operations = Array.isArray(raw.operations) ? raw.operations : [];
@@ -278,7 +283,7 @@ const picture = async ({ prompt, references = [], ratio: [w, h] }, { client, kee
 };
 
 // A person or a thing the reel comes back to, on its own.
-export const drawAnchor = async (anchor, ctx) => picture({ prompt: await say('anchor', { what: anchor.castingEnergy, material: anchor.wardrobeTexture, mark: anchor.keyVisualCue }), ratio: [1, 1] }, ctx);
+export const drawAnchor = async (anchor, ctx) => picture({ prompt: await say(anchor.kind === 'person' ? 'anchor-person' : 'anchor-thing', { what: anchor.castingEnergy, material: anchor.wardrobeTexture, mark: anchor.keyVisualCue }), ratio: [1, 1] }, ctx);
 
 // One still: its own words, with its phase's light and colours, and a picture of each anchor it shows.
 // `from` is its last still, which goes first. With `twin`, the same moment in another direction, only
@@ -304,6 +309,32 @@ export const drawBeat = async ({ reel, beat, from = null, twin = null, anchors =
   });
   return picture({ prompt, references, ratio }, ctx);
 };
+
+// ---- the reel taken into the film ----------------------------------------------------------------
+// The places the reel goes to, each with the still that shows most of it. `known` are the film's own.
+// → [{ name, beat, words }]
+export const planPlaces = async ({ reel, known = [] }, { client }) => {
+  const drawn = reel.beats.filter((b) => b.imageUrl);
+  const { value } = await ask({
+    client,
+    effort: quickEffort(),
+    parse: readPlaces,
+    system: await say('places', { stills: await stills(), known: known.join(', ') || '-' }),
+    prompt: await say('places-user', { anchors: reel.characterAnchors.map((a) => a.name).join(', ') || '-', stills_told: drawn.map((b) => `${b.order} | ${b.sceneRef} | ${b.imagePrompt}`).join('\n') }),
+    check: (raw) => {
+      const all = raw.map((p) => ({ name: p.name, words: p.words, beat: drawn.find((b) => b.order === p.beat) }));
+      const twice = all.filter((p, i) => all.findIndex((x) => x.name.toLowerCase() === p.name.toLowerCase()) < i);
+      return {
+        broken: [...(all.length ? [] : ['there is no place line']), ...all.filter((p) => !p.name || !p.words).map((p) => `place ${p.name}: a name, a still and words, with | between them`), ...all.filter((p) => !p.beat).map((p) => `${p.name}: its still must be one of ${drawn.map((b) => b.order).join(', ')}`), ...twice.map((p) => `${p.name} is there twice`)],
+        off: all.length > PLACES ? [`at most ${PLACES} places`] : [],
+        value: all,
+      };
+    },
+  });
+  return value;
+};
+// A place on its own, with nobody in it, from the still that shows it.
+export const drawPlace = async ({ beat, words }, ctx) => picture({ prompt: await say('place', { words }), references: [beat.imageUrl], ratio: [16, 9] }, ctx);
 
 // A spoken line, by Seed Audio.
 export const speakLine = async (line, { client }) => (await client.generateSpeech({ text: await say('voice', { line }) })).url;

@@ -34,7 +34,7 @@ const FILM_POLL_MS = 1500;
 const SESSION_WIDTH = 460;
 const RAIL_WIDTH = 360;
 const NARROW = '(max-width: 767px)';
-const VIEWS = [['preview', 'Generations'], ['script', 'Script'], ['filmblock', 'FilmBlock']];
+const VIEWS = [['preview', 'Generations'], ['concept', 'Concept'], ['filmblock', 'FilmBlock']];
 
 // A result as a label change leaves it: its name, its tags, its shot.
 export const labelled = (r, { label, add_tags: add = [], remove_tags: remove = [], shot }) => ({
@@ -330,13 +330,14 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
   };
   // each name in Cast & World with the picture picked for it
   const plates = Object.fromEntries(studio.elements.filter((e) => !e.viewOf).map((e) => [e.name, e.versions?.find((v) => v.id === e.picked)]).filter(([, v]) => v?.cacheUrl || v?.url).map(([name, v]) => [name, v.cacheUrl || v.url]));
-  // the look the director picked in the teaser is the film's from then on
-  const saveLook = async (kept, style) => { await tool('save_teaser', { project: id, teaser: kept, style }); await refresh(); };
-  const teaser = useTeaser({ id, saved: studio.teaser, loaded, saveScript, saveLook, plates, save: (film, kept) => tool('save_teaser', { project: film, teaser: kept }) });
+  // what the director took from the teaser is in the film from then on
+  const useOfTeaser = async (chosen) => { await tool('use_teaser', { project: id, ...chosen }); await refresh(); };
+  const places = studio.elements.filter((e) => e.kind === 'location' && plates[e.name]).map((e) => e.name);
+  const teaser = useTeaser({ id, saved: studio.teaser, loaded, saveScript, use: useOfTeaser, plates, places, save: (film, kept) => tool('save_teaser', { project: film, teaser: kept }) });
   const narrow = useNarrow();
   // In the edit bay the reel's own Agent takes the chat's place; the chat goes on underneath.
-  const editing = view === 'script' && !workbench && !!teaser.bay.reel;
-  const aside = !folded && !(narrow && view === 'script');
+  const editing = view === 'concept' && !workbench && !!teaser.bay.reel;
+  const aside = !folded && !(narrow && view === 'concept');
   return (
     <div className="studio" style={{ position: 'relative', height: 'calc(100vh - 84px)', background: C.bg, border: '1px solid #000', borderRadius: 14, overflow: 'hidden', color: C.ink, textAlign: 'left' }}>
       <style dangerouslySetInnerHTML={{ __html: STUDIO_CSS }} />
@@ -359,7 +360,7 @@ export default function FilmAgentPlayground({ active = true, project = null }) {
           <div style={{ minHeight: 0, minWidth: 0, overflow: 'hidden', display: 'grid' }}>
             {workbench && workbench.type === 'video' && <EditVideo key={open.id} result={workbench} words={open.words} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} onCancel={cancelEdit} onUse={useVideoEdit} />}
             {workbench && workbench.type !== 'video' && <EditImage key={open.id} result={workbench} words={open.words} onCancel={cancelEdit} onUse={useEdit} />}
-            {!workbench && view === 'script' && <TeaserView key={id || 'none'} teaser={teaser} look={studio.style} kept={String(studio.script || '')} onSave={saveScript} loading={!!id && !loaded} narrow={narrow} head={<Head project={project} />} />}
+            {!workbench && view === 'concept' && <TeaserView key={id || 'none'} teaser={teaser} title={project?.title || ''} look={studio.style} kept={String(studio.script || '')} onSave={saveScript} loading={!!id && !loaded} narrow={narrow} head={<Head project={project} />} />}
             {!workbench && view === 'preview' && <Preview results={results} onLabel={onLabel} onEdit={(name) => say(`/edit @${name}`)} onFinal={(name) => say(`Make @${name} final`)} onArchive={(r) => archive({ id: r.id }, true)} shots={shots} focus={focus} kindFocus={kindFocus} loading={!!id && !loaded} />}
             {/* FilmBlock stays mounted once opened, so its scene survives a look at another view */}
             {blockOpen.current && <div style={{ display: !workbench && view === 'filmblock' ? 'grid' : 'none', minHeight: 0, minWidth: 0 }}><FilmBlock key={id || 'none'} project={id} blockouts={results.filter((r) => r.form)} shots={shots} results={results} library={library} onBrowse={loadLibrary} onUseLibrary={useLibraryItem} say={ask} show={show} tool={tool} ensure={() => tool('ensure_project', { project: id, name: project?.title || '' })} open={blockout} render={render} onRendered={onRendered} /></div>}

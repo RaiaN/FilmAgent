@@ -4,14 +4,18 @@ import { createRoot } from 'react-dom/client';
 import React, { act } from 'react';
 import { readFileSync } from 'fs';
 import path from 'path';
-import { applyDeployModels, MODEL_ENV_VARS } from '../utils/film/suiteConfig';
-import { primeSkills } from '../utils/film/skills';
-import { createSound } from '../utils/film/teaser/sound';
+import { applyDeployModels, defaultImageModelKey, MODEL_ENV_VARS } from '../utils/film/suiteConfig';
+import { primeSkills, requireSkillLine } from '../utils/film/skills';
+import { readSkillsFromDisk } from '../utils/film/server/skillsDisk';
+import { createSound, voiceIn } from '../utils/film/teaser/sound';
+import { wallOf } from '../utils/film/teaser/wall';
 import { finished, readCut, readPlan, readRows } from '../utils/film/teaser/lines';
 import { cutReel, editTurn, teaserSkills } from '../utils/film/teaser/editor';
 import { addTake, applyOperations, emptyBay, FACTS, MOODS, MOTIONS, ROLES as ROLES_ALL, landMedia, landVoice, operationProblems, outsideSelection, packBay, readReel, reelProblems, restoreTake, ROW, totalMs, unpackBay } from '../utils/film/teaser/model';
 import { keyBeats, LOOKS, mixedReel, stripsOf, twinOf } from '../utils/film/teaser/directions';
-import { advance, ENDING, galleryOf, keepPlace, timelineOf } from '../utils/film/teaser/timeline';
+import { advance, arrivalAt, ENDING, galleryOf, keepPlace, moveAt, MOTION, segmentAt, timelineOf, TRANSITION } from '../utils/film/teaser/timeline';
+import { sizeOf, wavOf, wrapped } from '../utils/film/teaser/video';
+import { itemsOf } from '../utils/film/teaser/carry';
 import { useTeaser } from '../components/film/teaser/useTeaser';
 import { TeaserView } from '../components/film/teaser/TeaserView';
 import { ScriptPage } from '../components/film/teaser/ScriptPage';
@@ -24,7 +28,7 @@ Element.prototype.scrollIntoView = () => {};
 
 const FILE = readFileSync(path.join(__dirname, '../skills/tools/teaser-reel/SKILL.md'), 'utf8');
 applyDeployModels(Object.fromEntries(Object.keys(MODEL_ENV_VARS).map((k) => [k, `test-${k}`])));
-primeSkills([{ id: 'teaser-reel', text: FILE }]);
+primeSkills(readSkillsFromDisk(path.join(__dirname, '..')));
 
 const MS = [1600, 1800, 1300, 900, 700, 550, 2200, 600, 1700, 2400, 1000, 2000];
 const MOVES = ['snap_zoom', 'slow_push_in', 'pan_left', 'static_hold'];
@@ -35,17 +39,18 @@ const raw = (over = {}) => ({
   hookQuestion: 'Who is holding the string?',
   targetDurationMs: 18550,
   colorArc: PALETTES.map((paletteHex, i) => ({ id: `x${i}`, label: `Phase ${i + 1}`, paletteHex, lightingQuality: 'low side sun', audioMood: ['warm_pulse', 'sterile_hum', 'raw_impact'][i] })),
-  characterAnchors: [{ id: 'a', name: 'Mia', castingEnergy: 'nine, all elbows', wardrobeTexture: 'oversized yellow raincoat', keyVisualCue: 'a missing button' }],
-  beats: MS.map((durationMs, i) => ({ phaseId: `x${Math.floor(i / 4)}`, role: ROLES[i], durationMs, motion: MOVES[i % 4], transitionIn: 'hard_cut', soundCue: i ? 'none' : 'sub_hit', sceneRef: 'EXT. FARM', subtext: `why ${i + 1}`, captionText: i === 1 ? 'Hold on.' : '', voiceLine: i === 1 ? 'Hold on.' : '', imagePrompt: `Wide shot number ${i + 1} of a girl in a yellow raincoat`, negativeAvoidance: '', idea: `Wide: idea ${i + 1}` })),
+  characterAnchors: [{ id: 'a', kind: 'person', name: 'Mia', castingEnergy: 'nine, all elbows', wardrobeTexture: 'oversized yellow raincoat', keyVisualCue: 'a missing button' }],
+  beats: MS.map((durationMs, i) => ({ phaseId: `x${Math.floor(i / 4)}`, role: ROLES[i], durationMs, motion: MOVES[i % 4], transitionIn: 'hard_cut', soundCue: i ? 'none' : 'sub_hit', sceneRef: 'EXT. FARM', subtext: `why ${i + 1}`, captionText: i === 1 ? 'Hold on.' : '', voiceLine: i === 1 ? 'Hold on.' : '', imagePrompt: `Wide: a farm yard at noon. Shot number ${i + 1} of a girl in a yellow raincoat`, negativeAvoidance: '', idea: `Wide: idea ${i + 1}` })),
   endingCard: { text: 'Let go?', durationMs: 1800 },
   ...over,
 });
 // The same reel as the planner writes it.
+const inParts = (text) => { const [, shot, place, imagePrompt] = /^(\w+): ([^.]+)\. (.*)$/.exec(text) || [null, '', 'a farm yard', text]; return { shot, place, imagePrompt }; };
 const inLines = (r) => [
   `thesis: ${r.visualThesis}`, `question: ${r.hookQuestion}`, `length: ${r.targetDurationMs}`,
   ...r.colorArc.map((p) => `phase: ${[p.id, p.label, p.paletteHex.join(' '), p.lightingQuality, p.audioMood].join(' | ')}`),
-  ...r.characterAnchors.map((a) => `anchor: ${[a.id, a.name, a.castingEnergy, a.wardrobeTexture, a.keyVisualCue].join(' | ')}`),
-  ...r.beats.map((b) => `beat: ${ROW.map((k) => (k === 'shows' ? (b.shows || []).join(' ') : b[k]) || '-').join(' | ')}`),
+  ...r.characterAnchors.map((a) => `anchor: ${[a.id, a.kind, a.name, a.castingEnergy, a.wardrobeTexture, a.keyVisualCue].join(' | ')}`),
+  ...r.beats.map((x) => ({ ...x, ...inParts(x.imagePrompt) })).map((b) => `beat: ${ROW.map((k) => (k === 'shows' ? (b.shows || []).join(' ') : b[k]) || '-').join(' | ')}`),
   `ending: ${r.endingCard.text} | ${r.endingCard.durationMs}`,
 ].join('\n');
 const written = (x) => (typeof x === 'string' ? x : x.colorArc ? inLines(x) : JSON.stringify(x));
@@ -91,6 +96,9 @@ describe('the cut', () => {
     const two = answers([{ editorNote: 'Done.', operations: [], followupChips: ['a', 'b'] }]);
     await editTurn({ bay: bayOf(), note: 'hi' }, two);
     expect(two.calls[0].systemPrompt).toContain(skills);
+    // and the image model's own skill, whole
+    const spec = await requireSkillLine(defaultImageModelKey());
+    [one, two].forEach((x) => expect(x.calls[0].systemPrompt).toContain(spec));
   });
   test('the lists and limits a prompt names are the ones the checks use, written in one place', async () => {
     const one = answers([raw()]);
@@ -123,6 +131,14 @@ describe('the cut', () => {
     const loose = readCut('phase: p1 | Dawn | #111111 | #777777, #eeeeee | fog | hollow_air\nending: -');
     expect(loose.colorArc[0]).toEqual({ id: 'p1', label: 'Dawn', paletteHex: ['#111111', '#777777', '#eeeeee'], lightingQuality: 'fog', audioMood: 'hollow_air' });
     expect(loose.endingCard).toBeNull();
+    // one empty part too many: the picture's words and who is in it still end the row
+    expect(readReel(readCut('anchor: a | person | Mia | girl | coat | plaits\nbeat: p1 | hook | 900 | static_hold | hard_cut | sub_hit | EXT. A | why | words | | | a | Wide shot: | A field at dawn. | A girl runs.')).reel.beats[0]).toMatchObject({ captionText: 'words', voiceLine: '', shows: ['c1'], imagePrompt: 'Wide shot: A field at dawn. A girl runs' });
+    // a thing its words call by its whole name goes with the picture, listed or not; a person is listed
+    const named = (words) => { const { characterAnchors: [a], beats: [b] } = readReel(readCut(inLines(raw({ characterAnchors: [{ ...raw().characterAnchors[0], kind: 'thing', name: 'Red kite' }] })).replace('Shot number 1 ', `${words} `))).reel; return b.shows.includes(a.id); };
+    expect([named('A red kite,'), named('A kite,')]).toEqual([true, false]);
+    // a picture that does not say where it is is put right by the turn that mends the cut
+    const { client: lost } = answers([inLines(raw()).replaceAll('a farm yard at noon', '-')]);
+    expect((await cutReel({ script: 'x' }, { client: lost })).off.join()).toContain('beat 1: imagePrompt does not say where it is');
     const beats = raw().beats.map((b, i) => (i === 4 ? { ...b, motion: 'whip_blur' } : b));
     const { calls, client } = answers([raw({ beats })]);
     expect((await cutReel({ script: 'x' }, { client })).off.join()).toContain('beat 5: motion must be one of');
@@ -144,7 +160,7 @@ describe('the cut', () => {
   test('code puts right what it can: times out of reach, banned words, quotation marks', async () => {
     const { client } = answers([raw({ beats: raw().beats.map((b, i) => ({ ...b, ...(i === 2 ? { durationMs: 3300, imagePrompt: 'Cinematic, wide shot of an epic, empty field', captionText: '“Too high.”' } : {}) })) })]);
     const { value, off } = await cutReel({ script: 'x' }, { client });
-    expect(value.reel.beats[2]).toMatchObject({ durationMs: 2800, imagePrompt: 'wide shot of an empty field', captionText: 'Too high.' });
+    expect(value.reel.beats[2]).toMatchObject({ durationMs: 2800, imagePrompt: 'a farm yard. wide shot of an empty field', captionText: 'Too high.' });
     expect(off).toEqual([]);
   });
   test('one corrective ask, then the reason', async () => {
@@ -316,6 +332,14 @@ const fakeAudio = () => {
   return { Context, made, pass };
 };
 describe('the sound', () => {
+  test('a spoken line is brought to speaking level, without the silence around it', () => {
+    const line = (level) => Float32Array.from({ length: 4000 }, (_, i) => (i >= 1000 && i < 3000 ? Math.sin(i) * level : 0));
+    const [faint, loud] = [voiceIn(line(0.02), 1000), voiceIn(line(0.9), 1000)];
+    [faint, loud].forEach((v) => { expect(v.from).toBeCloseTo(0.96); expect(v.until).toBeCloseTo(3.04); });
+    expect(faint.gain * 0.02).toBeCloseTo(loud.gain * 0.9, 1);
+    expect(faint.gain).toBeGreaterThan(10);
+    expect(voiceIn(new Float32Array(100), 1000)).toEqual({ from: 0, until: 0, gain: 1 });
+  });
   test('nothing is made before a gesture; one bed runs under a phase; cues end by themselves', () => {
     const { Context, made, pass } = fakeAudio();
     const s = createSound(Context);
@@ -368,21 +392,72 @@ const write = async (area, text) => act(async () => {
 });
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
+const MOVES_ALL = Object.keys(MOTION);
+describe('into the film', () => {
+  test('a plate the film has is not offered; one that would take the place of another waits to be switched on', () => {
+    const { reel } = drawn(bayOf());
+    reel.characterAnchors[0].imageUrl = 'mia.png';
+    const mia = (plates) => itemsOf(reel, plates).find((x) => x.kind === 'character');
+    expect(mia({})).toMatchObject({ name: 'Mia', url: 'mia.png', on: true, status: 'ready' });
+    expect(mia({ mia: 'mia.png' })).toBeUndefined();
+    expect(mia({ MIA: 'older.png' })).toMatchObject({ on: false, replaces: 'older.png' });
+  });
+});
+
+describe('the teaser as a video', () => {
+  test('a frame of the file stands where the stage has it at that moment', () => {
+    MOVES_ALL.forEach((m) => {
+      const { frames } = MOTION[m];
+      [[0, frames[0]], [1, frames[frames.length - 1]]].forEach(([p, f]) => { const { scale, x, y, turn } = moveAt(m, p); expect(f.transform).toBe(`translate3d(${x}%, ${y}%, 0) scale(${scale}) rotate(${turn}deg)`); });
+    });
+    expect(moveAt('slow_push_in', 0.5).scale).toBeCloseTo(1.08);
+    expect(moveAt('snap_zoom', 0.3).scale).toBeCloseTo(1.02);
+    expect(moveAt('snap_zoom', 0.38).scale).toBeGreaterThan(1.25);
+    expect(arrivalAt('hard_cut', 0)).toEqual({ x: 0, blur: 0, opacity: 1, veil: null });
+    expect(arrivalAt('cut_to_black', 100).veil).toEqual({ color: '#000', opacity: 1 });
+    expect(arrivalAt('cross_dissolve', 0).opacity).toBe(0);
+    expect(arrivalAt('whip_blur', 120).x).toBeLessThan(11);
+    Object.entries(TRANSITION).filter(([, a]) => a).forEach(([k, a]) => expect(arrivalAt(k, a.ms)).toEqual({ x: 0, blur: 0, opacity: 1, veil: null }));
+    const line = timelineOf(bayOf().reel);
+    expect(segmentAt(line, 0)).toMatchObject({ before: null, offset: 0 });
+    const third = line.segments[2];
+    expect(segmentAt(line, third.start + 10)).toEqual({ segment: third, before: line.segments[1], offset: 10 });
+    expect([sizeOf('9:16'), sizeOf('16:9')]).toEqual([[1080, 1920], [1920, 1080]]);
+  });
+  test('words break into even lines, in any script, and the sound is a stereo WAV', () => {
+    const wide = (t) => t.length * 10;
+    expect(wrapped('Let go?', 200, wide)).toEqual(['Let go?']);
+    const lines = wrapped('the only thing the storm cannot take', 200, wide);
+    expect(lines.join(' ')).toBe('the only thing the storm cannot take');
+    expect(lines).toHaveLength(2);
+    expect(Math.abs(lines[0].length - lines[1].length)).toBeLessThan(6);
+    expect(wrapped('风筝是风暴带不走的东西', 60, wide)).toEqual(['风筝是风暴带', '不走的东西']);
+    const wav = wavOf({ length: 2, sampleRate: 48000, numberOfChannels: 2, getChannelData: (c) => (c ? [0, -2] : [1, 0]) });
+    expect(wav).toHaveLength(52);
+    expect([...new Int16Array(wav.buffer, 44)]).toEqual([32767, 0, 0, -32767]);
+  });
+});
+
 describe('the edit bay', () => {
   const bays = [];
   afterEach(async () => { await act(async () => { bays.splice(0).forEach((r) => r.unmount()); }); document.body.innerHTML = ''; });
   // A film with its own planner and picture model, whose pictures land when told to.
-  const open = async ({ saved = null, answers = [], narrow = false } = {}) => {
+  const open = async ({ saved = null, answers = [], narrow = false, plates = {}, places = [] } = {}) => {
     const pictures = [];
     const anchors = [];
     const spoken = [];
     const asks = [];
     const described = [];
     const saves = [];
+    const used = [];
+    const placed = [];
+    const empty = [];
+    const downloads = [];
     const client = {
       reason: async (x) => {
         const beats = /only these: (.*)$/.exec(x.prompt)?.[1].split(', ');
         if (beats) { described.push(beats); return { content: JSON.stringify({ beats: beats.map((id) => ({ id, imagePrompt: `full ${id}`, shows: ['c4', 'nobody'] })) }) }; }
+        if (/^place: NAME \| NUMBER \| WORDS$/m.test(x.systemPrompt)) { placed.push(x); const n = /^(\d+) \| /m.exec(x.prompt)[1]; return { content: `place: Farm yard | ${n} | Wide shot: a farm yard at noon\nplace: Hill | ${n} | Wide shot: a bare hill` }; }
         asks.push(x); const a = answers.shift(); if (a instanceof Error) throw a; return { content: JSON.stringify(typeof a === 'function' ? a(hold.t) : a) }; },
       // an answer given as a function of `piece` is written as the test says
       reasonLive: async (x, onText) => {
@@ -393,21 +468,21 @@ describe('the edit bay', () => {
         if (typeof next !== 'function') { onText(written(next)); return { content: written(next) }; }
         return next({ onText, signal: x.signal });
       },
-      generateImage: async (x) => (/^A plain reference photograph/.test(x.prompt) ? (anchors.push(x), { cacheUrl: 'mia.png' }) : new Promise((res, rej) => pictures.push({ ...x, land: (url) => act(async () => { res({ cacheUrl: url }); }), fail: (m) => act(async () => { rej(new Error(m)); }) }))),
+      generateImage: async (x) => (/^A plain reference photograph/.test(x.prompt) ? (anchors.push(x), { cacheUrl: 'mia.png' }) : /^Image 1 is a still from this film/.test(x.prompt) ? (empty.push(x), { cacheUrl: `empty${empty.length}.png` }) : new Promise((res, rej) => pictures.push({ ...x, land: (url) => act(async () => { res({ cacheUrl: url }); }), fail: (m) => act(async () => { rej(new Error(m)); }) }))),
       generateSpeech: async (x) => { spoken.push(x); return { url: 'line.mp3' }; },
     };
     const hold = {};
     const Bay = () => {
       const [script, setScript] = React.useState('EXT. FARM\nMia runs.');
       const [look, setLook] = React.useState('');
-      hold.t = useTeaser({ id: 'film-1', saved, loaded: true, client, save: async (id, b) => { saves.push(b); }, saveScript: async (s) => setScript(s), saveLook: async (b, words) => setLook(words) });
+      hold.t = useTeaser({ id: 'film-1', saved, loaded: true, client, plates, places, save: async (id, b) => { saves.push(b); }, saveScript: async (s) => setScript(s), use: async (x) => { used.push(x); if (x.style) setLook(x.style); }, render: async (x) => { x.onProgress(0.5); return { url: 'teaser.mp4', seconds: 18.6, width: 1080, height: 1920 }; }, download: async (url, name) => { downloads.push([url, name]); } });
       return <div className="studio"><TeaserView teaser={hold.t} look={look} kept={script} onSave={async (s) => setScript(s)} narrow={narrow} />{hold.t.bay.reel && !narrow && <AgentRail teaser={hold.t} />}</div>;
     };
     const { box, root } = await mount(<Bay />);
     bays.push(root);
     const button = (text) => [...document.querySelectorAll('button')].find((b) => b.textContent === text || b.getAttribute('aria-label') === text);
     const press = (text) => act(async () => { button(text).click(); });
-    return { box, hold, anchors, pictures, spoken, asks, described, saves, press, button };
+    return { box, hold, anchors, pictures, spoken, asks, described, saves, used, downloads, placed, empty, press, button };
   };
   const saved = () => ({ ...JSON.parse(JSON.stringify(packBay(drawn(bayOf())))), at: 5 });
 
@@ -488,8 +563,8 @@ describe('the edit bay', () => {
 
   test('three directions beside the first: the same beats, key pictures only, the rest when one is opened, at the same moment', async () => {
     const looks = ['light', 'lens', 'texture', 'sound'];
-    const words = rows((i) => ['Far off', `Long lens ${i + 1}`, i ? [] : ['c4'], 'static_hold', 1000 + i * 70, 'hard_cut', i ? 'heartbeat' : 'sub_hit']);
-    const { box, hold, pictures, asks } = await open({ saved: cast(), answers: [planned(looks), words, words, words] });
+    const words = rows((i) => ['Far off', 'a field', `Long lens ${i + 1}`, i ? [] : ['c4'], 'static_hold', 1000 + i * 70, 'hard_cut', i ? 'heartbeat' : 'sub_hit']);
+    const { box, hold, pictures, asks, used, placed, empty, press } = await open({ saved: cast(), plates: { Hill: 'hill.png' }, places: ['Hill'], answers: [planned(looks), words, words, words] });
     const first = hold.t.bay.reel;
     await act(async () => { await hold.t.vary(looks); });
     await tick();
@@ -503,9 +578,14 @@ describe('the edit bay', () => {
     expect(b.beats.map((x) => x.captionText)).toEqual(first.beats.map((x) => x.captionText));
     expect([b.beats[1].durationMs, b.beats[1].soundCue, b.colorArc[0].audioMood, b.colorArc[0].label]).toEqual([1070, 'heartbeat', 'hollow_air', 'L00']);
     expect(pictures).toHaveLength(12);
-    expect(pictures.filter((p) => p.prompt.includes('Far off: Long lens 1\n') && p.prompt.includes('How it is photographed: lens 0. grain 0.'))).toHaveLength(1);
-    expect(box.querySelectorAll('[data-twin]')).toHaveLength(36);
+    expect(pictures.filter((p) => p.prompt.includes('Far off: a field. Long lens 1\n') && p.prompt.includes('named above: lens 0. grain 0.'))).toHaveLength(1);
+    expect([...box.querySelectorAll('[data-direction]')].map((x) => x.dataset.direction)).toEqual(['B', 'C', 'D']);
     for (const p of pictures.slice(0, 12)) await p.land(`${p.prompt.length}-${Math.random()}.png`);
+    // each stands beside the stage at its moment, or at the last one before it that is drawn
+    await act(async () => { box.querySelectorAll('[data-beat]')[5].click(); });
+    const drawnB = byKey(hold, 'B').beats.filter((x) => x.imageUrl);
+    expect(box.querySelector('[data-direction="B"]').dataset.twin).toBe(drawnB.filter((x) => x.order <= 6).pop().id);
+    expect(drawnB).toHaveLength(4);
     // it opens where the first one was
     await act(async () => { box.querySelectorAll('[data-beat]')[5].click(); });
     await act(async () => { box.querySelector('[data-direction="B"]').click(); });
@@ -516,8 +596,26 @@ describe('the edit bay', () => {
     await act(async () => { box.querySelector('[data-direction="A"]').click(); });
     await act(async () => { box.querySelector('[data-direction="B"]').click(); });
     expect(pictures).toHaveLength(20);
-    await act(async () => { [...box.querySelectorAll('button')].find((x) => x.textContent === 'Use look B for the film').click(); });
-    expect(box.querySelector('[data-look-kept]').textContent).toBe("The film's look: B");
+    // what it brings into the film is seen first: who and what comes back, each place empty, its key pictures
+    await press('Use B in the film');
+    await tick();
+    const item = (name) => [...document.querySelectorAll('[data-item] button')].find((x) => x.getAttribute('aria-label') === name);
+    expect(placed[0].systemPrompt).toContain('A place the film has already keeps the name it has there: Hill');
+    expect(placed[0].systemPrompt).not.toMatch(/\{\w+\}/);
+    expect(empty.map((x) => [x.referenceImages, /a farm yard at noon/.test(x.prompt)])).toEqual([[[hold.t.bay.reel.beats.find((b) => b.imageUrl).imageUrl], true]]);
+    expect(item('Hill')).toBeUndefined();
+    expect(hold.t.carry.items.filter((x) => x.kind === 'picture' && x.on)).toHaveLength(4);
+    await act(async () => { item('B · Beat 1').click(); });
+    await press('Use in the film');
+    expect(used).toHaveLength(1);
+    expect(used[0].style).toBe(hold.t.carry.style);
+    expect(used[0].items.map((x) => x.kind).sort()).toEqual(['character', 'location', 'picture', 'picture', 'picture']);
+    expect(used[0].items.find((x) => x.kind === 'location')).toMatchObject({ name: 'Farm yard', url: 'empty1.png' });
+    expect(box.querySelector('[data-into-film]').textContent).toBe('The film uses B');
+    // opened again it is as it was left: nothing is looked for or drawn twice
+    await press('The film uses B');
+    expect([hold.t.carry.open, placed.length, empty.length]).toEqual([true, 1, 1]);
+    await act(async () => { hold.t.closeCarry(); });
     // opened from the list of takes it is drawn to the end just the same
     await act(async () => { hold.t.restore(stripsOf(hold.t.bay)[2].takeId); });
     expect(hold.t.bay.reel.direction.key).toBe('C');
@@ -642,6 +740,17 @@ describe('the edit bay', () => {
     expect(hold.t.bay.reel.beats.slice(0, 2).map((x) => [x.status, x.imageUrl, x.error])).toEqual([['ready', 'a2.png', undefined], ['ready', 'b2.png', undefined]]);
     expect(box.querySelector('[data-retry]')).toBeNull();
   });
+  test('the teaser is saved as a video once every beat has its picture: kept in the film and downloaded', async () => {
+    const { box, used, downloads, press } = await open({ saved: saved() });
+    await press('Save as video');
+    expect(used).toEqual([{ items: [{ kind: 'video', name: 'teaser', url: 'teaser.mp4', seconds: 18.6, width: 1080, height: 1920 }] }]);
+    expect(downloads).toEqual([['teaser.mp4', 'teaser']]);
+    expect(box.querySelector('[data-video]').textContent).toBe('Save as video');
+    const some = drawn(bayOf());
+    const less = { ...some, reel: { ...some.reel, beats: some.reel.beats.map((b, i) => (i === 3 ? { ...b, imageUrl: undefined, status: 'error', error: 'refused' } : b)) } };
+    const { box: other } = await open({ saved: { ...JSON.parse(JSON.stringify(packBay(less))), at: 5 } });
+    expect(other.querySelector('[data-video]').disabled).toBe(true);
+  });
   test('a cut that cannot be read says why, and the script stays', async () => {
     const { box, press } = await open({ answers: [new Error('planner is away')] });
     await press('Generate Teaser');
@@ -727,6 +836,22 @@ describe('the edit bay', () => {
     await press('Agent');
     expect(box.querySelector('[data-rail]')).not.toBeNull();
     expect(box.querySelector('[data-stage]')).toBeNull();
+  });
+});
+
+describe('the wall', () => {
+  test('the stage takes the room, the other directions what is left; nothing runs over', () => {
+    [[1000, 420], [1090, 640], [1450, 700], [360, 520], [800, 800]].forEach(([width, height]) => [16 / 9, 9 / 16].forEach((ratio) => [0, 1, 3, 4].forEach((others) => {
+      const { side, stage, tile, columns } = wallOf({ width, height, ratio, others });
+      const rows = columns ? Math.ceil(others / columns) : 0;
+      const [w, h] = [columns * tile.w + Math.max(0, columns - 1) * 10, rows * tile.h + Math.max(0, rows - 1) * 10];
+      expect(side ? stage.w + (others ? 10 + w : 0) : Math.max(stage.w, w)).toBeLessThanOrEqual(width);
+      expect(side ? Math.max(stage.h, h) : stage.h + 10 + h).toBeLessThanOrEqual(height);
+      if (others) expect(Math.min(tile.w, tile.h)).toBeGreaterThanOrEqual(64);
+      expect(stage.w).toBeGreaterThan(tile.w);
+    })));
+    expect(wallOf({ width: 1000, height: 420, ratio: 16 / 9, others: 3 }).stage.h).toBe(420);
+    expect(wallOf({ width: 0, height: 0, ratio: 1 })).toBeNull();
   });
 });
 

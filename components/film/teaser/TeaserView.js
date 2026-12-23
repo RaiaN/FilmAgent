@@ -5,20 +5,23 @@ import { IconDown } from '@arco-design/web-react/icon';
 import { C } from '../../studio/ui';
 import { FORMATS, unmade } from '../../../utils/film/teaser/model';
 import { lookOf, stripsOf } from '../../../utils/film/teaser/directions';
+import { WALL_GAP, wallOf } from '../../../utils/film/teaser/wall';
 import { AgentRail } from './AgentRail';
 import { BeatEditor } from './BeatEditor';
 import { BeatStrip } from './BeatStrip';
-import { Stack } from './Directions';
+import { Others, othersOf, PlanFailed } from './Directions';
 import { Gallery } from './Gallery';
 import { chip, DISPLAY, plain, TEASER_CSS } from './look';
+import { IntoFilm } from './IntoFilm';
 import { Making, PicturesLeft } from './Making';
 import { ReelStage } from './ReelStage';
 import { ScriptPage } from './ScriptPage';
 import { useReelPlayer } from './useReelPlayer';
+import { useRoom } from './useRoom';
 
-// THE SCRIPT TAB: with no teaser yet, the script and the one button that cuts one. With one, the edit
-// bay: the reel on its stage, the strip of its beats beneath among those of its other directions, and
-// the script in a drawer.
+// THE CONCEPT TAB: with no teaser yet, the script and the one button that cuts one. With one, the edit
+// bay: the reel on the largest stage there is room for, its other directions at the same moment beside
+// it, the strip of its beats beneath, and the script in a drawer.
 
 // Enough of a new reel to be worth watching.
 const PLAYS_FROM = 3;
@@ -42,8 +45,8 @@ const FullReel = ({ reel, player, draw, strips, open, onClose }) => {
   );
 };
 
-const EditBay = ({ teaser, kept, onSave, narrow, look }) => {
-  const { bay, working, asked, stopCut, problem, saveProblem, voiceProblem, touched, selected, view, setView, change, draw, restore, setVoice, generate, bringToLife, pick, pickPhase, varying, vary, writeStrip, open, keepLook, keeping, lookProblem } = teaser;
+const EditBay = ({ teaser, kept, onSave, narrow, look, title }) => {
+  const { bay, working, asked, stopCut, problem, saveProblem, voiceProblem, touched, selected, view, setView, change, draw, restore, setVoice, generate, bringToLife, pick, pickPhase, varying, vary, writeStrip, open, openCarry, video, toVideo, stopVideo } = teaser;
   const { reel } = bay;
   const strips = useMemo(() => stripsOf(bay), [bay]);
   const words = strips.length > 1 ? lookOf(reel) : '';
@@ -65,18 +68,24 @@ const EditBay = ({ teaser, kept, onSave, narrow, look }) => {
   useEffect(() => { if (view === 'gallery') pause(); }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   // a new cut from the drawer shows itself being made
   useEffect(() => { if (writing) { setDrawer(false); setEditing(null); } }, [writing]);
+  const { others, mine, coming } = useMemo(() => othersOf(bay, varying), [bay, varying]);
+  const [wall, room] = useRoom();
+  const [w, h] = reel.format.split(':').map(Number);
+  const place = wallOf({ ...room, ratio: w / h, others: others.length + coming });
   const beat = reel.beats.find((b) => b.id === editing);
   const take = bay.takes.find((k) => k.id === bay.takeId);
   const cropped = reel.beats.filter((b) => b.imageUrl && b.drawnFor !== reel.format && b.status === 'ready');
   const missing = reel.beats.filter(unmade);
   const failed = missing.filter((b) => b.status === 'error').length;
+  const whole = !writing && reel.beats.every((b) => b.imageUrl && b.status === 'ready');
+  const saving = video && video.done !== null;
   const within = (n) => n.closest('.studio') || document.body;
-  const trouble = [problem && `No new teaser: ${problem}`, saveProblem && `Not saved: ${saveProblem}`, voiceProblem && `Voice: ${voiceProblem}`, lookProblem && `The look was not kept: ${lookProblem}`].filter(Boolean).join(' · ');
+  const trouble = [problem && `No new teaser: ${problem}`, saveProblem && `Not saved: ${saveProblem}`, voiceProblem && `Voice: ${voiceProblem}`, video?.problem && `No video: ${video.problem}`].filter(Boolean).join(' · ');
   return (
     <div style={{ height: '100%', minHeight: 0, display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)' }}>
-      <div style={{ display: 'grid', gap: 10, padding: narrow ? '10px 12px' : '14px 20px 12px' }}>
-        <div data-thesis title={reel.hookQuestion} style={{ fontFamily: DISPLAY, fontSize: narrow ? 18 : 22, lineHeight: 1.3, color: C.ink, textWrap: 'balance', ...(narrow ? { display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' } : {}) }}>{reel.visualThesis || <span className="st-pulse" style={{ color: C.muted }}>Finding the angle…</span>}</div>
-        {!writing && <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 13, color: C.text }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 18px', padding: narrow ? '10px 12px' : '8px 16px' }}>
+        <div data-thesis title={`${reel.visualThesis}\n${reel.hookQuestion}`} style={{ flex: '1 1 300px', minWidth: 0, fontFamily: DISPLAY, fontSize: 17, lineHeight: 1.25, color: C.ink, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>{reel.visualThesis || <span className="st-pulse" style={{ color: C.muted }}>Finding the angle…</span>}</div>
+        {!writing && <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13, color: C.text }}>
           <Dropdown trigger="click" position="bl" getPopupContainer={within} droplist={(
             <Menu selectedKeys={[bay.takeId || '']} onClickMenuItem={restore} style={{ maxHeight: 340, overflowY: 'auto', width: 300 }}>
               {[...bay.takes].reverse().map((k) => <Menu.Item key={k.id}><span style={{ color: C.ink }}>{k.label}</span> <span style={{ color: C.muted }}>{k.note}</span></Menu.Item>)}
@@ -87,26 +96,34 @@ const EditBay = ({ teaser, kept, onSave, narrow, look }) => {
           <Radio.Group type="button" size="small" value={reel.format} onChange={(format) => change([{ type: 'set_format', format }])} options={FORMATS} />
           <Radio.Group type="button" size="small" value={view} onChange={setView} options={[{ label: 'Reel', value: 'reel' }, { label: 'Gallery', value: 'gallery' }]} />
           <button type="button" className="st-chip" onClick={() => { pause(); setDrawer(true); }} style={chip}>Script</button>
-          {!narrow && <button type="button" className="st-chip" onClick={() => setFull(true)} style={chip}>Full screen</button>}
           {reel.beats.some((b) => b.voiceLine) && <label style={{ display: 'inline-flex', alignItems: 'center', gap: 7, cursor: 'pointer' }}><Switch size="small" checked={bay.voice} onChange={setVoice} /> Voice</label>}
           {cropped.length > 0 && <button type="button" data-redraw className="st-chip" onClick={() => change([{ type: 'redraw_format' }])} style={{ ...chip, color: C.accent }}>Render {cropped.length} for {reel.format}</button>}
           {missing.length > 1 && <button type="button" data-missing className="st-chip" onClick={() => draw(missing)} style={{ ...chip, color: C.accent }}>{failed === missing.length ? `Retry ${failed} failed beats` : `Render ${missing.length} missing pictures`}</button>}
-          {words && <button type="button" data-look-kept={look === words} disabled={keeping || look === words} className={`st-chip${keeping ? ' st-pulse' : ''}`} title={look && look !== words ? `Every new picture and shot of the film follows this look:\n${words}\n\nNow it is:\n${look}` : words} onClick={keepLook} style={{ ...chip, color: look === words ? C.accent : C.text, cursor: look === words ? 'default' : 'pointer' }}>{keeping ? 'Keeping…' : look === words ? `The film's look: ${reel.direction.key}` : `Use look ${reel.direction.key} for the film`}</button>}
+          <button type="button" data-into-film className="st-chip" title={words && look === words ? `The film's look is this one:\n${words}` : 'Choose what goes into the film: the look, the cast, the places, the pictures'} onClick={() => { pause(); openCarry(); }} style={{ ...chip, color: words && look === words ? C.accent : C.text }}>{words && look === words ? `The film uses ${reel.direction.key}` : reel.direction ? `Use ${reel.direction.key} in the film` : 'Use in the film'}</button>
+          <button type="button" data-video disabled={!whole && !saving} className={`st-chip${saving ? ' st-pulse' : ''}`} title={saving ? 'Click to stop' : whole ? 'An MP4 with the motion, captions and sound, downloaded and kept in Generations' : 'Every beat needs its picture first'} onClick={saving ? stopVideo : () => { pause(); toVideo([title, 'teaser', reel.direction?.key].filter(Boolean).join(' ')); }} style={{ ...chip, color: saving ? C.work : C.text, cursor: whole || saving ? 'pointer' : 'default', opacity: whole || saving ? 1 : 0.55 }}>{saving ? `Saving ${video.done}%` : 'Save as video'}</button>
           {trouble && <span style={{ color: C.warn }}>{trouble}</span>}
         </div>}
       </div>
       {view === 'gallery' && <Gallery reel={reel} selected={selected} pick={pick} draw={draw} />}
       {view === 'reel' && (
         <div style={{ minHeight: 0, display: 'flex' }}>
-          <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'grid', gridTemplateRows: 'minmax(0, 1fr) auto auto', gap: 0, padding: narrow ? '0 12px 10px' : '0 20px 16px' }}>
-            <div style={{ minHeight: 0 }}>{making && <Making reel={reel} writing={writing} since={reel.direction && reel.direction.key !== 'A' ? null : asked?.at} onStop={stopCut} from={PLAYS_FROM} />}{!making && !full && <ReelStage reel={playable} player={player} small={narrow} onFull={() => setFull(true)} draw={draw} strips={strips} open={openAt} onEdit={narrow ? undefined : (beatId) => { pause(); setEditing(beatId); }} />}</div>
-            <Stack bay={bay} varying={varying} open={openAt} onRetryPlan={vary} onRetryWords={writeStrip} narrow={narrow}><BeatStrip stacked={strips.length > 1 || !!varying} writing={writing} reel={reel} player={player} selected={selected} touched={touched} pick={pick} pickPhase={pickPhase} change={change} draw={draw} bringToLife={bringToLife} onEdit={setEditing} narrow={narrow} /></Stack>
+          <div style={{ flex: 1, minWidth: 0, minHeight: 0, display: 'grid', gridTemplateRows: 'minmax(0, 1fr) auto auto auto', padding: narrow ? '0 12px 10px' : '0 16px 10px' }}>
+            <div ref={wall} data-wall style={{ minHeight: 0, minWidth: 0, overflow: 'hidden', display: 'flex', flexDirection: place?.side === false ? 'column' : 'row', gap: WALL_GAP, alignItems: 'center', justifyContent: 'center' }}>
+              <div style={place ? { flex: '0 0 auto', width: place.stage.w, height: place.stage.h } : { flex: 1, minWidth: 0, height: '100%' }}>
+                {making && <Making reel={reel} writing={writing} since={reel.direction && reel.direction.key !== 'A' ? null : asked?.at} onStop={stopCut} from={PLAYS_FROM} />}
+                {!making && !full && <ReelStage reel={playable} player={player} small={narrow} onFull={() => setFull(true)} draw={draw} onEdit={narrow ? undefined : (beatId) => { pause(); setEditing(beatId); }} />}
+              </div>
+              {others.length + coming > 0 && <Others others={others} mine={mine} coming={coming} beat={reel.beats.find((b) => b.id === player.cut.id)} tile={place?.tile} columns={place?.columns} open={openAt} onRetryWords={writeStrip} />}
+            </div>
+            <BeatStrip writing={writing} reel={reel} player={player} selected={selected} touched={touched} pick={pick} pickPhase={pickPhase} change={change} draw={draw} bringToLife={bringToLife} onEdit={setEditing} narrow={narrow} />
+            <PlanFailed varying={mine} onRetry={vary} />
             {!making && <PicturesLeft reel={reel} writing={writing} />}
           </div>
           {beat && <BeatEditor key={beat.id} beat={beat} change={change} onClose={() => setEditing(null)} />}
         </div>
       )}
       {full && <FullReel reel={playable} player={player} draw={draw} strips={strips} open={openAt} onClose={() => setFull(false)} />}
+      <IntoFilm teaser={teaser} narrow={narrow} />
       <Drawer width={narrow ? '100%' : 620} title="Script" visible={drawer} onCancel={() => setDrawer(false)} footer={null} unmountOnExit getPopupContainer={() => document.querySelector('.studio') || document.body} bodyStyle={{ padding: 0 }}>
         {kept.trim() !== reel.sourceScript && <div data-stale style={{ padding: '10px 20px 0', fontSize: 13, color: C.warn }}>The script changed after this teaser was cut.</div>}
         <ScriptPage kept={kept} onSave={onSave} onCut={generate} onVary={(looks) => { setDrawer(false); vary(looks); }} looks={asked?.looks || varying?.looks} working={working === 'cut'} problem={problem} note={reel.directorNote || ''} format={reel.format} again />
@@ -115,12 +132,12 @@ const EditBay = ({ teaser, kept, onSave, narrow, look }) => {
   );
 };
 
-export const TeaserView = ({ teaser, kept, onSave, loading = false, narrow = false, head = null, look = '' }) => {
+export const TeaserView = ({ teaser, kept, onSave, loading = false, narrow = false, head = null, look = '', title = '' }) => {
   const [pane, setPane] = useState('watch');
   if (loading) return <div style={{ padding: '40px 24px', textAlign: 'center', color: C.text, fontSize: 15 }}>Opening the film…</div>;
   const { bay, working, problem, generate } = teaser;
   if (!bay.reel) return <ScriptPage key={teaser.asked?.at || 'new'} kept={kept} onSave={onSave} onCut={generate} working={working === 'cut'} problem={problem} note={teaser.asked?.note} format={teaser.asked?.format} looks={teaser.asked?.looks} />;
-  const watch = <EditBay teaser={teaser} kept={kept} onSave={onSave} narrow={narrow} look={look} />;
+  const watch = <EditBay teaser={teaser} kept={kept} onSave={onSave} narrow={narrow} look={look} title={title} />;
   return (
     <div style={{ height: '100%', minHeight: 0, display: 'grid', gridTemplateRows: narrow ? 'auto minmax(0, 1fr)' : 'minmax(0, 1fr)' }}>
       <style dangerouslySetInnerHTML={{ __html: TEASER_CSS }} />

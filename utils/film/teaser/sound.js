@@ -16,10 +16,34 @@ const BEDS = {
   hollow_air: { tones: [['sine', 98, 0.12], ['sine', 146.6, 0.06]], cut: 900, pulse: [0.13, 0.3], air: ['bandpass', 480, 1.6, 0.22] },
 };
 
+// Spoken lines come at any level, with silence before them: where the voice begins and ends in the
+// recording (seconds), and the gain that brings it to speaking level without clipping.
+const SPOKEN = { level: 0.2, peak: 0.95, window: 0.02, quiet: 0.1, lead: 0.04 };
+const DIP = 0.4;
+export const voiceIn = (samples, rate) => {
+  const size = Math.max(1, Math.round(rate * SPOKEN.window));
+  const power = [];
+  let peak = 0;
+  for (let i = 0; i < samples.length; i += size) {
+    let sum = 0;
+    const end = Math.min(samples.length, i + size);
+    for (let k = i; k < end; k += 1) { sum += samples[k] ** 2; peak = Math.max(peak, Math.abs(samples[k])); }
+    power.push(sum / (end - i));
+  }
+  if (!peak) return { from: 0, until: 0, gain: 1 };
+  // the voice is what is loud: its level is that of the loudest third
+  const loud = [...power].sort((a, b) => b - a).slice(0, Math.ceil(power.length / 3));
+  const level = Math.sqrt(loud.reduce((t, p) => t + p, 0) / loud.length);
+  const heard = (p) => Math.sqrt(p) > level * SPOKEN.quiet;
+  const last = power.length - 1 - [...power].reverse().findIndex(heard);
+  return { from: Math.max(0, power.findIndex(heard) * SPOKEN.window - SPOKEN.lead), until: Math.min(samples.length / rate, (last + 1) * SPOKEN.window + SPOKEN.lead), gain: Math.min(SPOKEN.level / level, SPOKEN.peak / peak) };
+};
+
 export const createSound = (Context = globalThis.AudioContext || globalThis.webkitAudioContext) => {
   let ctx = null;
   let master = null; // mute and pause
   let gate = null; // a silence_drop closes it: the bed only
+  let under = null; // the bed's way to the gate: lower while a line is spoken
   let noise = null;
   let bed = null; // { mood, out, sources, detunes }
   let hits = null; // the cues of the beats since the last seek: { out, sources }
@@ -60,7 +84,7 @@ export const createSound = (Context = globalThis.AudioContext || globalThis.webk
     if (!b) return;
     const t = ctx.currentTime;
     const sources = new Set();
-    const out = gain(0, gate);
+    const out = gain(0, under);
     const swell = gain(1 - b.pulse[1] / 2, out);
     const low = filter('lowpass', b.cut, 0.7, swell);
     const detunes = b.tones.map(([type, hz, level]) => { const o = tone(type, hz, gain(level, low)); run(o, sources, t); return o.detune; });
@@ -112,25 +136,32 @@ export const createSound = (Context = globalThis.AudioContext || globalThis.webk
   };
 
   const load = (url) => {
-    if (!clips.has(url)) clips.set(url, fetch(url).then((r) => { if (!r.ok) throw new Error(`The spoken line answered ${r.status}`); return r.arrayBuffer(); }).then((bytes) => ctx.decodeAudioData(bytes)).catch((e) => { clips.delete(url); throw e; }));
+    if (!clips.has(url)) {
+      const clip = fetch(url).then((r) => { if (!r.ok) throw new Error(`The spoken line answered ${r.status}`); return r.arrayBuffer(); }).then((bytes) => ctx.decodeAudioData(bytes)).then((buffer) => ({ buffer, ...voiceIn(buffer.getChannelData(0), buffer.sampleRate) }));
+      clips.set(url, clip);
+      clip.catch(() => clips.delete(url));
+    }
     return clips.get(url);
   };
   const speak = (url, offset) => {
     const mine = turn;
-    load(url).then((buffer) => {
-      if (!ctx || paused || mine !== turn || offset / 1000 >= buffer.duration) return;
+    return load(url).then(({ buffer, from, until, gain: loud }) => {
+      const at = from + offset / 1000;
+      if (!ctx || paused || mine !== turn || at >= until) return;
       const s = ctx.createBufferSource();
       s.buffer = buffer;
-      s.connect(gain(1.5, hits.out));
+      s.connect(gain(loud, hits.out));
       live.add(s);
       hits.sources.add(s);
       const { sources } = hits;
       s.onended = () => { live.delete(s); sources.delete(s); s.disconnect(); };
-      s.start(0, offset / 1000);
-    }).catch((e) => console.error('[teaser] ', e.message));
+      s.start(0, at, until - at);
+      to(under.gain, DIP, SOFT);
+      under.gain.setTargetAtTime(1, ctx.currentTime + until - at, SOFT * 3);
+    });
   };
 
-  const flush = () => { if (!ctx) return; turn += 1; drop(hits, SNAP); hits = { out: gain(1, master), sources: new Set() }; };
+  const flush = () => { if (!ctx) return; turn += 1; to(under.gain, 1, SOFT); drop(hits, SNAP); hits = { out: gain(1, master), sources: new Set() }; };
 
   return {
     // Only from a click or a key. → whether there is sound to hear
@@ -141,6 +172,7 @@ export const createSound = (Context = globalThis.AudioContext || globalThis.webk
       press.connect(ctx.destination);
       master = gain(0, press);
       gate = gain(1, master);
+      under = gain(1, gate);
       hits = { out: gain(1, master), sources: new Set() };
       noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
       const data = noise.getChannelData(0);
@@ -148,8 +180,9 @@ export const createSound = (Context = globalThis.AudioContext || globalThis.webk
       return true;
     },
     // A beat begins, or is joined `offset` ms in: its bed, its cue, its line. No mood fades the bed out.
+    // → a promise of its spoken line having begun, when it has one
     enter: ({ mood = '', cue = 'none', ms = 0, offset = 0, voice = '' }) => {
-      if (!ctx) return;
+      if (!ctx) return undefined;
       const t = ctx.currentTime;
       to(gate.gain, 1, SOFT);
       if (bed && bed.mood === mood) bed.detunes.forEach((d) => { d.cancelScheduledValues(t); d.setTargetAtTime(0, t, 0.1); });
@@ -157,7 +190,7 @@ export const createSound = (Context = globalThis.AudioContext || globalThis.webk
       const left = (ms - offset) / 1000;
       const held = ['riser', 'drone_shift', 'silence_drop', 'heartbeat'].includes(cue);
       if (CUES[cue] && left > 0.05 && (held || offset < 120)) CUES[cue](t, left);
-      if (voice) speak(voice, offset);
+      return voice ? speak(voice, offset) : undefined;
     },
     bed: (mood) => { if (ctx) lay(mood); },
     flush,

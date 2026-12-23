@@ -31,7 +31,7 @@ export const useReelPlayer = ({ reel, voice = false, start = true, make = create
     const s = now.current.line.segments[at.current.index];
     if (!s) return;
     stale.current = false;
-    sound.current.enter({ mood: moodOf(s), cue: s.beat ? s.beat.soundCue : 'sub_hit', ms: s.ms, offset: at.current.offset, voice: now.current.voice ? s.beat?.audioUrl || '' : '' });
+    sound.current.enter({ mood: moodOf(s), cue: s.beat ? s.beat.soundCue : 'sub_hit', ms: s.ms, offset: at.current.offset, voice: now.current.voice ? s.beat?.audioUrl || '' : '' })?.catch((e) => console.error('[teaser] ', e.message));
   }, []);
   const show = useCallback((jumped) => {
     const s = now.current.line.segments[at.current.index];

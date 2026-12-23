@@ -2,10 +2,11 @@ import { Switch } from '@arco-design/web-react';
 import { IconRefresh } from '@arco-design/web-react/icon';
 import { C, thumbOf } from '../../studio/ui';
 import { LOOKS, MORE, stripsOf, twinOf } from '../../../utils/film/teaser/directions';
+import { WALL_GAP } from '../../../utils/film/teaser/wall';
 import { mono, plain, wash } from './look';
 
-// THE OTHER DIRECTIONS: what may differ between them, chosen on the script page, and the strips one
-// above the other, the same beat in the same column.
+// THE OTHER DIRECTIONS: what may differ between them, chosen on the script page, and each of them
+// beside the stage, at the moment that is on it.
 
 const LOOK = {
   character: ['Character', 'Casting and wardrobe'],
@@ -39,62 +40,47 @@ export const VaryGrid = ({ on, onChange, disabled = false }) => (
 
 const toldBy = (reel) => { const { name, line, looks } = reel.direction; return [name, line, '', ...LOOKS.filter((k) => looks[k]).map((k) => `${LOOK[k][0]}: ${looks[k]}`)].join('\n').trim(); };
 
-const Name = ({ strip, on, narrow, onClick }) => (
-  <button type="button" data-direction={strip.key} aria-pressed={on} title={toldBy(strip.reel)} onClick={onClick} style={{ ...plain, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, color: on ? C.ink : C.text, fontSize: 13, lineHeight: 1.25 }}>
-    <span style={{ ...mono, flex: '0 0 auto', width: 22, height: 22, borderRadius: 6, display: 'grid', placeItems: 'center', background: on ? C.accent : C.raised, color: on ? '#000' : C.ink, fontWeight: 700 }}>{strip.key}</span>
-    {!narrow && <span style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>{strip.reel.direction.name}</span>}
-  </button>
-);
-
-// A direction that is not on the stage: its beats under those of the one that is.
-const Beside = ({ strip, main, open }) => {
-  const mine = new Map(strip.reel.beats.map((b) => [twinOf(b), b]));
-  const room = main.beats.reduce((t, b) => t + b.durationMs, 0) + (main.endingCard?.durationMs || 0) || 1;
-  return (
-    <div style={{ display: 'flex', height: 40 }}>
-      {main.beats.map((m) => {
-        const b = mine.get(twinOf(m));
-        const width = `${(m.durationMs / room) * 100}%`;
-        if (!b) return <span key={m.id} style={{ width }} />;
-        const busy = ['queued', 'generating'].includes(b.status);
-        return (
-          <span key={m.id} style={{ width, minWidth: 0, padding: '0 1px', boxSizing: 'border-box' }}>
-            <button type="button" data-twin={b.id} title={b.error} aria-label={`${strip.reel.direction.name}, beat ${b.order}`} onClick={() => open(strip.takeId, b.id)} className={busy ? 'st-pulse' : undefined} style={{ ...plain, display: 'block', width: '100%', height: '100%', borderRadius: 5, overflow: 'hidden', background: b.imageUrl ? '#000' : wash(strip.reel.colorArc.find((p) => p.id === b.phaseId)?.paletteHex), opacity: b.imageUrl || busy ? 1 : 0.55, boxShadow: b.status === 'error' ? `inset 0 0 0 2px ${C.warn}` : 'none' }}>
-              {b.imageUrl && <img src={thumbOf(b.imageUrl, 240)} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
-            </button>
-          </span>
-        );
-      })}
-    </div>
-  );
-};
-
 const Again = ({ why, onClick }) => <span data-again style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: C.warn, minWidth: 0 }}><span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={why}>{why}</span><button type="button" onClick={onClick} style={{ ...plain, color: C.ink, display: 'inline-flex', alignItems: 'center', gap: 5, flex: '0 0 auto' }}><IconRefresh /> Retry</button></span>;
+export const PlanFailed = ({ varying, onRetry }) => (varying?.problem ? <div style={{ paddingTop: 8 }}><Again why={`No other directions: ${varying.problem}`} onClick={() => onRetry(varying.looks)} /></div> : null);
 
-// `children` is the strip of the reel on the stage, in its own place among the others.
-export const Stack = ({ bay, varying, open, onRetryPlan, onRetryWords, narrow = false, children }) => {
-  const strips = stripsOf(bay);
+// The directions that are not on the stage, and how many are still to come.
+export const othersOf = (bay, varying) => {
+  const others = stripsOf(bay).filter((s) => s.key !== bay.reel.direction?.key);
   const mine = varying && bay.reel.direction?.set === varying.set ? varying : null;
-  if (strips.length < 2 && !mine) return children;
-  const label = narrow ? '26px' : '140px';
-  const row = { display: 'grid', gridTemplateColumns: `${label} minmax(0, 1fr)`, gap: 10, alignItems: 'center' };
+  return { others, mine, coming: mine?.planning ? Math.max(0, MORE - others.length) : 0 };
+};
+
+// The moment on the stage as another direction has it; while that picture is not drawn, the last one
+// before it that is.
+export const momentIn = (reel, beat) => {
+  const i = Math.max(0, beat ? reel.beats.findIndex((b) => twinOf(b) === twinOf(beat)) : 0);
+  const drawn = (b) => b.imageUrl;
+  return { beat: reel.beats[i], shown: [...reel.beats.slice(0, i + 1)].reverse().find(drawn) || reel.beats.slice(i).find(drawn) || null };
+};
+
+const label = { position: 'absolute', left: 0, right: 0, bottom: 4, padding: '20px 6px 5px', background: 'linear-gradient(transparent, rgba(0,0,0,.78))', display: 'flex', alignItems: 'center', gap: 7, color: '#fff', fontSize: 13, lineHeight: 1.25, textShadow: '0 1px 3px #000, 0 0 2px #000', pointerEvents: 'none' };
+const Other = ({ strip, beat, writing, failed, open, onRetry }) => {
+  const { reel, key, takeId } = strip;
+  const { shown } = momentIn(reel, beat);
+  const busy = writing || (!shown && reel.beats.some((b) => ['queued', 'generating'].includes(b.status)));
+  const total = reel.beats.reduce((t, b) => t + b.durationMs, 0) || 1;
   return (
-    <div data-stack style={{ display: 'grid', gap: 6, paddingTop: 10 }}>
-      {strips.map((s) => {
-        const on = s.key === bay.reel.direction.key;
-        const failed = mine?.failed[s.key];
-        return (
-          <div key={s.key} style={{ ...row, ...(on ? { alignItems: 'start' } : {}) }}>
-            <span style={{ minWidth: 0, ...(on ? { paddingTop: narrow ? 12 : 20 } : {}) }} className={mine?.writing[s.key] ? 'st-pulse' : undefined}><Name strip={s} on={on} narrow={narrow} onClick={() => open(s.takeId)} /></span>
-            <span style={{ minWidth: 0, display: 'grid', gap: 4 }}>
-              {on ? children : <Beside strip={s} main={bay.reel} open={open} />}
-              {failed && <Again why={failed.why} onClick={() => onRetryWords(mine.set, s.key, failed.looks)} />}
-            </span>
-          </div>
-        );
-      })}
-      {mine?.planning && <div data-planning style={{ ...row, color: C.work, fontSize: 13 }}><span /><span className="st-pulse">Finding {MORE + 1 - Math.max(1, strips.length)} other directions…</span></div>}
-      {mine?.problem && <div style={row}><span /><Again why={`No other directions: ${mine.problem}`} onClick={() => onRetryPlan(mine.looks)} /></div>}
+    <div style={{ position: 'relative', width: '100%', height: '100%', borderRadius: 10, overflow: 'hidden', background: '#000' }}>
+      <button type="button" data-direction={key} data-twin={shown?.id || ''} className={`tr-other${busy ? ' st-pulse' : ''}`} aria-label={`Watch ${key}, ${reel.direction.name}`} title={toldBy(reel)} onClick={() => open(takeId)} style={{ ...plain, display: 'block', width: '100%', height: '100%', background: wash(reel.colorArc.find((p) => p.id === (beat && momentIn(reel, beat).beat?.phaseId))?.paletteHex || reel.colorArc[0]?.paletteHex) }}>
+        {shown && <img src={thumbOf(shown.imageUrl, 640)} alt="" draggable={false} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
+      </button>
+      <span style={label}><span style={{ ...mono, flex: '0 0 auto', width: 22, height: 22, borderRadius: 6, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,.6)', fontWeight: 700, textShadow: 'none' }}>{key}</span><span style={{ display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>{reel.direction.name}</span></span>
+      {/* its whole run of colour */}
+      <span aria-hidden style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, display: 'flex', pointerEvents: 'none' }}>{reel.colorArc.map((p) => <span key={p.id} style={{ flex: `${reel.beats.filter((b) => b.phaseId === p.id).reduce((t, b) => t + b.durationMs, 0) / total} 1 0`, display: 'flex' }}>{p.paletteHex.map((c, i) => <span key={`${c}${i}`} style={{ flex: 1, background: c }} />)}</span>)}</span>
+      {failed && <div style={{ position: 'absolute', left: 0, right: 0, top: 0, padding: '6px 8px', background: 'rgba(0,0,0,.78)' }}><Again why={failed.why} onClick={onRetry} /></div>}
     </div>
   );
 };
+
+// The other directions at the moment that is on the stage. A click puts one there.
+export const Others = ({ others, mine, coming, beat, tile, columns, open, onRetryWords }) => (
+  <div data-others style={{ display: 'grid', gridTemplateColumns: `repeat(${columns || 1}, ${tile ? `${tile.w}px` : 'minmax(0, 1fr)'})`, gridAutoRows: tile ? `${tile.h}px` : 'minmax(76px, auto)', gap: WALL_GAP, alignContent: 'center', justifyContent: 'center' }}>
+    {others.map((s) => <Other key={s.key} strip={s} beat={beat} writing={!!mine?.writing[s.key]} failed={mine?.failed[s.key]} open={open} onRetry={() => onRetryWords(mine.set, s.key, mine.failed[s.key].looks)} />)}
+    {Array.from({ length: coming }, (_, i) => <div key={`coming-${i}`} data-planning className="st-pulse" style={{ borderRadius: 10, background: C.raised, display: 'grid', placeItems: 'center', padding: 8, textAlign: 'center', color: C.work, fontSize: 13 }}>{i ? '' : coming === 1 ? 'Finding another direction…' : `Finding ${coming} other directions…`}</div>)}
+  </div>
+);

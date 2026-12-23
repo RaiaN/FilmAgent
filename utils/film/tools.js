@@ -168,7 +168,8 @@ export const FILM_TOOLS = [
   tool('settle_renders', 'Record every render of this film that has ended.', PROJECT, ['project']),
   tool('results', 'The film for the preview.', PROJECT, ['project']),
   tool('read_transcript', 'The session as saved.', PROJECT, ['project']),
-  tool('save_teaser', "Save the Script tab's teaser, and the film's look when the director picks one from it.", { ...PROJECT, teaser: { type: 'object' }, style: str("The film's look, when it is picked.") }, ['project', 'teaser']),
+  tool('save_teaser', "Save the Concept tab's teaser.", { ...PROJECT, teaser: { type: 'object' } }, ['project', 'teaser']),
+  tool('use_teaser', 'Take what the director chose from the teaser into the film: its look, its people, things and places as plates in Cast & World, its pictures, or the teaser as a video.', { ...PROJECT, style: str("The film's look."), items: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: [...ELEMENT_KINDS, 'picture', 'video'] }, name: str('Who or what it is, or its label.'), url: str('The file in the media store.'), description: str('What it is, in words.'), seconds: { type: 'number' }, width: { type: 'integer' }, height: { type: 'integer' } }, required: ['kind', 'name', 'url'] } } }, ['project', 'items']),
   tool('save_transcript', 'Save the session.', { ...PROJECT, transcript: { type: 'array', items: { type: 'object' } } }, ['project', 'transcript']),
 ];
 
@@ -1089,8 +1090,34 @@ export const createFilmTools = ({ api, client, probe, skills, origin = '', files
     // The director's script, as they wrote it.
     set_script: ({ project, script = '' }) => change(project, (s) => [{ ...s, script: String(script), scriptAt: now() }, { saved: true }]),
 
-    // The Script tab's teaser, saved whole by the tab that edits it. An older copy never replaces a newer one.
-    save_teaser: ({ project, teaser, style }) => change(project, (s) => [{ ...((s.teaser?.at || 0) > (teaser?.at || 0) ? s : { ...s, teaser }), ...(style !== undefined ? { style: String(style).trim() } : {}) }, { saved: true }]),
+    // The Concept tab's teaser, saved whole by the tab that edits it. An older copy never replaces a newer one.
+    save_teaser: ({ project, teaser }) => change(project, (s) => [(s.teaser?.at || 0) > (teaser?.at || 0) ? s : { ...s, teaser }, { saved: true }]),
+
+    // What the director chose from the teaser, in one save. Someone or something the film has takes the
+    // picture as its plate and keeps the ones before it; a file the film holds already is not added twice.
+    use_teaser: async ({ project, style, items = [] }) => {
+      const stray = items.find((x) => !isLocalMediaUrl(x.url));
+      if (stray) fail(`The picture of ${stray.name} is not in the media store.`);
+      const rows = await Promise.all(items.map(async (x) => ({ ...x, vid: uid('v-'), ...(x.kind === 'video' ? { posterUrl: await poster(x.url) } : {}) })));
+      const out = await change(project, (s) => {
+        const isNew = (film, x) => !media(film).some((m) => mediaOf(m.v) === x.url);
+        const film = rows.reduce((acc, x) => {
+          const base = { id: x.vid, at: now(), by: BY, tags: ['teaser'], label: x.name, status: 'review', url: x.url, cacheUrl: x.url, refs: [] };
+          if (x.kind === 'video') return isNew(acc, x) ? addVersion(acc, UNPLACED, { ...base, kind: 'cut', posterUrl: x.posterUrl, seconds: x.seconds, width: x.width, height: x.height, format: 'mp4' }) : acc;
+          const plate = { ...base, kind: 'plate', ...(x.description ? { prompt: x.description } : {}) };
+          if (x.kind === 'picture') return isNew(acc, x) ? addVersion(acc, UNPLACED, plate) : acc;
+          const known = elementNamed(acc, x.name);
+          const el = known || newElement({ kind: x.kind, name: x.name, desc: x.description });
+          const ref = { at: 'element', id: el.id };
+          const withEl = known ? acc : { ...acc, elements: [...acc.elements, el] };
+          const there = (el.versions || []).find((v) => mediaOf(v) === x.url);
+          return pickVersion(there ? withEl : addVersion(withEl, ref, plate), ref, there ? there.id : x.vid, now());
+        }, style === undefined ? s : { ...s, style: String(style).trim(), styleAt: now() });
+        return [film, (n) => rows.map((x) => { const v = media(n).find((m) => m.v.id === x.vid)?.v; return { name: x.name, url: x.url, kind: v?.kind, result: v?.name || null }; })];
+      });
+      await Promise.all(out.filter((x) => x.result).map((x) => inLibrary({ url: x.url, kind: x.kind, label: x.name }, x.result, project)));
+      return { results: out.map(({ name, result }) => ({ name, result })) };
+    },
 
     // Each shot's picked take (else its newest) in shot order, as one file, and the order it used.
     // Shots with no take yet are named before anything is made, and left out only when asked.

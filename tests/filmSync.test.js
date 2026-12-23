@@ -35,6 +35,11 @@ describe('merging', () => {
     const back = mergeStudio(pickVersion(both, ref, 'b', 300), pickVersion(both, ref, 'a', 200));
     expect(Object.fromEntries(allVersions(back).map((x) => [x.v.id, x.v.status]))).toMatchObject({ b: 'picked' });
   });
+  test('the look written last stands, whichever side wrote it', () => {
+    const taken = { ...emptyStudio(), style: 'low sun', styleAt: 2 };
+    expect(mergeStudio(taken, emptyStudio())).toMatchObject({ style: 'low sun', styleAt: 2 });
+    expect(mergeStudio(taken, { ...emptyStudio(), style: '', styleAt: 3 }).style).toBe('');
+  });
   test("the tab's script and style stand", () => {
     const merged = mergeStudio({ ...emptyStudio(), script: 'old', style: 'old' }, { ...emptyStudio(), script: 'new', style: 'clay' });
     expect(merged).toMatchObject({ script: 'new', style: 'clay' });

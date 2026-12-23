@@ -41,26 +41,67 @@ export const keepPlace = (before, after, { index, offset }) => {
 
 export const clock = (t) => `${Math.floor(t / 60000)}:${String(Math.floor((t % 60000) / 1000)).padStart(2, '0')}`;
 
-// How a still moves over its beat, as Web Animations keyframes. Every move starts scaled up enough
-// that no edge of the picture shows.
-const T = (scale, x = 0, y = 0, turn = 0) => `translate3d(${x}%, ${y}%, 0) scale(${scale}) rotate(${turn}deg)`;
-export const MOTION = {
-  slow_push_in: { frames: [{ transform: T(1.02) }, { transform: T(1.14) }], easing: 'linear' },
-  slow_pull_out: { frames: [{ transform: T(1.16) }, { transform: T(1.02) }], easing: 'linear' },
-  pan_left: { frames: [{ transform: T(1.14, 5) }, { transform: T(1.14, -5) }], easing: 'linear' },
-  pan_right: { frames: [{ transform: T(1.14, -5) }, { transform: T(1.14, 5) }], easing: 'linear' },
-  snap_zoom: { frames: [{ transform: T(1), offset: 0, easing: 'linear' }, { transform: T(1.02), offset: 0.3, easing: 'cubic-bezier(.2,.9,.2,1)' }, { transform: T(1.34), offset: 0.46, easing: 'linear' }, { transform: T(1.38), offset: 1 }], easing: 'linear' },
-  handheld_drift: { frames: [{ transform: T(1.1, 0, 0, 0) }, { transform: T(1.1, -1.4, 0.8, -0.35) }, { transform: T(1.11, 1.1, -0.7, 0.3) }, { transform: T(1.11, -0.6, -1.2, -0.2) }, { transform: T(1.12, 0.9, 0.6, 0.25) }], easing: 'ease-in-out' },
-  static_hold: { frames: [{ transform: T(1) }, { transform: T(1) }], easing: 'linear' },
+// How a still moves over its beat: { scale, x and y in % of the frame, turn in degrees }, and where in
+// the beat (`offset`, else evenly spread). Every move starts scaled up enough that no edge shows.
+const at = (scale, x = 0, y = 0, turn = 0, more = {}) => ({ scale, x, y, turn, ...more });
+const MOVES = {
+  slow_push_in: { frames: [at(1.02), at(1.14)] },
+  slow_pull_out: { frames: [at(1.16), at(1.02)] },
+  pan_left: { frames: [at(1.14, 5), at(1.14, -5)] },
+  pan_right: { frames: [at(1.14, -5), at(1.14, 5)] },
+  snap_zoom: { frames: [at(1, 0, 0, 0, { offset: 0, easing: 'linear' }), at(1.02, 0, 0, 0, { offset: 0.3, easing: 'cubic-bezier(.2,.9,.2,1)' }), at(1.34, 0, 0, 0, { offset: 0.46, easing: 'linear' }), at(1.38, 0, 0, 0, { offset: 1 })] },
+  handheld_drift: { frames: [at(1.1), at(1.1, -1.4, 0.8, -0.35), at(1.11, 1.1, -0.7, 0.3), at(1.11, -0.6, -1.2, -0.2), at(1.12, 0.9, 0.6, 0.25)], easing: 'ease-in-out' },
+  static_hold: { frames: [at(1), at(1)] },
 };
 
-// How a beat arrives: what its layer does, and what lies over it, for the first `ms` of it.
-export const TRANSITION = {
+// How a beat arrives: what its layer does (`x` in % of the frame, `blur` in px), and what lies over it, for the first `ms` of it.
+const ARRIVALS = {
   hard_cut: null,
   cut_to_black: { ms: 180, veil: { color: '#000', frames: [{ opacity: 1, offset: 0 }, { opacity: 1, offset: 0.85 }, { opacity: 0, offset: 1 }] } },
   flash_white: { ms: 260, veil: { color: '#fff', frames: [{ opacity: 0.95 }, { opacity: 0 }] } },
-  whip_blur: { ms: 240, layer: [{ transform: 'translate3d(22%,0,0)', filter: 'blur(26px)' }, { transform: 'translate3d(0,0,0)', filter: 'blur(0px)' }] },
-  cross_dissolve: { ms: 450, layer: [{ opacity: 0 }, { opacity: 1 }], over: true },
+  whip_blur: { ms: 240, layer: [{ x: 22, blur: 26 }, { x: 0, blur: 0 }] },
+  cross_dissolve: { ms: 450, layer: [{ opacity: 0 }, { opacity: 1 }] },
+};
+const ARRIVES = 'ease-out';
+
+// The same tables as Web Animations keyframes, for the stage.
+const kept = ({ offset, easing }) => ({ ...(offset === undefined ? {} : { offset }), ...(easing ? { easing } : {}) });
+const each = (table, fn) => Object.fromEntries(Object.entries(table).map(([k, v]) => [k, v && fn(v)]));
+export const MOTION = each(MOVES, ({ frames, easing = 'linear' }) => ({ frames: frames.map((f) => ({ transform: `translate3d(${f.x}%, ${f.y}%, 0) scale(${f.scale}) rotate(${f.turn}deg)`, ...kept(f) })), easing }));
+export const TRANSITION = each(ARRIVALS, ({ layer, ...arrival }) => ({ ...arrival, ...(layer ? { easing: ARRIVES, layer: layer.map((f) => (f.x === undefined ? f : { transform: `translate3d(${f.x}%,0,0)`, filter: `blur(${f.blur}px)` })) } : {}) }));
+
+// ---- the same tables read at a moment, for a frame of the saved video ----------------------------------
+const CURVES = { linear: null, 'ease-out': [0, 0, 0.58, 1], 'ease-in-out': [0.42, 0, 0.58, 1] };
+export const eased = (name = 'linear', p = 0) => {
+  const curve = name in CURVES ? CURVES[name] : /^cubic-bezier\((.*)\)$/.exec(name)[1].split(',').map(Number);
+  if (!curve || p <= 0 || p >= 1) return Math.min(1, Math.max(0, p));
+  const [x1, y1, x2, y2] = curve;
+  const on = (a, b, t) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  let [lo, hi] = [0, 1];
+  for (let i = 0; i < 24; i += 1) { const mid = (lo + hi) / 2; if (on(x1, x2, mid) < p) lo = mid; else hi = mid; }
+  return on(y1, y2, (lo + hi) / 2);
+};
+const between = (frames, easing, p) => {
+  const q = eased(easing, p);
+  const all = frames.map((f, i) => ({ ...f, offset: f.offset ?? i / (frames.length - 1) }));
+  const i = Math.max(0, all.findLastIndex((f, n) => n < all.length - 1 && f.offset <= q));
+  const [a, b] = [all[i], all[i + 1]];
+  const r = eased(a.easing, (q - a.offset) / (b.offset - a.offset));
+  return Object.fromEntries(Object.keys(a).filter((k) => typeof a[k] === 'number' && k !== 'offset').map((k) => [k, r === 1 ? b[k] : a[k] + (b[k] - a[k]) * r]));
+};
+// Where a still is, `p` of the way through its beat. → { scale, x, y, turn }
+export const moveAt = (motion, p) => between(MOVES[motion].frames, MOVES[motion].easing, p);
+// How a beat looks `ms` after it came. → { x, blur, opacity, veil: { color, opacity }|null }
+export const arrivalAt = (transition, ms) => {
+  const a = ARRIVALS[transition];
+  const still = { x: 0, blur: 0, opacity: 1, veil: null };
+  if (!a || ms >= a.ms) return still;
+  return { ...still, ...(a.layer ? between(a.layer, ARRIVES, ms / a.ms) : {}), ...(a.veil ? { veil: { color: a.veil.color, ...between(a.veil.frames, 'linear', ms / a.ms) } } : {}) };
+};
+// Which segment is on at `t` ms, and which was before it. → { segment, before, offset }
+export const segmentAt = ({ segments }, t) => {
+  const i = Math.max(0, segments.findLastIndex((s) => s.start <= t));
+  return { segment: segments[i], before: segments[i - 1] || null, offset: t - segments[i].start };
 };
 
 // THE GALLERY: the same stills as a scroll, laid out from the cut itself. A hook, a hero or a

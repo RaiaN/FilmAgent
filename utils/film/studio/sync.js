@@ -1,7 +1,7 @@
 // ONE FILM, SEVERAL WRITERS. The agent changes the film on the server while a Studio tab holds its
 // own copy, so saves merge instead of overwriting. Versions, elements, scenes, shots and messages
 // have ids and merge by id; what one side removed is recorded (`removed`) so a merge can't bring it
-// back. The script goes by when it was written; on the film's look and model the tab's values win.
+// back. The script and the film's look go by when they were written; on the model the tab's value wins.
 import { allVersions } from './model';
 
 const FINISHED_STATUS = { review: 1, kept: 2, picked: 2, rejected: 2, failed: 2 };
@@ -80,9 +80,12 @@ export const mergeStudio = (server, local) => {
   Object.entries(local.names || {}).forEach(([k, n]) => { names[k] = Math.max(names[k] || 0, n); });
   // The script and its shot list go together, and the later writer wins them.
   const scripted = (server.scriptAt || 0) > (local.scriptAt || 0) ? server : local;
+  const styled = (server.styleAt || 0) > (local.styleAt || 0) ? server : local;
   const out = {
     ...server,
     ...local,
+    style: styled.style,
+    ...(styled.styleAt ? { styleAt: styled.styleAt } : {}),
     script: scripted.script,
     shotList: scripted.shotList,
     scriptAt: scripted.scriptAt,
@@ -92,7 +95,7 @@ export const mergeStudio = (server, local) => {
     archivedMedia: later(server.archivedMedia, local.archivedMedia),
     // the plan is saved whole, by what runs it: the later one stands
     ...(server.plan || local.plan ? { plan: (server.plan?.at || 0) > (local.plan?.at || 0) ? server.plan : local.plan || server.plan } : {}),
-    // so is the Script tab's teaser
+    // so is the Concept tab's teaser
     ...(server.teaser || local.teaser ? { teaser: (server.teaser?.at || 0) > (local.teaser?.at || 0) ? server.teaser : local.teaser || server.teaser } : {}),
     brief: mergeContainer(server.brief, local.brief, removed),
     cut: mergeContainer(server.cut, local.cut, removed),

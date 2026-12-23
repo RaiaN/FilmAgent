@@ -3,7 +3,7 @@
 // hook owns the state, editor.js the planner calls, timeline.js what plays when.
 //
 // @typedef {{ id, order, label, paletteHex: string[], lightingQuality, audioMood }} ColorPhase
-// @typedef {{ id, name, castingEnergy, wardrobeTexture, keyVisualCue, imageUrl? }} CharacterAnchor, a person or a
+// @typedef {{ id, kind: 'person'|'thing', name, castingEnergy, wardrobeTexture, keyVisualCue, imageUrl? }} CharacterAnchor, a person or a
 //   thing the reel comes back to; its picture goes with every beat that `shows` it
 // @typedef {{ id, order, phaseId, role, durationMs, motion, transitionIn, soundCue, sceneRef, subtext,
 //   captionText, voiceLine?, idea? (a new picture in a line), imagePrompt (its full description, written from the idea when there is one), negativeAvoidance, shows: string[], imageUrl?, drawnFor?: '9:16'|'16:9', videoUrl?,
@@ -24,6 +24,7 @@ export const MOTIONS = ['slow_push_in', 'slow_pull_out', 'pan_left', 'pan_right'
 export const TRANSITIONS = ['hard_cut', 'cut_to_black', 'flash_white', 'whip_blur', 'cross_dissolve'];
 export const CUES = ['sub_hit', 'riser', 'drone_shift', 'heartbeat', 'silence_drop', 'sharp_tick', 'none'];
 export const MOODS = ['warm_pulse', 'sterile_hum', 'driving_tension', 'raw_impact', 'hollow_air'];
+export const KINDS = ['person', 'thing'];
 export const BEATS = [10, 16];
 export const PHASES = [3, 4];
 export const TOTAL_MS = [15000, 30000];
@@ -37,15 +38,19 @@ export const COLOURS = [3, 5];
 export const HOOK_MS = 2000;
 const HOOK_CUES = ['sub_hit', 'sharp_tick'];
 const HERO_BEATS = 3;
+const WIDE_BEATS = 3;
 const SAME_MS = 100;
 const TAKES_KEPT = 40;
+export const PLACES = 4;
+// The first cut writes a beat as a row, in this order: field names alone would double its length.
+export const ROW = ['phaseId', 'role', 'durationMs', 'motion', 'transitionIn', 'soundCue', 'sceneRef', 'subtext', 'captionText', 'voiceLine', 'shows', 'shot', 'place', 'imagePrompt'];
 // Every list and limit above as the prompt file names it (`{motions}`): it is written here alone.
 const range = ([lo, hi]) => `${lo} to ${hi}`;
 const oneOf = (all) => `${all.slice(0, -1).join(', ')} or ${all[all.length - 1]}`;
 export const FACTS = {
-  roles: oneOf(ROLES), motions: oneOf(MOTIONS), transitions: oneOf(TRANSITIONS), cues: oneOf(CUES), moods: oneOf(MOODS), hookCues: oneOf(HOOK_CUES),
+  roles: oneOf(ROLES), motions: oneOf(MOTIONS), transitions: oneOf(TRANSITIONS), cues: oneOf(CUES), moods: oneOf(MOODS), hookCues: oneOf(HOOK_CUES), kinds: oneOf(KINDS), rowParts: ROW.length,
   beatCount: range(BEATS), phaseCount: range(PHASES), colourCount: range(COLOURS), reelMs: range(TOTAL_MS), reelSeconds: range(TOTAL_MS.map((x) => x / 1000)), beatMs: range(BEAT_MS),
-  hookMs: HOOK_MS, hookSeconds: HOOK_MS / 1000, sameMs: SAME_MS, heroBeats: HERO_BEATS, captionWords: CAPTION_WORDS, voiceWords: VOICE_WORDS, endingWords: ENDING_WORDS,
+  hookMs: HOOK_MS, hookSeconds: HOOK_MS / 1000, sameMs: SAME_MS, heroBeats: HERO_BEATS, wideBeats: WIDE_BEATS, captionWords: CAPTION_WORDS, voiceWords: VOICE_WORDS, endingWords: ENDING_WORDS, places: PLACES,
 };
 const OPERATIONS = ['update_thesis', 'update_tempo', 'update_phase', 'update_beat', 'add_beat', 'remove_beat', 'reorder_beats', 'set_ending', 'full_recut'];
 const PHASE_FIELDS = ['label', 'paletteHex', 'lightingQuality', 'audioMood'];
@@ -71,9 +76,12 @@ const readField = (k, v) => (LINES.includes(k) ? line(v) : ['paletteHex', 'shows
 const readFields = (x, fields) => Object.fromEntries(fields.map((k) => [k, readField(k, x?.[k])]));
 const readEnding = (x) => (str(x?.text) ? { text: line(x.text), durationMs: ms(x.durationMs) && within(ms(x.durationMs), REACH_MS) } : null);
 
-// The first cut writes a beat as a row, in this order: field names alone would double its length.
-export const ROW = ['phaseId', 'role', 'durationMs', 'motion', 'transitionIn', 'soundCue', 'sceneRef', 'subtext', 'captionText', 'voiceLine', 'imagePrompt', 'shows'];
-const readRow = (x) => (Array.isArray(x) ? Object.fromEntries(ROW.map((k, i) => [k, x[i]])) : x);
+// A picture's words from their parts: its shot or framing, where it is, what is seen.
+export const pictureWords = ({ shot, place, imagePrompt }) => [shot, [place, imagePrompt].map((x) => str(x).replace(/[.\s]+$/, '')).filter(Boolean).join('. ')].map((x) => str(x).replace(/[:.\s]+$/, '')).filter(Boolean).join(': ');
+const readRow = (x) => { if (!Array.isArray(x)) return x; const b = Object.fromEntries(ROW.map((k, i) => [k, x[i]])); return { ...b, imagePrompt: str(b.imagePrompt) && pictureWords(b) }; };
+
+// Who and what a picture shows: those listed, and a thing its words call by its whole name.
+export const seenIn = (words, listed, anchors) => anchors.filter((a) => listed.includes(a.id) || (a.kind === KINDS[1] && a.name && saysWord(words, a.name))).map((a) => a.id);
 
 // A whole reel as the planner answered it, under ids of our own. → { reel, seq }
 export const readReel = (raw, seq = 0) => {
@@ -85,11 +93,11 @@ export const readReel = (raw, seq = 0) => {
     ids.set(str(x?.id), id);
     return { id, order: i + 1, ...readFields(x, PHASE_FIELDS) };
   });
-  const characterAnchors = list(raw?.characterAnchors).map((x) => { const id = next('c'); ids.set(str(x?.id), id); ids.set(str(x?.name).toLowerCase(), id); return { id, name: str(x?.name), castingEnergy: str(x?.castingEnergy), wardrobeTexture: str(x?.wardrobeTexture), keyVisualCue: str(x?.keyVisualCue) }; });
+  const characterAnchors = list(raw?.characterAnchors).map((x) => { const id = next('c'); ids.set(str(x?.id), id); ids.set(str(x?.name).toLowerCase(), id); return { id, kind: str(x?.kind).toLowerCase(), name: str(x?.name), castingEnergy: str(x?.castingEnergy), wardrobeTexture: str(x?.wardrobeTexture), keyVisualCue: str(x?.keyVisualCue) }; });
   const beats = list(raw?.beats).map((x, i) => {
     const fields = readFields(readRow(x), BEAT_FIELDS);
     const id = next('b');
-    return { id, order: i + 1, ...fields, phaseId: ids.get(fields.phaseId) || '', shows: [...new Set(fields.shows.map((x) => ids.get(x) || ids.get(x.toLowerCase())).filter(Boolean))], status: 'idle', version: n };
+    return { id, order: i + 1, ...fields, phaseId: ids.get(fields.phaseId) || '', shows: seenIn(fields.imagePrompt, fields.shows.map((x) => ids.get(x) || ids.get(x.toLowerCase())), characterAnchors), status: 'idle', version: n };
   });
   return { reel: { visualThesis: str(raw?.visualThesis), hookQuestion: str(raw?.hookQuestion), targetDurationMs: ms(raw?.targetDurationMs), colorArc, characterAnchors, beats, endingCard: readEnding(raw?.endingCard), nextMoves: list(raw?.nextMoves).map(str).filter(Boolean) }, seq: n };
 };
@@ -154,7 +162,8 @@ const threeAlike = (beats, alike) => beats.findIndex((b, i) => i >= 2 && alike(b
 // The third of three beats in a row that last the same, or -1.
 export const flatAt = (beats) => threeAlike(beats, (a, b) => Math.abs(a.durationMs - b.durationMs) <= SAME_MS);
 // A banned word counts as itself, not as a part of a longer one.
-const saysWord = (text, w) => ` ${text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')} `.includes(` ${w.toLowerCase()} `);
+const bare = (x) => ` ${x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `;
+const saysWord = (text, w) => bare(text).includes(bare(w));
 
 const phaseProblems = (p, tag) => {
   const out = [];
@@ -184,6 +193,7 @@ export const reelProblems = (r, banned = []) => {
   if (r.endingCard && !r.endingCard.durationMs) broken.push('endingCard has no durationMs');
   if (r.colorArc.length < PHASES[0] || r.colorArc.length > PHASES[1]) broken.push(`colorArc has ${r.colorArc.length} phases, not ${PHASES[0]} to ${PHASES[1]}`);
   r.colorArc.forEach((p) => broken.push(...phaseProblems(p, `phase ${p.order}`)));
+  r.characterAnchors.filter((a) => !KINDS.includes(a.kind)).forEach((a) => broken.push(`${a.name}: kind must be ${FACTS.kinds}`));
   if (r.beats.length < BEATS[0] || r.beats.length > BEATS[1]) broken.push(`there are ${r.beats.length} beats, not ${BEATS[0]} to ${BEATS[1]}`);
   r.beats.forEach((b, i) => broken.push(...beatProblems(b, `beat ${i + 1}`, phaseIds)));
 

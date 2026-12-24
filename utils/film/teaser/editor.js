@@ -9,10 +9,9 @@ import { parseJson } from '../core/director';
 import { animate } from '../core/operations';
 import { keyBeats, LOOKS, MORE, stripsOf } from './directions';
 import { finished, readCut, readLookLines, readPlaces, readPlan, readRows } from './lines';
-import { applyOperations, bannedIn, clean, COLOURS, FACTS, fitLength, flatAt, HEX, mediumOf, MOODS, operationProblems, outsideSelection, pad, PLACES, readReel, reelProblems, pictureWords, ROW, tidy, totalMs, TOTAL_MS } from './model';
+import { applyOperations, bannedIn, clean, COLOURS, FACTS, fitLength, flatAt, HEX, mediumOf, MOODS, operationProblems, outsideSelection, pad, PLACES, readReel, reelProblems, pictureWords, SCORE_CHARS, SCRIPT_LIMIT, ROW, tidy, totalMs, TOTAL_MS } from './model';
 
 const FILE = 'teaser-reel';
-const SCRIPT_LIMIT = 400000;
 const TALK_KEPT = 8;
 
 // A step with the director's words, the script or an answer in it: they go in once, after the step
@@ -190,7 +189,7 @@ export const writeDirection = async ({ reel, looks }, { client, onRows = () => {
   const sum = TOTAL_MS.map((x) => x - (reel.endingCard?.durationMs || 0)).join(' to ');
   // what is written anew is left out of what it starts from, or it comes back as it was
   const beat = (b) => {
-    const as = { motion: b.motion, durationMs: b.durationMs, transitionIn: b.transitionIn, soundCue: b.soundCue };
+    const as = { motion: [b.motion, b.force].filter(Boolean).join(' '), durationMs: b.durationMs, transitionIn: b.transitionIn, soundCue: b.soundCue };
     // a picture's words open with its shot scale and a colon
     const picture = b.imagePrompt || b.idea || '';
     return JSON.stringify({ beat: b.order, role: b.role, subtext: b.subtext, picture: looks.includes('lens') ? picture.replace(/^[^:.]{1,120}:\s*/, '') : picture, shows: b.shows, caption: b.captionText || undefined, ...Object.fromEntries(Object.entries(as).filter(([k]) => !columns.includes(k))) });
@@ -376,6 +375,25 @@ export const drawPlace = async ({ reel, beat, words }, ctx) => picture({ prompt:
 
 // A beat's spoken line, by Seed Audio.
 export const speakLine = async (beat, { client }) => (await client.generateSpeech({ text: await say('voice', { line: beat.voiceLine, moment: [beat.imagePrompt, beat.subtext].filter(Boolean).join(' ') }) })).url;
+
+// The soundtrack of one reel: its words written from its beats and their times, then performed by Seed
+// Audio in one take. `used` are the words of the film's other soundtracks, which it must not sound like.
+const seconds = (t) => (t / 1000).toFixed(1);
+export const writeScore = async ({ reel, used = [] }, { client }) => {
+  let at = 0;
+  const beats = reel.beats.map((b) => { const from = at; at += b.durationMs; return `${seconds(from)} to ${seconds(at)} s | ${reel.colorArc.find((p) => p.id === b.phaseId)?.label || ''} | ${b.soundCue} | ${b.subtext} | ${b.imagePrompt || b.idea || ''}`; });
+  if (reel.endingCard) beats.push(`${seconds(at)} to ${seconds(totalMs(reel))} s | ${await say('score-ending')}`);
+  const { value } = await ask({
+    client,
+    effort: quickEffort(),
+    parse: (text) => ({ words: String(text || '').trim() }),
+    system: await say('score'),
+    prompt: await say('score-user', { medium: mediumOf(reel), thesis: reel.visualThesis, sound: reel.direction?.looks?.sound || reel.directorNote || '-', seconds: Math.ceil(totalMs(reel) / 1000), beats: beats.join('\n'), used: used.length ? bullets(used) : '-' }),
+    check: ({ words }) => ({ broken: [...(words ? [] : ['there is no prompt']), ...(words.length > SCORE_CHARS ? [`the prompt is ${words.length} characters, at most ${SCORE_CHARS}`] : [])], off: [], value: words }),
+  });
+  return value;
+};
+export const performScore = async (words, { client }) => ({ words, url: (await client.generateSpeech({ text: words })).url });
 
 // A still brought to life by Seedance: started here, followed by its task id, so a page that reloads
 // can go on waiting for it. The still goes as an Asset Library picture, which takes people.

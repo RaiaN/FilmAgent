@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createSound } from '../../../utils/film/teaser/sound';
+import { scoreOf } from '../../../utils/film/teaser/model';
 import { advance, ENDING, keepPlace, timelineOf } from '../../../utils/film/teaser/timeline';
 
 // PLAYBACK: one clock for picture and sound. React draws only when the beat changes; whatever moves
@@ -27,11 +28,12 @@ export const useReelPlayer = ({ reel, voice = false, start = true, make = create
   const emit = () => listeners.current.forEach((fn) => fn({ ...at.current, total: now.current.line.total, segment: now.current.line.segments[at.current.index] }));
   const onFrame = useCallback((fn) => { listeners.current.add(fn); fn({ ...at.current, total: now.current.line.total, segment: now.current.line.segments[at.current.index] }); return () => listeners.current.delete(fn); }, []);
   const moodOf = (s) => (s?.beat ? now.current.reel.colorArc.find((p) => p.id === s.beat.phaseId)?.audioMood || '' : '');
+  const track = (s) => ({ score: scoreOf(now.current.reel)?.url || '', at: s.start + at.current.offset });
   const hear = useCallback(() => {
     const s = now.current.line.segments[at.current.index];
     if (!s) return;
     stale.current = false;
-    sound.current.enter({ mood: moodOf(s), cue: s.beat ? s.beat.soundCue : 'sub_hit', ms: s.ms, offset: at.current.offset, voice: now.current.voice ? s.beat?.audioUrl || '' : '' })?.catch((e) => console.error('[teaser] ', e.message));
+    sound.current.enter({ mood: moodOf(s), cue: s.beat ? s.beat.soundCue : 'sub_hit', ms: s.ms, offset: at.current.offset, ...track(s), voice: now.current.voice ? s.beat?.audioUrl || '' : '' })?.catch((e) => console.error('[teaser] ', e.message));
   }, []);
   const show = useCallback((jumped) => {
     const s = now.current.line.segments[at.current.index];
@@ -91,7 +93,7 @@ export const useReelPlayer = ({ reel, voice = false, start = true, make = create
     at.current = keepPlace(was.current, line, at.current);
     was.current = line;
     const s = line.segments[at.current.index];
-    if (s?.id !== before) { show(true); sound.current.flush(); stale.current = true; if (now.current.playing) hear(); } else if (now.current.playing) sound.current.bed(moodOf(s));
+    if (s?.id !== before) { show(true); sound.current.flush(); stale.current = true; if (now.current.playing) hear(); } else if (now.current.playing) sound.current.under({ mood: moodOf(s), ...track(s) })?.catch((e) => console.error('[teaser] ', e.message));
     emit();
   }, [line, show, hear]);
 

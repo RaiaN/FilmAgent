@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Button, Input, Radio } from '@arco-design/web-react';
+import { Button, Input, Popconfirm, Radio } from '@arco-design/web-react';
 import { C, DropArea, readText } from '../../studio/ui';
 import { FORMATS, mediumOf } from '../../../utils/film/teaser/model';
 import { lookOf } from '../../../utils/film/teaser/directions';
@@ -55,14 +55,36 @@ export const ScriptPage = ({ kept, onSave, onCut, onVary = null, film = {}, onLo
   };
   const open = async (f) => { try { const text = await readText(f); setDraft(text); save(text); } catch (e) { setProblem(e.message); } };
   const text = draft !== null ? draft : kept;
-  const state = problem ? `Not saved: ${problem}` : draft !== null ? 'Saving…' : kept ? 'Saved' : '';
+  // a film script drawn at random: { title, url } once it is here
+  const [drawing, setDrawing] = useState(false);
+  const [drawn, setDrawn] = useState(null);
+  const [noScript, setNoScript] = useState('');
+  const here = useRef(true);
+  useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
+  const draw = async () => {
+    setDrawing(true);
+    setNoScript('');
+    try {
+      const r = await fetch('/api/film/random-script', { method: 'POST' });
+      const got = await r.json();
+      if (!r.ok) throw new Error(got.error || `The script answered ${r.status}`);
+      if (!here.current) return;
+      setDraft(got.text);
+      latest.current.save(got.text);
+      setDrawn(got);
+    } catch (e) { setNoScript(e.message); } finally { setDrawing(false); }
+  };
+  const state = noScript ? `No script: ${noScript}` : problem ? `Not saved: ${problem}` : draft !== null ? 'Saving…' : kept ? 'Saved' : '';
   const cut = () => { clearTimeout(timer.current); timer.current = null; sent.current = text; saveLook(); onCut({ script: text, note, medium, look, format, looks }); };
   return (
     <div style={{ height: '100%', minHeight: 0, display: 'grid', gridTemplateRows: 'minmax(0, 1fr) auto' }}>
       <DropArea onFiles={(fs) => open(fs[0])} hint="Drop the script" style={{ minHeight: 0, overflowY: 'auto', padding: 20, boxSizing: 'border-box' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 13, color: C.muted, marginBottom: 10 }}>
-          <span data-state style={{ flex: 1, minWidth: 0, color: problem ? C.warn : C.muted }}>{state}</span>
+          <span data-state style={{ flex: 1, minWidth: 0, color: problem || noScript ? C.warn : C.muted }}>{state}{drawn && drawn.text === text && !noScript && <> · <a data-drawn href={drawn.url} target="_blank" rel="noreferrer" style={{ color: C.text }}>{drawn.title}</a> from IMSDb</>}</span>
           <input ref={file} type="file" accept=".txt,.md,.fountain,text/plain" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) open(f); }} />
+          <Popconfirm disabled={!text.trim() || drawing || working} title="Replace the script here with a random one?" onOk={draw}>
+            <button type="button" data-random disabled={drawing || working} className={drawing ? 'st-pulse' : 'st-ghost'} title="A film script drawn at random from IMSDb" onClick={() => { if (!text.trim()) draw(); }} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: drawing ? C.work : C.text, cursor: 'pointer', textDecoration: 'underline' }}>{drawing ? 'Finding a script…' : 'Random film script'}</button>
+          </Popconfirm>
           <span role="button" className="st-ghost" onClick={() => file.current?.click()} style={{ cursor: 'pointer', textDecoration: 'underline', color: C.text }}>Open a file</span>
         </div>
         <Input.TextArea aria-label="Script" className="st-script" value={text} onChange={type} onBlur={() => { if (draft !== null) save(draft); }} autoSize={{ minRows: 14 }} placeholder="Paste or type your script. A film can have none." />

@@ -986,6 +986,27 @@ describe('the script page', () => {
     expect(box.querySelector('[data-state]').textContent).toBe('Saved');
     expect((await page()).box.querySelector('textarea').placeholder).toBe('Paste or type your script. A film can have none.');
   });
+  test('a random film script lands in the page and is saved; one that is there is only replaced when the director says so', async () => {
+    const real = global.fetch;
+    const got = { title: 'Sea & Sky', url: 'https://imsdb.com/scripts/Sea.html', text: 'EXT. SEA - DAY' };
+    global.fetch = jest.fn(async () => ({ ok: true, json: async () => got }));
+    try {
+      const onSave = jest.fn(async () => {});
+      const { box } = await page({ onSave });
+      await act(async () => { box.querySelector('[data-random]').click(); });
+      expect(box.querySelector('textarea').value).toBe(got.text);
+      expect(onSave).toHaveBeenCalledWith(got.text);
+      expect(box.querySelector('[data-drawn]').textContent).toBe('Sea & Sky');
+      global.fetch.mockClear();
+      const full = await page({ kept: 'MINE' });
+      await act(async () => { full.box.querySelector('[data-random]').click(); });
+      expect(global.fetch).not.toHaveBeenCalled();
+      global.fetch = async () => ({ ok: false, status: 502, json: async () => ({ error: 'IMSDb did not answer in time' }) });
+      const empty = await page();
+      await act(async () => { empty.box.querySelector('[data-random]').click(); });
+      expect(empty.box.querySelector('[data-state]').textContent).toBe('No script: IMSDb did not answer in time');
+    } finally { global.fetch = real; }
+  });
   test('what is typed is saved once, when typing stops; a save on its way does not lose later words', async () => {
     jest.useFakeTimers();
     const onSave = jest.fn(() => new Promise(() => {}));

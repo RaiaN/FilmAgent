@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button, Input, Select, Slider } from '@arco-design/web-react';
 import { IconClose } from '@arco-design/web-react/icon';
 import { C } from '../../studio/ui';
-import { CUES, MOTIONS, pad, REACH_MS, ROLES, TRANSITIONS } from '../../../utils/film/teaser/model';
+import { CUES, FORCES, MOTIONS, pad, REACH_MS, ROLES, TRANSITIONS } from '../../../utils/film/teaser/model';
 import { mono, plain } from './look';
 
 // ONE BEAT BY HAND, beside the stage. Time, move, cut, sound and words show at once; only the
@@ -40,6 +40,7 @@ export const BeatEditor = ({ beat, change, onClose }) => {
       </div>
       <Row label={`Length: ${(ms / 1000).toFixed(2)} s`}><Slider aria-label="Length" min={REACH_MS[0]} max={REACH_MS[1]} step={50} value={ms} onChange={setMs} onAfterChange={(v) => set({ durationMs: v })} formatTooltip={(v) => `${v} ms`} /></Row>
       <Pick label="Move" value={beat.motion} all={MOTIONS} onChange={(motion) => set({ motion })} />
+      {beat.motion !== 'static_hold' && <Row label="How hard it moves"><Slider key={beat.force} aria-label="How hard it moves" min={FORCES[0]} max={FORCES[1]} step={1} defaultValue={beat.force || 3} onAfterChange={(n) => set({ motion: `${beat.motion} ${n}` })} /></Row>}
       <Pick label="Cut in" value={beat.transitionIn} all={TRANSITIONS} onChange={(transitionIn) => set({ transitionIn })} />
       <Pick label="Sound" value={beat.soundCue} all={CUES} onChange={(soundCue) => set({ soundCue })} />
       <Pick label="Role" value={beat.role} all={ROLES} onChange={(role) => set({ role })} />

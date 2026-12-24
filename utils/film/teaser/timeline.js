@@ -41,18 +41,50 @@ export const keepPlace = (before, after, { index, offset }) => {
 
 export const clock = (t) => `${Math.floor(t / 60000)}:${String(Math.floor((t % 60000) / 1000)).padStart(2, '0')}`;
 
-// How a still moves over its beat: { scale, x and y in % of the frame, turn in degrees }, and where in
-// the beat (`offset`, else evenly spread). Every move starts scaled up enough that no edge shows.
-const at = (scale, x = 0, y = 0, turn = 0, more = {}) => ({ scale, x, y, turn, ...more });
-const MOVES = {
-  slow_push_in: { frames: [at(1.02), at(1.14)] },
-  slow_pull_out: { frames: [at(1.16), at(1.02)] },
-  pan_left: { frames: [at(1.14, 5), at(1.14, -5)] },
-  pan_right: { frames: [at(1.14, -5), at(1.14, 5)] },
-  snap_zoom: { frames: [at(1, 0, 0, 0, { offset: 0, easing: 'linear' }), at(1.02, 0, 0, 0, { offset: 0.3, easing: 'cubic-bezier(.2,.9,.2,1)' }), at(1.34, 0, 0, 0, { offset: 0.46, easing: 'linear' }), at(1.38, 0, 0, 0, { offset: 1 })] },
-  handheld_drift: { frames: [at(1.1), at(1.1, -1.4, 0.8, -0.35), at(1.11, 1.1, -0.7, 0.3), at(1.11, -0.6, -1.2, -0.2), at(1.12, 0.9, 0.6, 0.25)], easing: 'ease-in-out' },
-  static_hold: { frames: [at(1), at(1)] },
+// HOW A STILL MOVES OVER ITS BEAT: { scale, x and y in % of the frame, turn in degrees }, and where in
+// the beat (`offset`, else evenly spread). The planner says which move and how hard (`force`); the path
+// is the beat's own, drawn from its id, so no two are alike and the stage and the file show the same one.
+// The picture is always scaled up enough that no edge shows.
+const WIDEST = 16 / 9;
+const covering = (x, y, turn) => { const r = (Math.abs(turn) * Math.PI) / 180; return Math.cos(r) + WIDEST * Math.sin(r) + Math.max(Math.abs(x), Math.abs(y)) / 50; };
+const diceOf = (id) => {
+  let h = 2166136261;
+  for (const c of String(id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return (lo, hi) => { h = Math.imul(h ^ (h >>> 15), 2246822519) + 0x9e3779b9 | 0; const t = Math.imul(h ^ (h >>> 13), 3266489917); return lo + (((t ^ (t >>> 16)) >>> 0) / 4294967296) * (hi - lo); };
 };
+const FORCE = 3; // of a beat that does not say
+const SHAKE_STEP_MS = 40;
+// A hand holding a camera: slow sway, unsteady steps and tremor, each in its own time on each axis.
+// [Hz from, to, share at force 1, share at force 5]
+const HAND = [[0.4, 0.9, 1, 0.7], [1.6, 2.8, 0.3, 0.9], [5, 9, 0.04, 0.5]];
+const shake = (dice, force, ms) => {
+  const hard = (force - 1) / 4;
+  const reach = 0.5 * 5 ** hard;
+  const axis = (size) => { const waves = HAND.map(([lo, hi, soft, rough]) => [dice(lo, hi), dice(0, 2 * Math.PI), (soft + (rough - soft) * hard) * dice(0.7, 1.3)]); return (t) => size * waves.reduce((v, [hz, phase, share]) => v + share * Math.sin(2 * Math.PI * hz * t + phase), 0); };
+  const [x, y, turn] = [axis(reach), axis(reach * 0.8), axis(reach * 0.35)];
+  const steps = Math.max(2, Math.ceil(ms / SHAKE_STEP_MS));
+  const path = Array.from({ length: steps + 1 }, (_, i) => { const t = (i / steps) * (ms / 1000); return { x: x(t), y: y(t), turn: turn(t) }; });
+  const scale = Math.max(...path.map((p) => covering(p.x, p.y, p.turn)));
+  return path.map((p) => ({ scale, ...p }));
+};
+const still = (scale = 1) => ({ scale, x: 0, y: 0, turn: 0 });
+// Two ends, the picture larger at one of them, drifting a little on the way.
+const zoom = (dice, by) => { const [x, y, turn] = [dice(-0.8, 0.8), dice(-0.6, 0.6), dice(-0.3, 0.3)]; const far = 1.01; return [still(far), { x, y, turn, scale: Math.max(far + by, covering(x, y, turn)) }]; };
+const pan = (dice, by) => { const [y, turn] = [dice(-0.7, 0.7), dice(-0.3, 0.3)]; const scale = covering(by, y, turn); return [{ scale, x: by, y, turn }, { scale, x: -by, y: -y, turn: -turn }]; };
+const MOVES = {
+  slow_push_in: (dice, force) => ({ frames: zoom(dice, 0.04 * force * dice(0.8, 1.2)) }),
+  slow_pull_out: (dice, force) => ({ frames: zoom(dice, 0.04 * force * dice(0.8, 1.2)).reverse() }),
+  pan_left: (dice, force) => ({ frames: pan(dice, 1.6 * force * dice(0.8, 1.2)) }),
+  pan_right: (dice, force) => ({ frames: pan(dice, 1.6 * force * dice(0.8, 1.2)).reverse() }),
+  snap_zoom: (dice, force) => {
+    const [when, by, x, y] = [dice(0.18, 0.42), 0.11 * force * dice(0.85, 1.15), dice(-1.5, 1.5), dice(-1, 1)];
+    const scale = Math.max(1.02 + by, covering(x, y, 0));
+    return { frames: [{ ...still(), offset: 0, easing: 'linear' }, { ...still(1.02), offset: when, easing: 'cubic-bezier(.2,.9,.2,1)' }, { x, y, turn: 0, scale, offset: when + 0.16, easing: 'linear' }, { x, y, turn: 0, scale: scale + 0.04, offset: 1 }] };
+  },
+  handheld_drift: (dice, force, ms) => ({ frames: shake(dice, force, ms) }),
+  static_hold: () => ({ frames: [still(), still()] }),
+};
+const moveOf = ({ id, motion, force = FORCE, durationMs }) => (MOVES[motion] ? { easing: 'linear', ...MOVES[motion](diceOf(id), force, durationMs) } : null);
 
 // How a beat arrives: what its layer does (`x` in % of the frame, `blur` in px), and what lies over it, for the first `ms` of it.
 const ARRIVALS = {
@@ -64,10 +96,10 @@ const ARRIVALS = {
 };
 const ARRIVES = 'ease-out';
 
-// The same tables as Web Animations keyframes, for the stage.
+// The same as Web Animations keyframes, for the stage.
 const kept = ({ offset, easing }) => ({ ...(offset === undefined ? {} : { offset }), ...(easing ? { easing } : {}) });
 const each = (table, fn) => Object.fromEntries(Object.entries(table).map(([k, v]) => [k, v && fn(v)]));
-export const MOTION = each(MOVES, ({ frames, easing = 'linear' }) => ({ frames: frames.map((f) => ({ transform: `translate3d(${f.x}%, ${f.y}%, 0) scale(${f.scale}) rotate(${f.turn}deg)`, ...kept(f) })), easing }));
+export const motionOf = (beat) => { const m = moveOf(beat); return m && { frames: m.frames.map((f) => ({ transform: `translate3d(${f.x}%, ${f.y}%, 0) scale(${f.scale}) rotate(${f.turn}deg)`, ...kept(f) })), easing: m.easing }; };
 export const TRANSITION = each(ARRIVALS, ({ layer, ...arrival }) => ({ ...arrival, ...(layer ? { easing: ARRIVES, layer: layer.map((f) => (f.x === undefined ? f : { transform: `translate3d(${f.x}%,0,0)`, filter: `blur(${f.blur}px)` })) } : {}) }));
 
 // ---- the same tables read at a moment, for a frame of the saved video ----------------------------------
@@ -90,13 +122,13 @@ const between = (frames, easing, p) => {
   return Object.fromEntries(Object.keys(a).filter((k) => typeof a[k] === 'number' && k !== 'offset').map((k) => [k, r === 1 ? b[k] : a[k] + (b[k] - a[k]) * r]));
 };
 // Where a still is, `p` of the way through its beat. → { scale, x, y, turn }
-export const moveAt = (motion, p) => between(MOVES[motion].frames, MOVES[motion].easing, p);
+export const moveAt = (beat, p) => { const { frames, easing } = moveOf(beat); return between(frames, easing, p); };
 // How a beat looks `ms` after it came. → { x, blur, opacity, veil: { color, opacity }|null }
 export const arrivalAt = (transition, ms) => {
   const a = ARRIVALS[transition];
-  const still = { x: 0, blur: 0, opacity: 1, veil: null };
-  if (!a || ms >= a.ms) return still;
-  return { ...still, ...(a.layer ? between(a.layer, ARRIVES, ms / a.ms) : {}), ...(a.veil ? { veil: { color: a.veil.color, ...between(a.veil.frames, 'linear', ms / a.ms) } } : {}) };
+  const over = { x: 0, blur: 0, opacity: 1, veil: null };
+  if (!a || ms >= a.ms) return over;
+  return { ...over, ...(a.layer ? between(a.layer, ARRIVES, ms / a.ms) : {}), ...(a.veil ? { veil: { color: a.veil.color, ...between(a.veil.frames, 'linear', ms / a.ms) } } : {}) };
 };
 // Which segment is on at `t` ms, and which was before it. → { segment, before, offset }
 export const segmentAt = ({ segments }, t) => {

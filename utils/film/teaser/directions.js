@@ -9,7 +9,7 @@
 //   same    its pictures are that one's as they are: only rhythm and sound differ
 // `reel.how` { lens?, texture? } goes with every picture of the reel. A beat's `twin` is the beat it
 // stands for in every direction, so the same moment is found in all of them.
-import { BEAT_MS, clean, CUES, fitLength, HOOK_MS, land, mediumOf, MOTIONS, seenIn, TRANSITIONS, within } from './model';
+import { BEAT_MS, clean, CUES, fitLength, HOOK_MS, land, mediumOf, MOTIONS, moveIn, seenIn, TRANSITIONS, within } from './model';
 
 export const LOOKS = ['character', 'light', 'lens', 'texture', 'sound'];
 export const MORE = 3;
@@ -168,7 +168,7 @@ export const landWords = (bay, { set, key }, rows, banned = [], whole = false) =
       const { idea: _i, ...bare } = b;
       return {
         ...(w.imagePrompt && !b.imagePrompt ? { ...bare, imagePrompt: clean(w.imagePrompt, banned), shows: seenIn(w.imagePrompt, shown(w.shows.filter((x) => known.has(x)), b.shows), r.characterAnchors) } : b),
-        ...(MOTIONS.includes(w.motion) ? { motion: w.motion } : {}),
+        ...(MOTIONS.includes(moveIn(w.motion).motion) ? moveIn(w.motion) : {}),
         ...(w.durationMs ? { durationMs: within(w.durationMs, b.order > 1 ? BEAT_MS : [BEAT_MS[0], HOOK_MS]) } : {}),
         ...(CUES.includes(w.soundCue) ? { soundCue: w.soundCue } : {}),
         ...(TRANSITIONS.includes(w.transitionIn) ? { transitionIn: w.transitionIn } : {}),

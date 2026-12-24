@@ -7,7 +7,7 @@ description: The Concept tab's teaser. Reads the script and cuts a playable reel
 
 The Concept tab's teaser. The first cut reads the script and writes the whole reel, read beat by beat while it is written: each beat's picture is drawn as soon as the beat is there. Each person or thing that comes back gets one picture that goes with every beat showing it. The same beats can then go in other directions, where only the looks the director let vary differ: one call plans them all, and one more for each writes its beats anew. Each turn answers only the changes. All of them carry the same `teaser-skills` step, word for word.
 
-Each `## step:` section is the text of one call. `{name}` placeholders are filled from the call's facts at call time. The lists and limits ({roles}, {motions}, {transitions}, {cues}, {moods}, {hookCues}, {kinds}, {rowParts}, {beatCount}, {phaseCount}, {colourCount}, {reelMs}, {reelSeconds}, {beatMs}, {hookMs}, {hookSeconds}, {sameMs}, {heroBeats}, {wideBeats}, {captionWords}, {voiceWords}, {endingWords}, {media}) may stand in any step: they are written once, in `utils/film/teaser/model.js`, where the checks read them too.
+Each `## step:` section is the text of one call. `{name}` placeholders are filled from the call's facts at call time. The lists and limits ({roles}, {motions}, {transitions}, {cues}, {moods}, {hookCues}, {kinds}, {rowParts}, {beatCount}, {phaseCount}, {colourCount}, {reelMs}, {reelSeconds}, {beatMs}, {hookMs}, {hookSeconds}, {sameMs}, {heroBeats}, {wideBeats}, {captionWords}, {voiceWords}, {endingWords}, {media}, {forces}, {scoreChars}) may stand in any step: they are written once, in `utils/film/teaser/model.js`, where the checks read them too.
 
 | Step | Does | Placeholders |
 |---|---|---|
@@ -53,6 +53,9 @@ Each `## step:` section is the text of one call. `{name}` placeholders are fille
 | frame-wide | how a 16:9 picture is framed | |
 | avoid | the line of what a picture must not show | {avoid} |
 | voice | a spoken line, for Seed Audio | {moment} {line} |
+| score | the prompt of a teaser's soundtrack, written from its beats (system) | |
+| score-user | the teaser's sound, its beats with their times, and the film's other soundtracks | {medium} {thesis} {sound} {seconds} {beats} {used} |
+| score-ending | the line of the ending card | |
 | animate | a still brought to life, for Seedance | {still} {prompt} |
 
 ## step: teaser-skills
@@ -136,7 +139,7 @@ next: note | note | note
 - {phaseCount} phases, in order. {beatCount} beats in playing order, each phase's beats together. The beats and the ending card together last {reelMs} ms: add them up before you answer.
 - `role`: {roles}. Beat 1 is the hook and lasts at most {hookMs} ms.
 - `durationMs` of a beat: {beatMs}.
-- `motion`: {motions}.
+- `motion`: {motions}, then a space and how hard it moves, {forces}: 1 hardly breathes, 3 is a steady hand at work, 5 is thrown about. As hard as what happens in that moment, so it rises and falls over the reel.
 - `transitionIn`, how the beat arrives: {transitions}. Most cuts are hard_cut; flash_white at most twice.
 - `soundCue`: {cues}. A silence_drop cuts all sound for its beat. A riser swells through its beat into the next cut.
 - `audioMood`: {moods}. Neighbouring phases have different ones.
@@ -338,7 +341,7 @@ Write these first, then the others: {first}
 ## step: words-lens
 
 - `framing` comes first and decides the picture: at most 16 words, the shot scale, where the camera stands, and how much of the picture the people fill, as this direction's lens makes it. `place` follows, at most 16 words: where this is, inside or outside, the hour; with nobody in it, deserted. `imagePrompt` goes on from both with what is seen, without saying them again. A wide beat stays wide and a close one close, each as this lens would take it: the farther and wider the lens, the smaller the people in their place; the nearer and longer, the more they fill it. Never millimetres or metres. Shot scales still contrast from beat to beat.
-- `motion`: {motions}, as this camera would move. Never the same three times in a row.
+- `motion`: {motions}, as this camera would move, then a space and how hard, {forces}, as the moment itself is. Never the same three times in a row.
 
 ## step: words-sound
 
@@ -421,7 +424,7 @@ Answer with one JSON object and nothing else:
 - Reach for tempo, order, motion, transition, sound and caption first: they are instant. Change a picture only when the picture is what is wrong.
 - When beats or a phase are selected, change only those, unless the note itself asks for more.
 - An `imagePrompt` stands on its own: 45 to 100 words of what a camera sees, as one picture from the finished film, composed for the reel's format, faces and what matters above the lower quarter. Name people by how they look, never by name, with the traits of `characterAnchors` in the same words each time. No lettering in the picture.
-- role: {roles}. motion: {motions}. transitionIn: {transitions}. soundCue: {cues}. audioMood: {moods}. durationMs of a beat: {beatMs}.
+- role: {roles}. motion: {motions}, then a space and how hard it moves, {forces}. transitionIn: {transitions}. soundCue: {cues}. audioMood: {moods}. durationMs of a beat: {beatMs}.
 - In a recut a beat names its phase by the id you give that phase in `colorArc`.
 - Write to the director in the language of their note.
 
@@ -576,6 +579,37 @@ Not in the picture: {avoid}
 One voice, close to the microphone, says one line of a film once and nothing else, as whoever says it would in this moment, as loud or as soft as the moment is. No music, no other sound.
 The moment, never spoken: {moment}
 The line: "{line}"
+
+## step: score
+
+You compose the sound of one film teaser. You write the prompt a sound model performs in a single take: music, places and events together, timed to the picture.
+
+Answer with the prompt alone, in English, at most {scoreChars} characters.
+
+- It opens with what this is, that it is instrumental with no speech and no singing of words, and its length in seconds.
+- Then the music, chosen for this story alone: its tradition or genre, its tempo, and three to five instruments or voices by name, one of them unexpected for such a story and right for it. Its people, place and time decide, not that it is a trailer.
+- Then the time line. Beats that belong together are one passage, `0 to 3.2 s:` and what is heard: first what sounds in the picture itself, each thing by its material, size and distance, then what the music does. Every passage has a sound that is nowhere else in this teaser. The moments that turn the story land on the second they are cut to.
+- Loud and quiet, dense and empty change from passage to passage, and at least once almost everything stops.
+- A beat's cue says what the cut wants there: a hit, a swell into the next cut, a heartbeat, a drop to silence. Make it from this story's own sounds and instruments. Never a stock boom, whoosh, riser or drone.
+- What the film's other soundtracks already use is taken: another tradition, another lead instrument, another opening sound, another way to end.
+- Nothing about pictures, cameras or cuts, no names of composers, films or songs, and nothing on screen quoted.
+
+## step: score-user
+
+What the teaser is made in: {medium}
+What it is about: {thesis}
+How it should sound, if the director or its direction says so: {sound}
+Its length: {seconds} seconds
+
+Its beats: time | part of the story | cue | what it means | what is seen
+{beats}
+
+The film's other soundtracks:
+{used}
+
+## step: score-ending
+
+the last words on black: the sound comes to its end
 
 ## step: animate
 

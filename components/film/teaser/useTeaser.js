@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createBrowserClient } from '../../../utils/film/core/client';
 import { anchorIn, asFirst, directionReel, keyBeats, landWords, lend, lenderOf, lookOf, mixedReel, nextKey, openStrip, reelOf, remadeReel, stripsOf } from '../../../utils/film/teaser/directions';
-import { bannedWords, cutReel, describeBeats, drawAnchor, drawBeat, drawPlace, editTurn, mendNote, planDirections, planPlaces, planFits, planRemake, speakLine, startClip, waitClip, writeDirection } from '../../../utils/film/teaser/editor';
+import { bannedWords, cutReel, describeBeats, drawAnchor, drawBeat, drawPlace, editTurn, mendNote, performScore, planDirections, planPlaces, planFits, planRemake, speakLine, startClip, waitClip, writeDirection, writeScore } from '../../../utils/film/teaser/editor';
 import { itemsOf, ofReel } from '../../../utils/film/teaser/carry';
-import { addBeside, addTake, applyOperations, blankReel, emptyBay, grown, jobKey, landAnchor, landMedia, landVoice, mediumOf, packBay, restoreTake, settled, unpackBay } from '../../../utils/film/teaser/model';
+import { addBeside, addTake, applyOperations, blankReel, emptyBay, grown, jobKey, landAnchor, landMedia, landScore, landVoice, mediumOf, packBay, reelFor, restoreTake, scoreKey, scoreOf, scoresIn, settled, unpackBay } from '../../../utils/film/teaser/model';
 import { DISPLAY } from './look';
 import { saveVideo } from '../../../utils/film/teaser/video';
 import { downloadMedia } from '../../../utils/film/mediaDownload';
@@ -16,6 +16,9 @@ import { downloadMedia } from '../../../utils/film/mediaDownload';
 // page waits on one connection.
 export const PICTURES_AT_ONCE = 28;
 const SAVE_AFTER_MS = 800;
+// Several edits in a row get one soundtrack.
+const COMPOSE_AFTER_MS = 2500;
+const SCORES_TOLD = 6;
 const nothing = { beatIds: [], phaseId: '' };
 const busy = (b) => ['queued', 'generating'].includes(b.status);
 
@@ -185,6 +188,44 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
   }, [client, put]);
   const setVoice = useCallback((on) => { setVoiceProblem(''); put((b) => ({ ...b, voice: on })); speak(); }, [put, speak]);
 
+  // ---- the soundtrack ------------------------------------------------------------------------------
+  // Each reel has its own, for its beats as they are timed. The words are written one after another, so
+  // each is told the ones before it; they are performed at the same time.
+  const [composing, setComposing] = useState([]);
+  const [soundProblem, setSoundProblem] = useState('');
+  const scores = useRef(new Map());
+  const told = useRef([]);
+  const writers = useRef(Promise.resolve());
+  const composer = useRef(null);
+  const compose = useCallback((reel, { again = false } = {}) => {
+    const key = scoreKey(reel);
+    if (scores.current.has(key)) return scores.current.get(key);
+    if (!again && scoreOf(reel)) return Promise.resolve();
+    const of = film.current;
+    const here = () => film.current === of && !!reelFor(now.current, key);
+    setComposing((all) => [...all, key]);
+    setSoundProblem('');
+    const words = writers.current.then(async () => {
+      if (!here()) return '';
+      const text = await writeScore({ reel, used: [...new Set([...scoresIn(now.current), ...told.current])].slice(-SCORES_TOLD) }, { client });
+      if (film.current === of) told.current.push(text);
+      return text;
+    });
+    writers.current = words.catch(() => {});
+    const job = words.then((text) => (text && here() ? performScore(text, { client }) : null))
+      .then((score) => { if (score && film.current === of) put((b) => landScore(b, key, score)); })
+      .catch((e) => { if (film.current === of) setSoundProblem(e.message || String(e)); })
+      .finally(() => { if (scores.current.get(key) === job) scores.current.delete(key); setComposing((all) => all.filter((k) => k !== key)); });
+    scores.current.set(key, job);
+    return job;
+  }, [client, put]);
+  const composeSoon = useCallback(() => {
+    clearTimeout(composer.current);
+    composer.current = setTimeout(() => { if (now.current.reel && !writing.current) compose(now.current.reel); }, COMPOSE_AFTER_MS);
+  }, [compose]);
+  useEffect(() => () => clearTimeout(composer.current), []);
+  const newScore = useCallback(() => compose(now.current.reel, { again: true }), [compose]);
+
   // ---- a still brought to life, by its task: a reload goes on waiting for it --------------------------
   const following = useRef(new Set());
   const follow = useCallback((job, taskId) => {
@@ -227,6 +268,11 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
     setProblem('');
     setSaveProblem('');
     setVoiceProblem('');
+    setSoundProblem('');
+    clearTimeout(composer.current);
+    scores.current = new Map();
+    told.current = [];
+    setComposing([]);
     setTouched({ ids: [], at: 0 });
     setSelected(nothing);
     setView('reel');
@@ -243,12 +289,14 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
   // One change: applied to the reel as it stands, kept as a take, its pictures asked for.
   const change = useCallback((operations, { note = '', merge = '', more = (b) => b } = {}) => {
     const out = applyOperations(now.current, operations);
+    const retimed = scoreKey(out.bay.reel) !== scoreKey(now.current.reel);
     if (!out.pills.length) { put((b) => more(b, [])); return; }
     put(() => more(addTake(out.bay, note || out.pills.join(' · '), { merge: out.renders.length ? '' : merge }), out.pills));
     setTouched({ ids: out.touched, at: Date.now() });
     enqueue(out.renders);
     speak();
-  }, [put, enqueue, speak]);
+    if (retimed) composeSoon();
+  }, [put, enqueue, speak, composeSoon]);
 
   // The same picture asked for again; one that has a still is drawn from it.
   const draw = useCallback((beats) => {
@@ -286,11 +334,13 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
       if (film.current !== of) return;
       put((b) => landWords(b, { set, key }, rows, banned, true));
       draw();
+      const whole = find();
+      if (whole) compose(whole.reel);
       mark((v) => ({ ...v, writing: without(v.writing, key) }));
     } catch (e) {
       mark((v) => ({ ...v, writing: without(v.writing, key), failed: { ...v.failed, [key]: { why: e.message || String(e), looks } } }));
     }
-  }, [client, put, drawNew]);
+  }, [client, put, drawNew, compose]);
   // The reel on screen becomes direction A, and three more are made from it. `plan` may be on its way already.
   const vary = useCallback(async (looks, plan = null) => {
     const of = film.current;
@@ -343,8 +393,8 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
     put((b) => addBeside({ ...b, seq: out.seq }, out.reel, `${key} · ${m.name}`));
     setVarying((v) => (v?.set === set ? v : { set, at: Date.now(), looks: [], planning: false, problem: '', writing: {}, failed: {} }));
     open(now.current.on[key]);
-    if (out.looks.length) writeStrip(set, key, out.looks);
-  }, [put, open, writeStrip]);
+    if (out.looks.length) writeStrip(set, key, out.looks); else compose(now.current.reel);
+  }, [put, open, writeStrip, compose]);
   // The same teaser in another medium or look, as a direction beside this one: planned in one call, then
   // who comes back made anew from the picture they have, and each beat drawn from its words.
   const remake = useCallback(async ({ medium, look = '' }) => {
@@ -364,8 +414,9 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
       const out = remadeReel(base, plan, { ...made, key, seq: now.current.seq });
       put((b) => addBeside({ ...b, seq: out.seq }, out.reel, `${key} · ${plan.name}`));
       open(now.current.on[key]);
+      compose(now.current.reel);
     } catch (e) { if (film.current === of) setRemaking({ ...made, problem: e.message || String(e) }); }
-  }, [client, put, open]);
+  }, [client, put, open, compose]);
   // ---- into the film -----------------------------------------------------------------------------
   // What the reel on screen would bring into the film: its people and things, its places drawn empty, its
   // pictures. The director reads it and says what goes. Asked for once for a reel as it stands.
@@ -417,14 +468,18 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
     setVideo({ done: 0, problem: '' });
     let shown = 0;
     try {
-      const { reel, voice } = now.current;
+      const { voice } = now.current;
+      const key = scoreKey(now.current.reel);
+      await compose(now.current.reel);
+      if (stop.signal.aborted || film.current !== of) { mine(null); return; }
+      const reel = reelFor(now.current, key);
       const out = await render({ reel, voice, font: DISPLAY, signal: stop.signal, onProgress: (p) => { const done = Math.floor(p * 100); if (done !== shown) { shown = done; mine({ done, problem: '' }); } } });
       if (film.current !== of) return;
       await outside.current.use({ items: [{ kind: 'video', name, ...out }] });
       await download(out.url, name);
       mine(null);
     } catch (e) { mine(e.name === 'AbortError' ? null : { done: null, problem: e.message || String(e) }); } finally { if (rendering.current === stop) rendering.current = null; }
-  }, [render, download]);
+  }, [render, download, compose]);
   const stopVideo = useCallback(() => rendering.current?.abort(), []);
 
   const mend = useRef(() => {});
@@ -469,6 +524,7 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
       speak();
       // what is not varied is the same in all of them, so the others start from a tidied reel
       const tidied = cut.off.length ? mend.current(cut.off) : null;
+      Promise.resolve(tidied).then(() => { if (film.current === of) compose(now.current.reel); });
       if (looks.length) Promise.resolve(tidied).then(() => { if (film.current === of) vary(looks, plan); });
     } catch (e) {
       if (!here()) return;
@@ -481,7 +537,7 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
       over();
       if (film.current === of && !writing.current) setWorking('');
     }
-  }, [client, put, enqueue, anchorOf, speak, vary]);
+  }, [client, put, enqueue, anchorOf, speak, vary, compose]);
   const stopCut = useCallback(() => writing.current?.abort(), []);
 
   // Notes are answered one at a time, each on the reel the one before left.
@@ -532,5 +588,5 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
   const pickPhase = useCallback((phaseId) => setSelected((s) => (s.phaseId === phaseId ? nothing : { beatIds: [], phaseId })), []);
   const letGo = useCallback(() => setSelected(nothing), []);
 
-  return { bay, working, asked, varying, vary, writeStrip, open, carry, openCarry, closeCarry, flip, retryCarry, useCarry, video, toVideo, stopVideo, remake, remaking, stopCut, problem, saveProblem, voiceProblem, touched, selected, view, setView, generate, say, change, draw, bringToLife, restore, setVoice, pick, pickPhase, letGo };
+  return { bay, working, asked, varying, vary, writeStrip, open, carry, openCarry, closeCarry, flip, retryCarry, useCarry, video, toVideo, stopVideo, remake, remaking, stopCut, problem, saveProblem, voiceProblem, soundProblem, composing, newScore, touched, selected, view, setView, generate, say, change, draw, bringToLife, restore, setVoice, pick, pickPhase, letGo };
 };

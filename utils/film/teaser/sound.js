@@ -1,5 +1,5 @@
-// THE REEL'S SOUND, synthesised in the browser: a bed under each colour phase, a cue on each cut, and
-// the spoken lines. Nothing is made before `unlock` (a click or a key). Every source is tracked and
+// THE REEL'S SOUND: its own soundtrack, and the spoken lines over it. Until the soundtrack is there, a bed
+// under each colour phase and a cue on each cut are synthesised in the browser. Nothing is made before `unlock` (a click or a key). Every source is tracked and
 // stopped: a seek drops the cues in flight, a pause freezes the clock, `dispose` closes the lot.
 
 const LEVEL = 0.85;
@@ -20,6 +20,9 @@ const BEDS = {
 // recording (seconds), and the gain that brings it to speaking level without clipping.
 const SPOKEN = { level: 0.2, peak: 0.95, window: 0.02, quiet: 0.1, lead: 0.04 };
 const DIP = 0.4;
+// The soundtrack is brought to one level, and starts again when it is this far (seconds) from the picture.
+const SCORE = { level: 0.13, peak: 0.95, most: 12 };
+const APART = 0.12;
 export const voiceIn = (samples, rate) => {
   const size = Math.max(1, Math.round(rate * SPOKEN.window));
   const power = [];
@@ -39,6 +42,12 @@ export const voiceIn = (samples, rate) => {
   return { from: Math.max(0, power.findIndex(heard) * SPOKEN.window - SPOKEN.lead), until: Math.min(samples.length / rate, (last + 1) * SPOKEN.window + SPOKEN.lead), gain: Math.min(SPOKEN.level / level, SPOKEN.peak / peak) };
 };
 
+const evened = (buffer) => {
+  let [sum, peak, n] = [0, 0, 0];
+  for (let c = 0; c < buffer.numberOfChannels; c += 1) { const data = buffer.getChannelData(c); for (let i = 0; i < data.length; i += 1) { sum += data[i] ** 2; peak = Math.max(peak, Math.abs(data[i])); n += 1; } }
+  return sum ? Math.min(SCORE.most, SCORE.level / Math.sqrt(sum / n), SCORE.peak / peak) : 1;
+};
+
 export const createSound = (Context = globalThis.AudioContext || globalThis.webkitAudioContext) => {
   let ctx = null;
   let master = null; // mute and pause
@@ -46,6 +55,7 @@ export const createSound = (Context = globalThis.AudioContext || globalThis.webk
   let under = null; // the bed's way to the gate: lower while a line is spoken
   let noise = null;
   let bed = null; // { mood, out, sources, detunes }
+  let track = null; // the soundtrack: { url, zero: when its first moment is on the clock, out, sources }
   let hits = null; // the cues of the beats since the last seek: { out, sources }
   let muted = true;
   let paused = true;
@@ -143,6 +153,28 @@ export const createSound = (Context = globalThis.AudioContext || globalThis.webk
     }
     return clips.get(url);
   };
+  // The soundtrack at `at` seconds: one that is already there goes on.
+  const follow = (url, at) => {
+    const zero = ctx.currentTime - at;
+    if (track && track.url === url && Math.abs(track.zero - zero) < APART) return track.ready;
+    drop(track, SNAP);
+    const mine = { url, zero, out: gain(1, under), sources: new Set() };
+    track = mine;
+    mine.ready = url ? load(url).then(({ buffer }) => {
+      if (!ctx || track !== mine) return;
+      const from = ctx.currentTime - zero;
+      if (from >= buffer.duration) return;
+      const s = ctx.createBufferSource();
+      s.buffer = buffer;
+      s.connect(gain(evened(buffer), mine.out));
+      live.add(s);
+      mine.sources.add(s);
+      s.onended = () => { live.delete(s); mine.sources.delete(s); s.disconnect(); };
+      s.start(0, from);
+    }) : undefined;
+    return mine.ready;
+  };
+  const quiet = () => { drop(track, SNAP); track = null; };
   const speak = (url, offset) => {
     const mine = turn;
     return load(url).then(({ buffer, from, until, gain: loud }) => {
@@ -161,7 +193,7 @@ export const createSound = (Context = globalThis.AudioContext || globalThis.webk
     });
   };
 
-  const flush = () => { if (!ctx) return; turn += 1; to(under.gain, 1, SOFT); drop(hits, SNAP); hits = { out: gain(1, master), sources: new Set() }; };
+  const flush = () => { if (!ctx) return; turn += 1; quiet(); to(under.gain, 1, SOFT); drop(hits, SNAP); hits = { out: gain(1, master), sources: new Set() }; };
 
   return {
     // Only from a click or a key. → whether there is sound to hear
@@ -181,10 +213,13 @@ export const createSound = (Context = globalThis.AudioContext || globalThis.webk
     },
     // A beat begins, or is joined `offset` ms in: its bed, its cue, its line. No mood fades the bed out.
     // → a promise of its spoken line having begun, when it has one
-    enter: ({ mood = '', cue = 'none', ms = 0, offset = 0, voice = '' }) => {
+    // `score` is the reel's soundtrack, and `at` where in it this is (ms): it stands for bed and cues.
+    enter: ({ mood = '', cue = 'none', ms = 0, offset = 0, voice = '', score = '', at = 0 }) => {
       if (!ctx) return undefined;
       const t = ctx.currentTime;
       to(gate.gain, 1, SOFT);
+      if (score) { lay(''); return Promise.all([follow(score, at / 1000), voice ? speak(voice, offset) : undefined]); }
+      quiet();
       if (bed && bed.mood === mood) bed.detunes.forEach((d) => { d.cancelScheduledValues(t); d.setTargetAtTime(0, t, 0.1); });
       lay(mood);
       const left = (ms - offset) / 1000;
@@ -192,7 +227,8 @@ export const createSound = (Context = globalThis.AudioContext || globalThis.webk
       if (CUES[cue] && left > 0.05 && (held || offset < 120)) CUES[cue](t, left);
       return voice ? speak(voice, offset) : undefined;
     },
-    bed: (mood) => { if (ctx) lay(mood); },
+    // the reel changed under a beat that goes on
+    under: ({ mood = '', score = '', at = 0 }) => { if (!ctx) return undefined; if (score) { lay(''); return follow(score, at / 1000); } quiet(); lay(mood); return undefined; },
     flush,
     play: () => {
       paused = false;
@@ -218,7 +254,7 @@ export const createSound = (Context = globalThis.AudioContext || globalThis.webk
       live.clear();
       clips.clear();
       const old = ctx;
-      ctx = null; bed = null; hits = null;
+      ctx = null; bed = null; hits = null; track = null;
       paused = true;
       old.close();
     },

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Drawer, Dropdown, Menu, Radio, Switch } from '@arco-design/web-react';
 import { IconDown } from '@arco-design/web-react/icon';
 import { C } from '../../studio/ui';
-import { FORMATS, mediumOf, unmade } from '../../../utils/film/teaser/model';
+import { FORMATS, mediumOf, scoreKey, unmade } from '../../../utils/film/teaser/model';
 import { lookOf, stripsOf } from '../../../utils/film/teaser/directions';
 import { WALL_GAP, wallOf } from '../../../utils/film/teaser/wall';
 import { AgentRail } from './AgentRail';
@@ -46,7 +46,7 @@ const FullReel = ({ reel, player, draw, strips, open, onClose }) => {
 };
 
 const EditBay = ({ teaser, kept, onSave, narrow, film, onLook, title }) => {
-  const { bay, working, asked, stopCut, problem, saveProblem, voiceProblem, touched, selected, view, setView, change, draw, restore, setVoice, generate, bringToLife, pick, pickPhase, varying, vary, writeStrip, open, openCarry, video, toVideo, stopVideo, remake, remaking } = teaser;
+  const { bay, working, asked, stopCut, problem, saveProblem, voiceProblem, soundProblem, composing, newScore, touched, selected, view, setView, change, draw, restore, setVoice, generate, bringToLife, pick, pickPhase, varying, vary, writeStrip, open, openCarry, video, toVideo, stopVideo, remake, remaking } = teaser;
   const { reel } = bay;
   const strips = useMemo(() => stripsOf(bay), [bay]);
   const words = lookOf(reel);
@@ -86,9 +86,9 @@ const EditBay = ({ teaser, kept, onSave, narrow, film, onLook, title }) => {
   const whole = !writing && reel.beats.every((b) => b.imageUrl && b.status === 'ready');
   const saving = video && video.done !== null;
   const within = (n) => n.closest('.studio') || document.body;
-  const trouble = [problem && `No new teaser: ${problem}`, saveProblem && `Not saved: ${saveProblem}`, voiceProblem && `Voice: ${voiceProblem}`, video?.problem && `No video: ${video.problem}`, remaking?.problem && `Not redrawn: ${remaking.problem}`].filter(Boolean).join(' · ');
+  const trouble = [problem && `No new teaser: ${problem}`, saveProblem && `Not saved: ${saveProblem}`, voiceProblem && `Voice: ${voiceProblem}`, soundProblem && `No soundtrack: ${soundProblem}`, video?.problem && `No video: ${video.problem}`, remaking?.problem && `Not redrawn: ${remaking.problem}`].filter(Boolean).join(' · ');
   return (
-    <div style={{ height: '100%', minHeight: 0, display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)' }}>
+    <div style={{ height: '100%', minHeight: 0, display: 'grid', gridTemplateRows: 'auto minmax(0, 1fr)', isolation: 'isolate' }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 18px', padding: narrow ? '10px 12px' : '8px 16px' }}>
         <div data-thesis title={`${reel.visualThesis}\n${reel.hookQuestion}`} style={{ flex: '1 1 300px', minWidth: 0, fontFamily: DISPLAY, fontSize: 17, lineHeight: 1.25, color: C.ink, display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden' }}>{reel.visualThesis || <span className="st-pulse" style={{ color: C.muted }}>Finding the angle…</span>}</div>
         {!writing && <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 13, color: C.text }}>
@@ -118,7 +118,7 @@ const EditBay = ({ teaser, kept, onSave, narrow, film, onLook, title }) => {
             <div ref={wall} data-wall style={{ minHeight: 0, minWidth: 0, overflow: 'hidden', display: 'flex', flexDirection: place?.side === false ? 'column' : 'row', gap: WALL_GAP, alignItems: 'center', justifyContent: 'center' }}>
               <div style={place ? { flex: '0 0 auto', width: place.stage.w, height: place.stage.h } : { flex: 1, minWidth: 0, height: '100%' }}>
                 {making && <Making reel={reel} writing={writing} since={reel.direction && reel.direction.key !== 'A' ? null : asked?.at} onStop={stopCut} from={PLAYS_FROM} />}
-                {!making && !full && <ReelStage reel={playable} player={player} small={narrow} onFull={() => setFull(true)} draw={draw} onEdit={narrow ? undefined : (beatId) => { pause(); setEditing(beatId); }} />}
+                {!making && !full && <ReelStage reel={playable} player={player} small={narrow} score={writing ? null : { busy: composing.includes(scoreKey(reel)), make: newScore }} onFull={() => setFull(true)} draw={draw} onEdit={narrow ? undefined : (beatId) => { pause(); setEditing(beatId); }} />}
               </div>
               {others.length + coming > 0 && <Others others={others} mine={mine} coming={coming} beat={reel.beats[onStage]} next={reel.beats[onStage + 1] || reel.beats[0]} tile={place?.tile} columns={place?.columns} open={openAt} onRetryWords={writeStrip} />}
             </div>

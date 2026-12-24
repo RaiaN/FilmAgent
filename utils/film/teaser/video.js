@@ -2,6 +2,7 @@
 // timeline, moves, cuts and captions as the stage, the sound by the same engine, and the browser's own
 // H.264 encoder. The server only puts the two into one MP4.
 import { arrivalAt, eased, moveAt, segmentAt, timelineOf } from './timeline';
+import { scoreOf } from './model';
 import { createSound } from './sound';
 
 export const FPS = 30;
@@ -79,7 +80,7 @@ const seekTo = async (v, seconds) => { const t = seconds % Math.max(0.05, v.dura
 const drawBeat = (g, media, beat, offset, ms) => {
   const { width: W, height: H } = g.canvas;
   const [w, h] = [media.videoWidth || media.width, media.videoHeight || media.height];
-  const m = moveAt(beat.motion, Math.min(1, offset / ms));
+  const m = moveAt(beat, Math.min(1, offset / ms));
   const fill = Math.max(W / w, H / h) * m.scale;
   g.save();
   g.fillStyle = '#000';
@@ -100,12 +101,13 @@ export const renderSound = async ({ reel, line, voice, Context = globalThis.Offl
   sound.unlock();
   sound.mute(false);
   const failed = [];
+  const score = scoreOf(reel);
   line.segments.forEach((s, i) => {
     offline.suspend(s.start / 1000).then(async () => {
       try {
         if (i === 0) sound.play();
         const mood = reel.colorArc.find((p) => p.id === s.beat?.phaseId)?.audioMood || '';
-        await sound.enter({ mood, cue: s.beat ? s.beat.soundCue : 'sub_hit', ms: s.ms, voice: voice ? s.beat?.audioUrl || '' : '' });
+        await sound.enter({ mood, cue: s.beat ? s.beat.soundCue : 'sub_hit', ms: s.ms, score: score?.url || '', at: s.start, voice: voice ? s.beat?.audioUrl || '' : '' });
       } catch (e) { failed.push(e); }
       go();
     });

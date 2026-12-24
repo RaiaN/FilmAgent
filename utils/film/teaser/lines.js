@@ -1,7 +1,7 @@
 // WHAT THE PLANNER WRITES IN LINES: `word: the rest`, with | between the parts of a row and - for an
 // empty one. A reel is long and deep; as lines nothing can be left unclosed, and every finished line
 // is read while the next one is written.
-import { CUES, MOTIONS, ROW, TRANSITIONS } from './model';
+import { CUES, MOTIONS, moveIn, ROW, TRANSITIONS } from './model';
 
 const linesOf = (text) => String(text || '').split('\n').map((row) => /^[\s*#-]*([a-z]+)[*\s]*:[*\s]*(.*)$/i.exec(row)).filter(Boolean).map(([, word, rest]) => ({ word: word.toLowerCase(), rest: rest.trim() }));
 const cells = (rest) => rest.replace(/^\s*\|/, '').split('|').map((c) => c.trim()).map((c) => (/^[-–—]$/.test(c) ? '' : c));
@@ -60,7 +60,7 @@ export const readPlaces = (text) => linesOf(text).filter(({ word }) => word === 
 // Beats written anew: a row each, its number first, then `columns`. The words stand in their places; a
 // motion, a cut, a sound or a time is known by what it is, wherever it stands in the row.
 // → Map number → { column: value }, without the values a row lacks
-const KNOWN = { motion: (c) => MOTIONS.includes(c), transitionIn: (c) => TRANSITIONS.includes(c), soundCue: (c) => CUES.includes(c), durationMs: (c) => /^\d{3,4}(\s*ms)?$/i.test(c) };
+const KNOWN = { motion: (c) => MOTIONS.includes(moveIn(c).motion), transitionIn: (c) => TRANSITIONS.includes(c), soundCue: (c) => CUES.includes(c), durationMs: (c) => /^\d{3,4}(\s*ms)?$/i.test(c) };
 export const readRows = (text, columns) => {
   const told = columns.filter((k) => !KNOWN[k] && k !== 'shows');
   return new Map(linesOf(text).filter(({ word }) => word === 'beat').map(({ rest }) => {

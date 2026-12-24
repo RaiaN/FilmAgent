@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
-import { IconFullscreen, IconFullscreenExit, IconMute, IconPause, IconPlayArrowFill, IconRefresh, IconSkipPrevious, IconSound } from '@arco-design/web-react/icon';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { IconFullscreen, IconFullscreenExit, IconMusic, IconMute, IconPause, IconPlayArrowFill, IconRefresh, IconSkipPrevious, IconSound } from '@arco-design/web-react/icon';
 import { C, MONO, thumbOf } from '../../studio/ui';
-import { clock, ENDING, MOTION, TRANSITION } from '../../../utils/film/teaser/timeline';
+import { clock, ENDING, motionOf, TRANSITION } from '../../../utils/film/teaser/timeline';
 import { reasonOf, tintOf, unmade } from '../../../utils/film/teaser/model';
 import { ahead, DISPLAY, plain, STILL_WIDTH, wash } from './look';
 
@@ -37,7 +37,7 @@ const Layer = ({ segment, palette, at, playing, jumped, top }) => {
   const veil = useRef(null);
   const video = useRef(null);
   const arrival = beat && !jumped ? TRANSITION[beat.transitionIn] : null;
-  const motion = beat ? MOTION[beat.motion] : null;
+  const motion = useMemo(() => (beat ? motionOf(beat) : null), [beat]);
   useMove(picture, motion && { ...motion, ms: beat.durationMs, hold: true }, { at, playing });
   useMove(box, arrival?.layer && { frames: arrival.layer, ms: arrival.ms, easing: arrival.easing }, { at, playing });
   useMove(veil, arrival?.veil && { frames: arrival.veil.frames, ms: arrival.ms, easing: 'linear', hold: true }, { at, playing });
@@ -99,7 +99,7 @@ const Counter = ({ onFrame }) => {
 
 const Tool = ({ label, on, onClick, children }) => <button type="button" aria-label={label} title={label} aria-pressed={on} onClick={(e) => { e.stopPropagation(); onClick(); }} style={{ ...plain, display: 'inline-grid', placeItems: 'center', flex: '0 0 auto', width: 34, height: 34, borderRadius: 17, fontSize: 18, color: on === false ? 'rgba(255,255,255,.55)' : '#fff' }}>{children}</button>;
 
-export const ReelStage = ({ reel, player, full = false, small = false, onFull, draw, onEdit, strips = [], open }) => {
+export const ReelStage = ({ reel, player, full = false, small = false, onFull, draw, onEdit, strips = [], open, score = null }) => {
   const { line, playing, ended, loop, setLoop, muted, setSound, cut, at, onFrame, jumpTo, step, replay, toggle } = player;
   const phases = new Map(reel.colorArc.map((p) => [p.id, p]));
   const tint = useCallback((id) => tintOf(reel.colorArc.find((p) => p.id === id)?.paletteHex), [reel.colorArc]);
@@ -174,6 +174,7 @@ export const ReelStage = ({ reel, player, full = false, small = false, onFull, d
           <span style={{ flex: 1 }} />
           {strips.length > 1 && strips.map((s) => { const on = s.key === reel.direction.key; return <button key={s.key} type="button" data-to={s.key} aria-pressed={on} title={s.reel.direction.name} onClick={(e) => { e.stopPropagation(); open(s.takeId); }} style={{ ...plain, flex: '0 0 auto', width: 28, height: 28, borderRadius: 7, textAlign: 'center', fontFamily: MONO, fontSize: 13, fontWeight: 700, background: on ? C.accent : 'rgba(255,255,255,.16)', color: on ? '#000' : '#fff' }}>{s.key}</button>; })}
           {!small && <button type="button" className="tr-roomy" aria-pressed={loop} title={loop ? 'The reel starts again when it ends' : 'The reel stops when it ends'} onClick={(e) => { e.stopPropagation(); setLoop(!loop); }} style={{ ...plain, padding: '5px 10px', fontSize: 13, whiteSpace: 'nowrap', color: loop ? '#fff' : 'rgba(255,255,255,.6)' }}>{loop ? 'Loop on' : 'Loop off'}</button>}
+          {score && <span className={score.busy ? 'st-pulse' : 'tr-roomy'}><Tool label={score.busy ? 'Composing the soundtrack…' : 'New soundtrack'} onClick={() => { if (!score.busy) score.make(); }}><IconMusic /></Tool></span>}
           {onFull && <Tool label={full ? 'Leave full screen' : 'Full screen'} onClick={onFull}>{full ? <IconFullscreenExit /> : <IconFullscreen />}</Tool>}
         </div>
       </div>

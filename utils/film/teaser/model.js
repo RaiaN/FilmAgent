@@ -36,6 +36,12 @@ export const BEAT_MS = [500, 2800];
 export const REACH_MS = [300, 4000];
 export const CAPTION_WORDS = 8;
 export const VOICE_WORDS = 10;
+// The longest script a teaser is cut from, in characters.
+export const SCRIPT_LIMIT = 400000;
+// How hard a beat's move is, from barely to violently.
+export const FORCES = [1, 5];
+// The longest prompt a soundtrack is made from, in characters.
+export const SCORE_CHARS = 1900;
 const ENDING_WORDS = 6;
 export const COLOURS = [3, 5];
 export const HOOK_MS = 2000;
@@ -53,7 +59,7 @@ const oneOf = (all) => `${all.slice(0, -1).join(', ')} or ${all[all.length - 1]}
 export const FACTS = {
   roles: oneOf(ROLES), motions: oneOf(MOTIONS), transitions: oneOf(TRANSITIONS), cues: oneOf(CUES), moods: oneOf(MOODS), hookCues: oneOf(HOOK_CUES), kinds: oneOf(KINDS), rowParts: ROW.length,
   beatCount: range(BEATS), phaseCount: range(PHASES), colourCount: range(COLOURS), reelMs: range(TOTAL_MS), reelSeconds: range(TOTAL_MS.map((x) => x / 1000)), beatMs: range(BEAT_MS),
-  hookMs: HOOK_MS, hookSeconds: HOOK_MS / 1000, sameMs: SAME_MS, heroBeats: HERO_BEATS, wideBeats: WIDE_BEATS, captionWords: CAPTION_WORDS, voiceWords: VOICE_WORDS, endingWords: ENDING_WORDS, places: PLACES, media: MEDIA.join(', '),
+  hookMs: HOOK_MS, hookSeconds: HOOK_MS / 1000, sameMs: SAME_MS, heroBeats: HERO_BEATS, wideBeats: WIDE_BEATS, captionWords: CAPTION_WORDS, voiceWords: VOICE_WORDS, endingWords: ENDING_WORDS, places: PLACES, forces: range(FORCES), scoreChars: SCORE_CHARS, media: MEDIA.join(', '),
 };
 const OPERATIONS = ['update_thesis', 'update_tempo', 'update_phase', 'update_beat', 'add_beat', 'remove_beat', 'reorder_beats', 'set_ending', 'full_recut'];
 const PHASE_FIELDS = ['label', 'paletteHex', 'lightingQuality', 'audioMood'];
@@ -78,7 +84,10 @@ export const totalMs = (reel) => reel.beats.reduce((t, b) => t + b.durationMs, 0
 const line = (x) => str(x).replace(/^["'“”«„]+(?=\S)(.*?)["'“”»]+$/su, '$1').trim();
 const LINES = ['captionText', 'voiceLine'];
 const readField = (k, v) => (LINES.includes(k) ? line(v) : ['paletteHex', 'shows'].includes(k) ? list(v).map(str) : k === 'durationMs' ? ms(v) : str(v));
-const readFields = (x, fields) => Object.fromEntries(fields.map((k) => [k, readField(k, x?.[k])]));
+// A move as it is written, its force after it: 'handheld_drift 4'.
+export const moveIn = (cell) => { const [, motion, force] = /^(\S+)\s+(\d+)$/.exec(str(cell)) || [null, str(cell)]; return { motion, ...(force ? { force: within(Number(force), FORCES) } : {}) }; };
+const moved = (x) => (x.motion === undefined ? x : { ...x, ...moveIn(x.motion) });
+const readFields = (x, fields) => moved(Object.fromEntries(fields.map((k) => [k, readField(k, x?.[k])])));
 const readEnding = (x) => (str(x?.text) ? { text: line(x.text), durationMs: ms(x.durationMs) && within(ms(x.durationMs), REACH_MS) } : null);
 
 // A picture's words from their parts: its shot or framing, where it is, what is seen.
@@ -263,10 +272,10 @@ export const operationProblems = (r, operations) => {
 
 // ---- the operations ------------------------------------------------------------------------------
 
-const only = (patch, fields) => Object.fromEntries(Object.entries(patch || {}).filter(([k, v]) => fields.includes(k) && v !== undefined).map(([k, v]) => [k, readField(k, v)]));
+const only = (patch, fields) => moved(Object.fromEntries(Object.entries(patch || {}).filter(([k, v]) => fields.includes(k) && v !== undefined).map(([k, v]) => [k, readField(k, v)])));
 const numbered = (beats) => beats.map((b, i) => (b.order === i + 1 ? b : { ...b, order: i + 1 }));
 const timed = (b, durationMs) => { const d = within(durationMs, REACH_MS); return d === b.durationMs ? b : { ...b, durationMs: d }; };
-const CHANGED = { durationMs: 'Retimed', motion: 'New motion on', transitionIn: 'New cut into', soundCue: 'New sound on', captionText: 'New caption on', voiceLine: 'New line on' };
+const CHANGED = { durationMs: 'Retimed', motion: 'New motion on', force: 'New motion on', transitionIn: 'New cut into', soundCue: 'New sound on', captionText: 'New caption on', voiceLine: 'New line on' };
 
 // Operations on a bay. Whatever none of them names comes back as the same object. Only a new picture
 // prompt, `regenerate`, a new beat or a recut asks for pictures; everything else is instant.
@@ -423,6 +432,18 @@ export const land = (bay, is, patch) => {
 // A picture, or a clip made from it, lands where that beat has that version; a spoken line where it still says it.
 export const landMedia = (bay, { id, version }, patch) => land(bay, (b) => b.id === id && b.version === version, patch);
 export const landVoice = (bay, { id, line }, audioUrl) => land(bay, (b) => b.id === id && b.voiceLine === line, { audioUrl });
+
+// THE SOUNDTRACK of a reel, made for its beats as they are timed: `key` is what it was made for, and a
+// reel whose beats are timed otherwise needs another. `words` are what it was made from.
+export const scoreKey = (reel) => [...reel.beats.map((b) => `${b.id}:${b.durationMs}:${b.soundCue}`), reel.endingCard?.durationMs || 0].join(' ');
+export const scoreOf = (reel) => (reel?.score && reel.score.key === scoreKey(reel) ? reel.score : null);
+const reelsOf = (bay) => [bay.reel, ...bay.takes.map((k) => k.reel)].filter(Boolean);
+export const reelFor = (bay, key) => reelsOf(bay).find((r) => scoreKey(r) === key) || null;
+export const scoresIn = (bay) => [...new Set(reelsOf(bay).map((r) => r.score?.words).filter(Boolean))];
+export const landScore = (bay, key, score) => {
+  const into = (r) => (r && scoreKey(r) === key ? { ...r, score: { ...score, key } } : r);
+  return { ...bay, reel: into(bay.reel), takes: bay.takes.map((k) => ({ ...k, reel: into(k.reel) })) };
+};
 
 // An anchor's picture, for every take that has that anchor.
 export const landAnchor = (bay, id, imageUrl) => {

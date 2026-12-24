@@ -6,6 +6,10 @@
 From your script to cast, shot design, takes and the cut, in one project.<br>
 You ask in plain words; the agent does the steps and you make the picks.</p>
 
+<p align="center"><a href="docs/media/readme-showcase.mp4"><img src="docs/media/readme-showcase.gif" width="720" alt="FilmAgent showcase: teaser shots, then a random film script drawn in the Concept tab"></a></p>
+
+<p align="center"><sub>One random script to a teaser in the Concept tab. <a href="docs/media/readme-showcase.mp4">Watch the 25-second video with sound</a>.</sub></p>
+
 <p align="center"><img src="docs/media/readme-reel.gif" width="720" alt="Four shots of Golden Hour, a film made in FilmAgent"></p>
 
 <p align="center"><sub>"Golden Hour": four shots from a one-page script, cast with Seedream 5.5 and shot with Seedance 2.5, finished at 4K.</sub></p>

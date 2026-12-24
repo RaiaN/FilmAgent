@@ -351,6 +351,7 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
     const set = alone ? reel.direction.set : `s${seq + 1}`;
     const here = () => film.current === of && now.current.reel?.direction?.set === set;
     if (!alone) put((b) => asFirst({ ...b, seq: seq + 1 }, { set }, addTake));
+    compose(now.current.reel);
     setVarying({ set, at: Date.now(), looks, planning: true, problem: '', writing: {}, failed: {} });
     const strips = [];
     // each direction stands beside the first as soon as it is planned, and its beats are written at once
@@ -378,7 +379,7 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
     } catch (e) {
       if (film.current === of) setVarying((v) => (v?.set === set ? { ...v, planning: false, problem: e.message || String(e) } : v));
     }
-  }, [client, put, writeStrip, anchorOf]);
+  }, [client, put, writeStrip, anchorOf, compose]);
   // Another direction on the stage, at the same moment; the pictures it still lacks are asked for.
   const open = useCallback((takeId) => {
     if (takeId === now.current.takeId) return;

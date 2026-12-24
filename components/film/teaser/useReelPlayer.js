@@ -28,7 +28,7 @@ export const useReelPlayer = ({ reel, voice = false, start = true, make = create
   const emit = () => listeners.current.forEach((fn) => fn({ ...at.current, total: now.current.line.total, segment: now.current.line.segments[at.current.index] }));
   const onFrame = useCallback((fn) => { listeners.current.add(fn); fn({ ...at.current, total: now.current.line.total, segment: now.current.line.segments[at.current.index] }); return () => listeners.current.delete(fn); }, []);
   const moodOf = (s) => (s?.beat ? now.current.reel.colorArc.find((p) => p.id === s.beat.phaseId)?.audioMood || '' : '');
-  const track = (s) => ({ score: scoreOf(now.current.reel)?.url || '', at: s.start + at.current.offset });
+  const track = (s) => ({ score: scoreOf(now.current.reel)?.url || '', at: (s?.start || 0) + at.current.offset });
   const hear = useCallback(() => {
     const s = now.current.line.segments[at.current.index];
     if (!s) return;

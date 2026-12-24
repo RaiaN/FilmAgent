@@ -1,6 +1,5 @@
 import { useEffect } from 'react';
-import { Switch } from '@arco-design/web-react';
-import { IconRefresh } from '@arco-design/web-react/icon';
+import { IconBulb, IconCamera, IconCheck, IconMusic, IconPalette, IconRefresh, IconUser } from '@arco-design/web-react/icon';
 import { C, thumbOf } from '../../studio/ui';
 import { LOOKS, MORE, stripsOf, twinOf } from '../../../utils/film/teaser/directions';
 import { WALL_GAP } from '../../../utils/film/teaser/wall';
@@ -10,29 +9,28 @@ import { ahead, mono, plain, STILL_WIDTH, wash } from './look';
 // beside the stage, at the moment that is on it.
 
 const LOOK = {
-  character: ['Character', 'Casting and wardrobe'],
-  light: ['Light and colour', 'And how they change over the story'],
-  lens: ['Lens and distance', 'Wide and far, or long and close'],
-  texture: ['Texture', 'How the picture looks close up'],
-  sound: ['Sound and rhythm', 'Mood, hits, how long a picture holds'],
+  character: ['Character', 'Casting and wardrobe', IconUser],
+  light: ['Light', 'Light and colour, and how they change over the story', IconBulb],
+  lens: ['Lens', 'Wide and far, or long and close', IconCamera],
+  texture: ['Texture', 'How the picture looks close up', IconPalette],
+  sound: ['Sound', 'Rhythm, mood, hits, how long a picture holds', IconMusic],
 };
 export const LOOKS_AT_FIRST = LOOKS.filter((k) => k !== 'character');
 
 export const VaryGrid = ({ on, onChange, disabled = false }) => (
-  <div data-vary style={{ display: 'grid', gap: 8 }}>
-    <div style={{ display: 'flex', gap: 10, alignItems: 'baseline', fontSize: 14 }}>
-      <span style={{ color: C.ink, fontWeight: 600 }}>Vary</span>
-      <span data-count style={{ color: C.text }}>{on.length ? `${MORE + 1} strips. What is on differs between them, what is off stays the same.` : '1 strip.'}</span>
-    </div>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 }}>
+  <div data-vary style={{ display: 'grid', gap: 10 }}>
+    <div data-count style={{ fontSize: 16, fontWeight: 600, color: C.ink }}>{on.length ? `${MORE + 1} versions that differ in` : 'One version. Choose what to vary for more'}</div>
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', gap: 8 }}>
       {LOOKS.map((k) => {
         const is = on.includes(k);
+        const [label, what, Icon] = LOOK[k];
         return (
-          <label key={k} data-look={k} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: '2px 10px', alignContent: 'start', alignItems: 'center', padding: '9px 12px', borderRadius: 10, border: `1px solid ${is ? C.accent : C.line}`, background: is ? C.accentSoft : 'transparent', cursor: disabled ? 'default' : 'pointer' }}>
-            <span style={{ fontSize: 14, color: is ? C.ink : C.text }}>{LOOK[k][0]}</span>
-            <Switch size="small" aria-label={LOOK[k][0]} disabled={disabled} checked={is} onChange={(yes) => onChange(LOOKS.filter((x) => (x === k ? yes : on.includes(x))))} />
-            <span style={{ gridColumn: '1 / -1', fontSize: 12.5, color: C.muted }}>{LOOK[k][1]}</span>
-          </label>
+          <span key={k} data-look={k} style={{ display: 'grid' }}>
+            <button type="button" aria-pressed={is} disabled={disabled} title={what} onClick={() => onChange(LOOKS.filter((x) => (x === k ? !is : on.includes(x))))} style={{ ...plain, position: 'relative', display: 'grid', justifyItems: 'center', gap: 6, padding: '14px 4px 11px', borderRadius: 12, textAlign: 'center', fontSize: 14, fontWeight: 600, color: is ? C.ink : C.text, background: is ? 'rgba(255,150,38,.2)' : C.raised, boxShadow: `inset 0 0 0 ${is ? 2 : 1}px ${is ? C.accent : C.lineHi}`, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.6 : 1, transition: 'background .12s' }}>
+              <Icon style={{ fontSize: 24, color: is ? C.accent : C.muted }} />{label}
+              {is && <IconCheck style={{ position: 'absolute', right: 8, top: 8, fontSize: 14, color: C.accent }} />}
+            </button>
+          </span>
         );
       })}
     </div>

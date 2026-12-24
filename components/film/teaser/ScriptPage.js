@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Button, Input, Popconfirm, Radio } from '@arco-design/web-react';
 import { C, DropArea, readText } from '../../studio/ui';
 import { FORMATS, mediumOf } from '../../../utils/film/teaser/model';
-import { lookOf } from '../../../utils/film/teaser/directions';
+import { lookOf, MORE } from '../../../utils/film/teaser/directions';
 import { LookFields } from '../../studio/LookFields';
 import { LOOKS_AT_FIRST, VaryGrid } from './Directions';
 
@@ -11,6 +11,7 @@ import { LOOKS_AT_FIRST, VaryGrid } from './Directions';
 // film's own: kept as they are set. `reel` is the teaser on the stage, which can be made anew in them. A film can have no script at all.
 
 const SAVE_AFTER_MS = 600;
+const quiet = { background: 'none', border: 0, padding: 0, font: 'inherit', color: C.text, cursor: 'pointer', textDecoration: 'underline' };
 
 export const ScriptPage = ({ kept, onSave, onCut, onVary = null, film = {}, onLook = async () => {}, reel = null, onRemake = null, read, looks: firstLooks = LOOKS_AT_FIRST, working = false, problem: failed = '', note: firstNote = '', format: firstFormat = '9:16', again = false }) => {
   // what is being typed, until the film holds the same words
@@ -78,27 +79,29 @@ export const ScriptPage = ({ kept, onSave, onCut, onVary = null, film = {}, onLo
   const cut = () => { clearTimeout(timer.current); timer.current = null; sent.current = text; saveLook(); onCut({ script: text, note, medium, look, format, looks }); };
   return (
     <div style={{ height: '100%', minHeight: 0, display: 'grid', gridTemplateRows: 'minmax(0, 1fr) auto' }}>
-      <DropArea onFiles={(fs) => open(fs[0])} hint="Drop the script" style={{ minHeight: 0, overflowY: 'auto', padding: 20, boxSizing: 'border-box' }}>
+      <DropArea onFiles={(fs) => open(fs[0])} hint="Drop the script" style={{ minHeight: 0, overflowY: 'auto', padding: '14px 20px', boxSizing: 'border-box' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, fontSize: 13, color: C.muted, marginBottom: 10 }}>
           <span data-state style={{ flex: 1, minWidth: 0, color: problem || noScript ? C.warn : C.muted }}>{state}{drawn && drawn.text === text && !noScript && <> · <a data-drawn href={drawn.url} target="_blank" rel="noreferrer" style={{ color: C.text }}>{drawn.title}</a> from IMSDb</>}</span>
           <input ref={file} type="file" accept=".txt,.md,.fountain,text/plain" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) open(f); }} />
           <Popconfirm disabled={!text.trim() || drawing || working} title="Replace the script here with a random one?" onOk={draw}>
-            <button type="button" data-random disabled={drawing || working} className={drawing ? 'st-pulse' : 'st-ghost'} title="A film script drawn at random from IMSDb" onClick={() => { if (!text.trim()) draw(); }} style={{ background: 'none', border: 0, padding: 0, font: 'inherit', color: drawing ? C.work : C.text, cursor: 'pointer', textDecoration: 'underline' }}>{drawing ? 'Finding a script…' : 'Random film script'}</button>
+            <button type="button" data-random disabled={drawing || working} className={drawing ? 'st-pulse' : 'st-ghost'} title="A film script drawn at random from IMSDb" onClick={() => { if (!text.trim()) draw(); }} style={{ ...quiet, color: drawing ? C.work : C.text }}>{drawing ? 'Finding a script…' : 'Random film script'}</button>
           </Popconfirm>
           <span role="button" className="st-ghost" onClick={() => file.current?.click()} style={{ cursor: 'pointer', textDecoration: 'underline', color: C.text }}>Open a file</span>
         </div>
         <Input.TextArea aria-label="Script" className="st-script" value={text} onChange={type} onBlur={() => { if (draft !== null) save(draft); }} autoSize={{ minRows: 14 }} placeholder="Paste or type your script. A film can have none." />
       </DropArea>
-      <div style={{ display: 'grid', gap: 10, padding: '14px 20px', borderTop: `1px solid ${C.line}`, background: C.panel }}>
+      <div style={{ display: 'grid', gap: 8, padding: '14px 20px 16px', borderTop: `1px solid ${C.line}`, background: C.panel }}>
         {failed && <div data-problem style={{ fontSize: 14, color: C.warn }}>{failed}</div>}
         <LookFields medium={medium} style={style} onChange={setLook} chosen={reel ? mediumOf(reel) : ''} read={read} disabled={working} />
-        <VaryGrid on={looks} onChange={setLooks} disabled={working} />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-          <span style={{ flex: '1 1 220px' }}><Input aria-label="Director's note" value={note} onChange={setNote} placeholder="Director's note, one line (optional)" /></span>
-          <Radio.Group type="button" value={format} onChange={setFormat} options={FORMATS} />
-          {onRemake && other && <Button data-remake disabled={working} onClick={() => { saveLook(); onRemake({ medium, look }); }}>{medium && medium !== mediumOf(reel) ? `Redraw as ${medium}` : 'Redraw in this look'}</Button>}
-          {onVary && <Button disabled={working || !looks.length} onClick={() => onVary(looks)}>Vary this teaser</Button>}
-          <Button type="primary" loading={working} disabled={!text.trim()} onClick={cut}>{working ? 'Cutting the teaser…' : again ? 'Cut a new teaser' : 'Generate Teaser'}</Button>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Input aria-label="Director's note" value={note} onChange={setNote} placeholder="Director's note (optional)" style={{ flex: 1, minWidth: 0 }} />
+          <Radio.Group type="button" value={format} onChange={setFormat} options={FORMATS} style={{ flex: '0 0 auto' }} />
+        </div>
+        <div style={{ padding: '10px 0 6px' }}><VaryGrid on={looks} onChange={setLooks} disabled={working} /></div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {onRemake && other && <Button size="large" data-remake disabled={working} onClick={() => { saveLook(); onRemake({ medium, look }); }} style={{ flex: '1 1 auto' }}>{medium && medium !== mediumOf(reel) ? `Redraw as ${medium}` : 'Redraw in this look'}</Button>}
+          {onVary && looks.length > 0 && <Button size="large" data-more disabled={working} title="The teaser on the stage, made in other ways" onClick={() => onVary(looks)} style={{ flex: '1 1 auto' }}>{`${MORE} more of this teaser`}</Button>}
+          <Button size="large" type="primary" data-cut loading={working} disabled={!text.trim()} onClick={cut} style={{ flex: '2 1 auto', fontWeight: 600 }}>{working ? 'Cutting the teaser…' : `${again ? 'Cut' : 'Generate'} ${looks.length ? `${MORE + 1}${again ? ' new' : ''} teasers` : again ? 'a new teaser' : 'a teaser'}`}</Button>
         </div>
       </div>
     </div>

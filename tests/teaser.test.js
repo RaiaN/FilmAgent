@@ -16,9 +16,9 @@ import { LookFields } from '../components/studio/LookFields';
 import { MEDIA } from '../utils/film/medium';
 import { finished, readCut, readPlan, readRows } from '../utils/film/teaser/lines';
 import { cutReel, editTurn, readLook, teaserSkills } from '../utils/film/teaser/editor';
-import { addBeside, addTake, applyOperations, emptyBay, FACTS, MOODS, MOTIONS, ROLES as ROLES_ALL, landMedia, landVoice, mediumOf, operationProblems, outsideSelection, packBay, readReel, reelProblems, restoreTake, ROW, totalMs, unpackBay } from '../utils/film/teaser/model';
+import { addBeside, addTake, applyOperations, emptyBay, FACTS, MOODS, MOTIONS, ROLES as ROLES_ALL, landMedia, landScore, landVoice, mediumOf, moveIn, operationProblems, outsideSelection, packBay, readReel, reelProblems, restoreTake, ROW, scoreKey, scoreOf, totalMs, unpackBay } from '../utils/film/teaser/model';
 import { asFirst, keyBeats, LOOKS, mixedReel, remadeReel, stripsOf, twinOf } from '../utils/film/teaser/directions';
-import { advance, arrivalAt, ENDING, galleryOf, keepPlace, moveAt, MOTION, segmentAt, timelineOf, TRANSITION } from '../utils/film/teaser/timeline';
+import { advance, arrivalAt, ENDING, galleryOf, keepPlace, moveAt, motionOf, segmentAt, timelineOf, TRANSITION } from '../utils/film/teaser/timeline';
 import { sizeOf, wavOf, wrapped } from '../utils/film/teaser/video';
 import { itemsOf } from '../utils/film/teaser/carry';
 import { useTeaser } from '../components/film/teaser/useTeaser';
@@ -366,6 +366,28 @@ describe('the sound', () => {
     pass(200);
     expect(s.sounding()).toBe(0);
   });
+  test('a soundtrack stands for bed and cues, goes on through the cuts, and starts again where a seek lands', async () => {
+    const { Context, made, pass } = fakeAudio();
+    const real = global.fetch;
+    global.fetch = async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) });
+    try {
+      const s = createSound(Context);
+      s.unlock(); s.play();
+      const data = Float32Array.from({ length: 2000 }, () => 0.01);
+      Context.last.decodeAudioData = async () => ({ duration: 20, sampleRate: 100, numberOfChannels: 1, getChannelData: () => data });
+      const started = [];
+      const make = Context.last.createBufferSource.bind(Context.last);
+      Context.last.createBufferSource = () => { const x = make(); const start = x.start.bind(x); x.start = (when, from) => { started.push(from); start(); }; return x; };
+      await s.enter({ mood: 'warm_pulse', cue: 'sub_hit', ms: 1000, score: 'a.mp3', at: 0 });
+      pass(1);
+      await s.enter({ mood: 'warm_pulse', cue: 'riser', ms: 1000, score: 'a.mp3', at: 1000 });
+      expect(started).toEqual([0]);
+      expect(made).toHaveLength(1);
+      s.flush();
+      await s.enter({ cue: 'sub_hit', ms: 1000, score: 'a.mp3', at: 5000 });
+      expect(started).toEqual([0, 5]);
+    } finally { global.fetch = real; }
+  });
   test('a seek drops the cues in flight, a pause stops the clock, and closing leaves nothing', () => {
     jest.useFakeTimers();
     const { Context, pass } = fakeAudio();
@@ -399,7 +421,6 @@ const write = async (area, text) => act(async () => {
 });
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 
-const MOVES_ALL = Object.keys(MOTION);
 describe('into the film', () => {
   test('a plate the film has is not offered; one that would take the place of another waits to be switched on', () => {
     const { reel } = drawn(bayOf());
@@ -411,15 +432,52 @@ describe('into the film', () => {
   });
 });
 
+describe('how a beat moves', () => {
+  const shaken = (more) => ({ id: 'b1', motion: 'handheld_drift', durationMs: 1500, ...more });
+  const reach = (beat) => Math.max(...Array.from({ length: 76 }, (_, i) => Math.abs(moveAt(beat, i / 75).x)));
+  test('every beat has a path of its own, the same each time, as hard as the planner says', () => {
+    const all = Array.from({ length: 40 }, (_, i) => JSON.stringify(motionOf(shaken({ id: `b${i}` }))));
+    expect(new Set(all).size).toBe(40);
+    expect(motionOf(shaken({}))).toEqual(motionOf(shaken({})));
+    ['b1', 'b2', 'b3'].forEach((id) => { expect(reach(shaken({ id, force: 5 }))).toBeGreaterThan(2 * reach(shaken({ id, force: 3 }))); expect(reach(shaken({ id, force: 3 }))).toBeGreaterThan(reach(shaken({ id, force: 1 }))); });
+    // a longer beat is held longer, not shaken slower
+    expect(motionOf(shaken({ durationMs: 3000 })).frames.length).toBeGreaterThan(1.9 * motionOf(shaken({})).frames.length);
+  });
+  test('the force is read from the move, and kept within reach', () => {
+    expect(moveIn('handheld_drift 4')).toEqual({ motion: 'handheld_drift', force: 4 });
+    expect(moveIn('pan_left 9')).toEqual({ motion: 'pan_left', force: 5 });
+    expect(moveIn('pan_left')).toEqual({ motion: 'pan_left' });
+    const { bay } = patch(bayOf(), 3, { motion: 'handheld_drift 5' });
+    expect(bay.reel.beats[2]).toMatchObject({ motion: 'handheld_drift', force: 5 });
+    expect(readRows('beat: 1 | snap_zoom 2 | 900', ['motion', 'durationMs']).get(1).motion).toBe('snap_zoom 2');
+  });
+});
+
+describe('the soundtrack of a reel', () => {
+  test('it stands while the beats are timed as it was made for, in every take that is timed so', () => {
+    const bay = addTake(bayOf(), 'one');
+    const key = scoreKey(bay.reel);
+    const scored = landScore(bay, key, { url: 'a.mp3', words: 'oud' });
+    expect([scoreOf(scored.reel).url, scoreOf(scored.takes[0].reel).url]).toEqual(['a.mp3', 'a.mp3']);
+    expect(scoreOf(patch(scored, 3, { captionText: 'Run.' }).bay.reel).url).toBe('a.mp3');
+    expect(scoreOf(patch(scored, 3, { durationMs: 650 }).bay.reel)).toBeNull();
+    expect(scoreOf(unpackBay(JSON.parse(JSON.stringify(packBay(scored)))).reel).url).toBe('a.mp3');
+  });
+});
+
 describe('the teaser as a video', () => {
   test('a frame of the file stands where the stage has it at that moment', () => {
-    MOVES_ALL.forEach((m) => {
-      const { frames } = MOTION[m];
-      [[0, frames[0]], [1, frames[frames.length - 1]]].forEach(([p, f]) => { const { scale, x, y, turn } = moveAt(m, p); expect(f.transform).toBe(`translate3d(${x}%, ${y}%, 0) scale(${scale}) rotate(${turn}deg)`); });
-    });
-    expect(moveAt('slow_push_in', 0.5).scale).toBeCloseTo(1.08);
-    expect(moveAt('snap_zoom', 0.3).scale).toBeCloseTo(1.02);
-    expect(moveAt('snap_zoom', 0.38).scale).toBeGreaterThan(1.25);
+    MOTIONS.forEach((motion) => [1, 3, 5].forEach((force) => ['b1', 'b27'].forEach((id) => {
+      const beat = { id, motion, force, durationMs: 1400 };
+      const { frames } = motionOf(beat);
+      [[0, frames[0]], [1, frames[frames.length - 1]]].forEach(([p, f]) => { const { scale, x, y, turn } = moveAt(beat, p); expect(f.transform).toBe(`translate3d(${x}%, ${y}%, 0) scale(${scale}) rotate(${turn}deg)`); });
+      // no edge of the picture ever shows, in either format
+      for (let p = 0; p <= 1; p += 0.02) [[16, 9], [9, 16]].forEach(([w, h]) => {
+        const { scale, x, y, turn } = moveAt(beat, p);
+        const a = (Math.abs(turn) * Math.PI) / 180;
+        [[w, h, x], [h, w, y]].forEach(([side, other, by]) => expect(side * scale + 1e-6).toBeGreaterThanOrEqual(side * Math.cos(a) + other * Math.sin(a) + (2 * Math.abs(by) * side) / 100));
+      });
+    })));
     expect(arrivalAt('hard_cut', 0)).toEqual({ x: 0, blur: 0, opacity: 1, veil: null });
     expect(arrivalAt('cut_to_black', 100).veil).toEqual({ color: '#000', opacity: 1 });
     expect(arrivalAt('cross_dissolve', 0).opacity).toBe(0);
@@ -453,6 +511,7 @@ describe('the edit bay', () => {
     const pictures = [];
     const anchors = [];
     const spoken = [];
+    const scored = [];
     const asks = [];
     const described = [];
     const saves = [];
@@ -462,6 +521,7 @@ describe('the edit bay', () => {
     const downloads = [];
     const client = {
       reason: async (x) => {
+        if (/^You compose the sound of one film teaser/.test(x.systemPrompt)) { scored.push(x); return { content: `score ${scored.length}` }; }
         const beats = /only these: (.*)$/.exec(x.prompt)?.[1].split(', ');
         if (beats) { described.push(beats); return { content: JSON.stringify({ beats: beats.map((id) => ({ id, imagePrompt: `full ${id}`, shows: ['c4', 'nobody'] })) }) }; }
         if (/^place: NAME \| NUMBER \| WORDS$/m.test(x.systemPrompt)) { placed.push(x); const n = /^(\d+) \| /m.exec(x.prompt)[1]; return { content: `place: Farm yard | ${n} | Wide shot: a farm yard at noon\nplace: Hill | ${n} | Wide shot: a bare hill` }; }
@@ -476,7 +536,7 @@ describe('the edit bay', () => {
         return next({ onText, signal: x.signal });
       },
       generateImage: async (x) => (/(A plain reference picture)/.test(x.prompt) ? (anchors.push(x), { cacheUrl: 'mia.png' }) : /^Image 1 is a still from this film/.test(x.prompt) ? (empty.push(x), { cacheUrl: `empty${empty.length}.png` }) : new Promise((res, rej) => pictures.push({ ...x, land: (url) => act(async () => { res({ cacheUrl: url }); }), fail: (m) => act(async () => { rej(new Error(m)); }) }))),
-      generateSpeech: async (x) => { spoken.push(x); return { url: 'line.mp3' }; },
+      generateSpeech: async (x) => { if (/^score /.test(x.text)) return { url: `${x.text.replace(' ', '')}.mp3` }; spoken.push(x); return { url: 'line.mp3' }; },
     };
     const hold = {};
     const Bay = () => {
@@ -488,18 +548,40 @@ describe('the edit bay', () => {
     const { box, root } = await mount(<Bay />);
     bays.push(root);
     const button = (text) => [...document.querySelectorAll('button')].find((b) => b.textContent === text || b.getAttribute('aria-label') === text);
+    const cutIt = () => act(async () => { document.querySelector('[data-cut]').click(); });
     const press = (text) => act(async () => { button(text).click(); });
-    return { box, hold, anchors, pictures, spoken, asks, described, saves, used, downloads, placed, empty, press, button };
+    return { box, hold, cutIt, scored, anchors, pictures, spoken, asks, described, saves, used, downloads, placed, empty, press, button };
   };
   const saved = () => ({ ...JSON.parse(JSON.stringify(packBay(drawn(bayOf())))), at: 5 });
 
+  test('every teaser gets a soundtrack written for its own beats, told the ones before it; retimed, it gets another', async () => {
+    const { hold, scored, button } = await open({ saved: saved() });
+    const { reel } = hold.t.bay;
+    expect(scored).toHaveLength(0);
+    await act(async () => { await hold.t.newScore(); });
+    expect(scoreOf(hold.t.bay.reel)).toMatchObject({ words: 'score 1', url: 'score1.mp3' });
+    expect(scored[0].prompt).toContain(`${reel.beats[1].subtext} | ${reel.beats[1].imagePrompt}`);
+    expect(scored[0].prompt).toMatch(/other soundtracks:\n-\s*$/);
+    expect(button('New soundtrack')).toBeTruthy();
+    jest.useFakeTimers();
+    await act(async () => { hold.t.change([{ type: 'update_beat', beatId: reel.beats[2].id, patch: { captionText: 'Go.' } }]); jest.advanceTimersByTime(4000); });
+    expect(scored).toHaveLength(1);
+    await act(async () => { hold.t.change([{ type: 'update_beat', beatId: reel.beats[2].id, patch: { durationMs: 700 } }]); });
+    expect(scoreOf(hold.t.bay.reel)).toBeNull();
+    await act(async () => { jest.advanceTimersByTime(4000); });
+    jest.useRealTimers();
+    await tick();
+    expect(scored).toHaveLength(2);
+    expect(scored[1].prompt).toContain('- score 1');
+    expect(scoreOf(hold.t.bay.reel).words).toBe('score 2');
+  });
   test('a script becomes a reel while it is written: the edit bay opens at once, each beat is drawn as it comes, and it plays from the third picture', async () => {
     const text = inLines(raw({ beats: raw().beats.map((b) => ({ ...b, shows: ['a'] })) }));
     const upTo = (words) => text.slice(0, text.indexOf(words));
     let write;
     let end;
-    const { box, anchors, pictures, described, saves, press, hold } = await open({ answers: [({ onText }) => { write = (t) => act(async () => { onText(t); }); return new Promise((r) => { end = () => act(async () => { onText(text); r({ content: text }); }); }); }] });
-    await press('Generate Teaser');
+    const { box, cutIt, anchors, pictures, described, saves, press, hold } = await open({ answers: [({ onText }) => { write = (t) => act(async () => { onText(t); }); return new Promise((r) => { end = () => act(async () => { onText(text); r({ content: text }); }); }); }] });
+    await cutIt();
     const row = (label) => box.querySelector(`[data-making="${label}"]`)?.dataset.state;
     expect([row('Read the script'), row('Cut the beats'), row('Draw the pictures')]).toEqual(['now', 'next', 'next']);
     await write(upTo('anchor:'));
@@ -665,7 +747,7 @@ describe('the edit bay', () => {
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, 'dusty pastels'); area.dispatchEvent(new Event('input', { bubbles: true })); });
     await act(async () => { box.querySelector('[data-look-fields] .arco-select-view').click(); });
     await act(async () => { [...document.querySelectorAll('.arco-select-option')].find((x) => x.textContent === 'Stop-motion').click(); });
-    await act(async () => { button('Generate Teaser').click(); });
+    await act(async () => { document.querySelector('[data-cut]').click(); });
     await tick();
     expect(asks[0].prompt).toContain('The medium: Stop-motion\n\nThe look: dusty pastels');
     expect(asks[0].systemPrompt).toContain(MEDIA.join(', '));
@@ -824,10 +906,10 @@ describe('the edit bay', () => {
     expect(box.querySelectorAll('[data-look]')).toHaveLength(5);
     await flip('character');
     await flip('lens');
-    const cut = () => act(async () => { [...box.querySelectorAll('button')].find((b) => b.textContent === 'Generate Teaser').click(); });
+    const cut = () => act(async () => { box.querySelector('[data-cut]').click(); });
     await cut();
     for (const k of ['character', 'light', 'texture', 'sound']) await flip(k);
-    expect(box.querySelector('[data-count]').textContent).toBe('1 strip.');
+    expect(box.querySelector('[data-count]').textContent).toContain('One version');
     await cut();
     expect(cuts.map((x) => x.looks)).toEqual([['character', 'light', 'texture', 'sound'], []]);
   });
@@ -859,8 +941,8 @@ describe('the edit bay', () => {
     expect(other.querySelector('[data-video]').disabled).toBe(true);
   });
   test('a cut that cannot be read says why, and the script stays', async () => {
-    const { box, press } = await open({ answers: [new Error('planner is away')] });
-    await press('Generate Teaser');
+    const { box, cutIt, press } = await open({ answers: [new Error('planner is away')] });
+    await cutIt();
     await tick();
     expect(box.querySelector('[data-problem]').textContent).toBe('planner is away');
     expect(box.querySelector('textarea').value).toContain('Mia runs.');

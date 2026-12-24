@@ -379,9 +379,10 @@ export const speakLine = async (beat, { client }) => (await client.generateSpeec
 // The soundtrack of one reel: its words written from its beats and their times, then performed by Seed
 // Audio in one take. `used` are the words of the film's other soundtracks, which it must not sound like.
 const seconds = (t) => (t / 1000).toFixed(1);
+const SEEN_CHARS = 180; // of a beat's picture: enough to hear it by
 export const writeScore = async ({ reel, used = [] }, { client }) => {
   let at = 0;
-  const beats = reel.beats.map((b) => { const from = at; at += b.durationMs; return `${seconds(from)} to ${seconds(at)} s | ${reel.colorArc.find((p) => p.id === b.phaseId)?.label || ''} | ${b.soundCue} | ${b.subtext} | ${b.imagePrompt || b.idea || ''}`; });
+  const beats = reel.beats.map((b) => { const from = at; at += b.durationMs; return `${seconds(from)} to ${seconds(at)} s | ${reel.colorArc.find((p) => p.id === b.phaseId)?.label || ''} | ${b.soundCue} | ${b.subtext} | ${(b.imagePrompt || b.idea || '').slice(0, SEEN_CHARS)}`; });
   if (reel.endingCard) beats.push(`${seconds(at)} to ${seconds(totalMs(reel))} s | ${await say('score-ending')}`);
   const { value } = await ask({
     client,
@@ -389,7 +390,7 @@ export const writeScore = async ({ reel, used = [] }, { client }) => {
     parse: (text) => ({ words: String(text || '').trim() }),
     system: await say('score'),
     prompt: await say('score-user', { medium: mediumOf(reel), thesis: reel.visualThesis, sound: reel.direction?.looks?.sound || reel.directorNote || '-', seconds: Math.ceil(totalMs(reel) / 1000), beats: beats.join('\n'), used: used.length ? bullets(used) : '-' }),
-    check: ({ words }) => ({ broken: [...(words ? [] : ['there is no prompt']), ...(words.length > SCORE_CHARS ? [`the prompt is ${words.length} characters, at most ${SCORE_CHARS}`] : [])], off: [], value: words }),
+    check: ({ words }) => ({ broken: [...(words ? [] : ['there is no prompt']), ...(words.length > SCORE_CHARS ? [`it is ${words.split(/\s+/).length} words, ${words.length} characters: at most 200 words and ${SCORE_CHARS} characters`] : [])], off: [], value: words }),
   });
   return value;
 };

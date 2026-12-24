@@ -584,12 +584,17 @@ The line: "{line}"
 
 You compose the sound of one film teaser. You write the prompt a sound model performs in a single take: music, places and events together, timed to the picture.
 
-Answer with the prompt alone, in English, at most {scoreChars} characters.
+Answer in English with the prompt alone, no labels and no remarks, at most 200 words in all:
 
-- It opens with what this is, that it is instrumental with no speech and no singing of words, and its length in seconds.
-- Then the music, chosen for this story alone: its tradition or genre, its tempo, and three to five instruments or voices by name, one of them unexpected for such a story and right for it. Its people, place and time decide, not that it is a trailer.
-- Then the time line. Beats that belong together are one passage, `0 to 3.2 s:` and what is heard: first what sounds in the picture itself, each thing by its material, size and distance, then what the music does. Every passage has a sound that is nowhere else in this teaser. The moments that turn the story land on the second they are cut to.
-- Loud and quiet, dense and empty change from passage to passage, and at least once almost everything stops.
+- The first line says what this is, that it is instrumental with no speech, and its length in seconds.
+- The second line is the music, at most 35 words.
+- Then 5 to 7 lines, each opening with its time as in `0 to 3.2 s:`, say what is heard, at most 20 words each.
+
+What it holds:
+
+- The music is chosen for this story alone: its tradition or genre, its tempo, and three to five instruments or voices by name, one of them unexpected for such a story and right for it. Its people, place and time decide, not that it is a trailer.
+- Beats that belong together share a line, so there are far fewer lines than beats. In a line, first what sounds in the picture itself, by its material, size and distance, then what the music does. Every line has a sound that is nowhere else in this teaser. The moments that turn the story land on the second they are cut to.
+- Loud and quiet, dense and empty change from line to line, and at least once almost everything stops.
 - A beat's cue says what the cut wants there: a hit, a swell into the next cut, a heartbeat, a drop to silence. Make it from this story's own sounds and instruments. Never a stock boom, whoosh, riser or drone.
 - What the film's other soundtracks already use is taken: another tradition, another lead instrument, another opening sound, another way to end.
 - Nothing about pictures, cameras or cuts, no names of composers, films or songs, and nothing on screen quoted.

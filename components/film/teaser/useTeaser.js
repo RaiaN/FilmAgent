@@ -204,7 +204,6 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
     const of = film.current;
     const here = () => film.current === of && !!reelFor(now.current, key);
     setComposing((all) => [...all, key]);
-    setSoundProblem('');
     const words = writers.current.then(async () => {
       if (!here()) return '';
       const text = await writeScore({ reel, used: [...new Set([...scoresIn(now.current), ...told.current])].slice(-SCORES_TOLD) }, { client });
@@ -221,10 +220,10 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
   }, [client, put]);
   const composeSoon = useCallback(() => {
     clearTimeout(composer.current);
-    composer.current = setTimeout(() => { if (now.current.reel && !writing.current) compose(now.current.reel); }, COMPOSE_AFTER_MS);
+    composer.current = setTimeout(() => { if (now.current.reel && !writing.current) { setSoundProblem(''); compose(now.current.reel); } }, COMPOSE_AFTER_MS);
   }, [compose]);
   useEffect(() => () => clearTimeout(composer.current), []);
-  const newScore = useCallback(() => compose(now.current.reel, { again: true }), [compose]);
+  const newScore = useCallback(() => { setSoundProblem(''); return compose(now.current.reel, { again: true }); }, [compose]);
 
   // ---- a still brought to life, by its task: a reload goes on waiting for it --------------------------
   const following = useRef(new Set());
@@ -346,6 +345,7 @@ export const useTeaser = ({ id, saved, loaded, save, saveScript, use = async () 
     const of = film.current;
     const { reel, seq } = now.current;
     if (!looks.length || !reel) return;
+    setSoundProblem('');
     // asked again after a plan that did not come, the set is the same
     const alone = !!reel.direction && stripsOf(now.current).length === 1;
     const set = alone ? reel.direction.set : `s${seq + 1}`;
